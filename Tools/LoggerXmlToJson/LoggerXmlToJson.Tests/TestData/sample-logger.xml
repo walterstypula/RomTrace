@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE logger SYSTEM "logger.dtd">
+<!-- SAMPLE LOGGER DEFINITION FILE (VERSION 9.9.9)
+     Written by hand for LoggerXmlToJson's tests. Not real ECU data. -->
+<logger version="9.9.9">
+  <protocols>
+    <protocol id="SSM" baud="4800" databits="8" stopbits="1" parity="0" connect_timeout="2000" send_timeout="55">
+      <parameters mode="sample">
+        <parameter id="P901" name="Sample Temperature" desc="P901" ecubyteindex="40" ecubit="2" target="1">
+          <address>0x0003A7</address>
+          <conversions>
+            <conversion units="F" expr="32+9*(x-37)/5" format="0" gauge_min="0" gauge_max="270" gauge_step="45" />
+            <conversion units="°C" expr="x-37" format="0" gauge_min="-10" gauge_max="130" gauge_step=".5" />
+          </conversions>
+        </parameter>
+        <parameter id="P902" name="Sample Speed" desc="" ecubyteindex="40" ecubit="1" target="3" group="0x01" subgroup="0x02" groupsize="4">
+          <address length="2">
+            0x0003A8
+          </address>
+          <conversions>
+            <conversion units="rpm" expr="x*8" format="0" storagetype="uint16" endian="big" />
+          </conversions>
+        </parameter>
+        <parameter id="P90" name="Split Value" desc="Read from two places" target="2">
+          <address length="1" bit="3">0x000010</address>
+          <address length="1" bit="3">0x000020</address>
+        </parameter>
+        <!-- Calculated parameters come after the ones they're calculated from. -->
+        <parameter id="P200" name="Air Per Revolution" desc="Calculated from airflow and engine speed." target="1">
+          <depends>
+            <ref parameter="P902" /> <!-- Sample Speed -->
+            <ref ecuparam="E1" />
+          </depends>
+          <conversions>
+            <conversion units="g/rev" expr="(E1*60)/P902" format="0.00">
+              <replace value="0" with="Stopped" />
+              <replace value="1" with="Running" />
+            </conversion>
+          </conversions>
+        </parameter>
+      </parameters>
+      <switches>
+        <switch id="S1" name="Clutch Switch" desc="" ecubyteindex="12" byte="0x000061" bit="6" target="1" />
+        <switch id="S2" name="Brake Switch" desc="Brake pedal" byte="0x000061" bit="5" target="3" group="0x10" subgroup="0x11" groupsize="1" storagetype="uint8" units="on/off" />
+      </switches>
+      <dtcodes>
+        <dtcode id="D1" name="P0100 Air Flow Sensor" desc="Circuit fault" tmpaddr="0x00008E" memaddr="0x0000A4" bit="7" />
+      </dtcodes>
+      <ecuparams>
+        <ecuparam id="E1" name="Air Flow" desc="E1" target="1" group="0x20" subgroup="0x21" groupsize="2">
+          <ecu id="A1B2C3D4E5">
+            <address length="4">0xFF6A30</address>
+          </ecu>
+          <ecu id="F6G7H8I9J0, K1L2M3N4O5,P6Q7R8S9T0">
+            <address length="4">0xFF6B40</address>
+          </ecu>
+          <conversions>
+            <conversion units="g/s" expr="x" format="0.00" storagetype="float" />
+            <conversion units="lb/min" expr="x*0.132276" format="0.000" storagetype="float" />
+          </conversions>
+        </ecuparam>
+      </ecuparams>
+    </protocol>
+    <protocol id="NCS" baud="10400" databits="8" stopbits="1" parity="0" connect_timeout="2000" send_timeout="55" p1_max="20" p3_min="55" p4_min="5">
+      <transports>
+        <transport id="iso15765" name="CAN" desc="CAN bus">
+          <module id="ECU" address="0x7E0" desc="Engine" tester="0x7E8" fastpoll="true" />
+          <module id="TCU" address="0x7E1" desc="Transmission" tester="0x7E9" />
+        </transport>
+      </transports>
+      <parameters>
+        <parameter id="P1" name="Engine Load" desc="" target="1">
+          <address>0x0004</address>
+          <conversions>
+            <conversion units="%" expr="x*100/255" format="0.0" endian="little" />
+          </conversions>
+        </parameter>
+      </parameters>
+      <dyno>
+        <car>
+          <type>Sample Wagon</type>
+          <carmass>1500</carmass>
+          <finalratio>4.11</finalratio>
+          <rollcoeff>0.015</rollcoeff>
+          <dragcoeff>0.33</dragcoeff>
+          <frontalarea>2.2</frontalarea>
+          <transmission>manual</transmission>
+          <gearratio1>3.45</gearratio1>
+          <gearratio2>2.06</gearratio2>
+          <gearratio3>1.45</gearratio3>
+          <gearratio4>1.09</gearratio4>
+          <gearratio5>0.78</gearratio5>
+          <tirewidth>225</tirewidth>
+          <tireaspect>45</tireaspect>
+          <wheelsize>17</wheelsize>
+        </car>
+      </dyno>
+    </protocol>
+  </protocols>
+</logger>

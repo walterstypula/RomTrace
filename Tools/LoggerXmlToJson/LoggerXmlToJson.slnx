@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LoggerXmlToJson.Tests/LoggerXmlToJson.Tests.csproj" />
+  <Project Path="LoggerXmlToJson/LoggerXmlToJson.csproj" />
+</Solution>
