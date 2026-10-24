@@ -14,8 +14,9 @@ dotnet run --project SsmLogger.App
 The app is 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Desktop Runtime.
 
 It also needs `logger.json`, the list of everything the ECU can log, which isn't included
-here. Make it with the LoggerXmlToJson tool and put it in `Documents\SsmLogger\`
-(**Open log folder** opens that folder).
+here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with the
+LoggerXmlToJson tool, and put it in `Documents\SsmLogger\` (**Open log folder** opens that
+folder).
 
 No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU.
 
@@ -89,5 +90,34 @@ in a button click handler is back on the UI thread and can.
 - J2534 drivers older than version 04.04 (the ones without `PassThruOpen`).
 - External wideband sensors (PLX, LM-1).
 
-`logger.json` holds RomRaider's data, so it isn't part of this repo. The tests use
-`SsmLogger.Tests\TestData\sample-logger.json` instead, a tiny hand-written file in the same format.
+## Credits
+
+### Inspiration: Lumberjack, by Nate Waddoups
+
+SsmLogger is inspired by Lumberjack, the SSM data logger in Nate Waddoups' C# SSM library
+and utilities: [natewaddoups/SSM](https://github.com/natewaddoups/SSM) (also at
+[LegacyNsfw/SSM](https://github.com/LegacyNsfw/SSM)). SsmLogger is a new program, written
+from scratch for .NET 10 with its own design, but Lumberjack's source was open for reference
+while it was written. To be specific:
+
+- No code from the SSM project is used here.
+- The J2534 settings in `J2534EcuConnection.cs` (`P1Max` 2, `P3Min` 0, `P4Min` 0 and
+  `Loopback` 1) are the ones the SSM project's J2534 library uses (in its
+  `J2534/PassThruChannel.cs`).
+
+The SSM project doesn't include a license.
+
+### Parameter definitions: RomRaider
+
+What SsmLogger can log, and how, comes from [RomRaider](https://www.romraider.com)
+([source](https://github.com/RomRaider/RomRaider)), the open-source Subaru tuning and logging
+suite, licensed under the GPL v2. Its logger definitions list each parameter's address and
+formula, and which bit of the ECU's init data says the ECU supports it. Newer definitions are
+maintained by the community in [Merp/SubaruDefs](https://github.com/Merp/SubaruDefs).
+
+None of that data is in this repo. You convert the definitions to `logger.json` yourself with
+the LoggerXmlToJson tool, and the tests use `SsmLogger.Tests\TestData\sample-logger.json`, a
+tiny hand-written file in the same format.
+
+Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering
+that made the SSM protocol and these definitions public.
