@@ -1,0 +1,44 @@
+using SsmLogger.Core;
+
+namespace SsmLogger.Tests;
+
+public class CsvLogWriterTests : IDisposable
+{
+    // Made-up parameters, like the ones in TestData/sample-logger.json.
+    private static readonly Parameter TestSpeed = new("P103", "Test Speed", "rpm", 0x104, 2, false, null, "x/8", "0");
+    private static readonly Parameter TestValue = new("E101", "Test Value, Stored", "%", 0x120, 1, false, null, "x", "0.00");
+
+    private readonly string _csvPath = Path.GetTempFileName();
+
+    public void Dispose() => File.Delete(_csvPath);
+
+    [Fact]
+    public void WritesHeaderAndRows()
+    {
+        var time = new DateTime(2026, 10, 23, 14, 30, 5, 250);
+
+        using (var writer = new CsvLogWriter(_csvPath, [TestSpeed, TestValue]))
+        {
+            writer.Write(new LogRow(time, TimeSpan.Zero, [3000, 1.5]));
+        }
+
+        string[] lines = File.ReadAllLines(_csvPath);
+        Assert.Equal("Time,Elapsed (ms),Test Speed (rpm),\"Test Value, Stored (%)\"", lines[0]);
+        Assert.Equal("2026-10-23 14:30:05.250,0,3000,1.50", lines[1]);
+    }
+
+    [Fact]
+    public void ElapsedStartsAtZero_WhenLoggingStartsPartWayThrough()
+    {
+        using (var writer = new CsvLogWriter(_csvPath, [TestSpeed]))
+        {
+            // These rows were read 10 seconds after the reader started.
+            writer.Write(new LogRow(DateTime.Now, TimeSpan.FromSeconds(10), [3000]));
+            writer.Write(new LogRow(DateTime.Now, TimeSpan.FromSeconds(10.1), [3100]));
+        }
+
+        string[] lines = File.ReadAllLines(_csvPath);
+        Assert.Equal("0", lines[1].Split(',')[1]);
+        Assert.Equal("100", lines[2].Split(',')[1]);
+    }
+}

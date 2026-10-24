@@ -1,0 +1,87 @@
+using SsmLogger.Core;
+
+namespace SsmLogger.Tests;
+
+public class ParameterTests
+{
+    private static readonly string DefinitionsPath = Path.Combine(AppContext.BaseDirectory, "TestData", "sample-logger.json");
+
+    [Fact]
+    public void Convert_TwoByteValue_IsBigEndian()
+    {
+        var speed = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "x/8", "0");
+
+        Assert.Equal(500, speed.Convert([0x0F, 0xA0])); // 0x0FA0 = 4000, / 8
+    }
+
+    [Fact]
+    public void Convert_FourByteFloat()
+    {
+        var floatValue = new Parameter("E101", "Test Float Value", "%", 0xFF2000, 4, true, null, "x*10", "0.00");
+
+        Assert.Equal(15, floatValue.Convert([0x3F, 0xC0, 0x00, 0x00]), precision: 6); // 1.5f
+    }
+
+    [Fact]
+    public void Convert_Switch_ReadsOneBit()
+    {
+        var testSwitch = new Parameter("S101", "Test Switch", "on/off", 0x110, 1, false, 3, "x", "0");
+
+        Assert.Equal(1, testSwitch.Convert([0b0000_1000]));
+        Assert.Equal(0, testSwitch.Convert([0b1111_0111]));
+    }
+
+    [Fact]
+    public void Load_OnlyIncludesStandardParametersTheEcuSupports()
+    {
+        // Byte 9, bit 3 is "Test Load" in the sample file. Nothing else is supported.
+        byte[] initData = new byte[48];
+        initData[9] = 0b0000_1000;
+        var ecu = new EcuInfo("000000", "0000000000", initData);
+
+        List<Parameter> parameters = ParameterDatabase.Load(DefinitionsPath, ecu);
+
+        Assert.Contains(parameters, p => p.Id == "P101");
+        Assert.DoesNotContain(parameters, p => p.Id == "P102");
+        Assert.DoesNotContain(parameters, p => p.Id.StartsWith('E')); // no extended parameters for an unknown ROM
+    }
+
+    [Fact]
+    public void Load_EcuThatSupportsEverything_HasStandardExtendedAndSwitchParameters()
+    {
+        // Every "supported" bit set, and a ROM ID the sample file lists.
+        byte[] initData = [0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, .. Enumerable.Repeat((byte)0xFF, 48)];
+        EcuInfo ecu = EcuInfo.FromInitResponse(initData);
+
+        List<Parameter> parameters = ParameterDatabase.Load(DefinitionsPath, ecu);
+
+        Parameter speed = Assert.Single(parameters, p => p.Id == "P103");
+        Assert.Equal(0x104, speed.Address);
+        Assert.Equal(2, speed.Length);
+
+        Assert.Equal(2, parameters.Count(p => p.Id == "P102")); // Test Temperature in C and F
+        Parameter floatValue = Assert.Single(parameters, p => p.Id == "E101"); // CCCCCCCCCC shares an entry with another ROM
+        Assert.Equal(0xFF2000, floatValue.Address);
+        Assert.True(floatValue.IsFloat);
+
+        Assert.Contains(parameters, p => p.Bit is not null);
+        Assert.DoesNotContain(parameters, p => p.Id == "P190"); // calculated parameters are skipped
+    }
+
+    [Fact]
+    public void Load_NewerFormatVersion_Throws()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{ "formatVersion": 2, "protocols": [] }""");
+
+            var ex = Assert.Throws<InvalidDataException>(() => ParameterDatabase.Load(path, new SimulatedEcuConnection().ReadEcuInfo()));
+            Assert.Contains("format version 2", ex.Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

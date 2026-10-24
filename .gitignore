@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+*.user
+
+# The parameter definitions hold RomRaider's data and aren't part of this repo. See README.md.
+logger.json

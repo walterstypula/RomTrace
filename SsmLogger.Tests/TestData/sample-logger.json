@@ -1,0 +1,77 @@
+{
+  "formatVersion": 1,
+  "comment": [
+    "A tiny, hand-written definitions file, so the tests run without a real one.",
+    "It has one of each kind of thing ParameterDatabase reads. Every ID, name, address, formula and ROM ID is made up."
+  ],
+  "protocols": [
+    {
+      "id": "SSM",
+      "baud": 4800,
+      "parameters": [
+        {
+          "id": "P101",
+          "name": "Test Load",
+          "ecuByteIndex": 9,
+          "ecuBit": 3,
+          "addresses": ["0x000101"],
+          "conversions": [
+            { "units": "%", "expression": "x/2", "format": "0.0" }
+          ]
+        },
+        {
+          "id": "P102",
+          "name": "Test Temperature",
+          "description": "The same value in two units becomes two parameters.",
+          "ecuByteIndex": 9,
+          "ecuBit": 2,
+          "target": 1,
+          "addresses": ["0x000102"],
+          "conversions": [
+            { "units": "C", "expression": "x-50", "format": "0", "gaugeMin": -50, "gaugeMax": 200, "gaugeStep": 25 },
+            { "units": "F", "expression": "(x-50)*9/5+32", "format": "0", "gaugeMin": -58, "gaugeMax": 392, "gaugeStep": 50 }
+          ]
+        },
+        {
+          "id": "P103",
+          "name": "Test Speed",
+          "ecuByteIndex": 9,
+          "ecuBit": 1,
+          "addresses": ["0x000104"],
+          "length": 2,
+          "conversions": [
+            { "units": "rpm", "expression": "x/8", "format": "0" }
+          ]
+        },
+        {
+          "id": "P190",
+          "name": "Test Calculated",
+          "description": "Calculated from other parameters. ParameterDatabase skips these.",
+          "depends": [
+            { "parameter": "P103" }
+          ],
+          "conversions": [
+            { "units": "rpm", "expression": "P103*2", "format": "0" }
+          ]
+        }
+      ],
+      "switches": [
+        { "id": "S101", "name": "Test Switch", "byte": "0x000110", "bit": 3 }
+      ],
+      "ecuParams": [
+        {
+          "id": "E101",
+          "name": "Test Float Value",
+          "description": "Lives at a different address on each ROM.",
+          "ecus": [
+            { "romIds": ["AAAAAAAAAA"], "addresses": ["0xFF1000"], "length": 4 },
+            { "romIds": ["BBBBBBBBBB", "CCCCCCCCCC"], "addresses": ["0xFF2000"], "length": 4 }
+          ],
+          "conversions": [
+            { "units": "%", "expression": "x*10", "format": "0.00", "storageType": "float" }
+          ]
+        }
+      ]
+    }
+  ]
+}
