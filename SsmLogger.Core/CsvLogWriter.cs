@@ -8,10 +8,10 @@ namespace SsmLogger.Core;
 public sealed class CsvLogWriter : IDisposable
 {
     private readonly StreamWriter _writer;
-    private readonly IReadOnlyList<Parameter> _parameters;
+    private readonly IReadOnlyList<ILogParameter> _parameters;
     private TimeSpan? _firstRowElapsed;
 
-    public CsvLogWriter(string path, IReadOnlyList<Parameter> parameters)
+    public CsvLogWriter(string path, IReadOnlyList<ILogParameter> parameters)
     {
         _parameters = parameters;
 

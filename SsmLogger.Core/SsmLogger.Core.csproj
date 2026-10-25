@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\J2534\J2534.csproj" />
+    <ProjectReference Include="..\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj" />
   </ItemGroup>
 
 </Project>

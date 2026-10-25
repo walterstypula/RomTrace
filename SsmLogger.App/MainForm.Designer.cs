@@ -35,6 +35,14 @@ partial class MainForm
         refreshButton = new Button();
         connectButton = new Button();
         ecuLabel = new Label();
+        devicePanel = new FlowLayoutPanel();
+        deviceLabel = new Label();
+        deviceComboBox = new ComboBox();
+        devicePortLabel = new Label();
+        devicePortComboBox = new ComboBox();
+        connectDeviceButton = new Button();
+        disconnectDevicesButton = new Button();
+        devicesLabel = new Label();
         splitContainer = new SplitContainer();
         parametersGroupBox = new GroupBox();
         parameterList = new CheckedListBox();
@@ -48,10 +56,12 @@ partial class MainForm
         stopButton = new Button();
         logToFileCheckBox = new CheckBox();
         openLogFolderButton = new Button();
+        settingsButton = new Button();
         statusStrip = new StatusStrip();
         statusLabel = new ToolStripStatusLabel();
         rateLabel = new ToolStripStatusLabel();
         topPanel.SuspendLayout();
+        devicePanel.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)splitContainer).BeginInit();
         splitContainer.Panel1.SuspendLayout();
         splitContainer.Panel2.SuspendLayout();
@@ -130,10 +140,98 @@ partial class MainForm
         ecuLabel.TabIndex = 4;
         ecuLabel.Text = "Not connected";
         //
+        // devicePanel
+        //
+        devicePanel.AutoSize = true;
+        devicePanel.Controls.Add(deviceLabel);
+        devicePanel.Controls.Add(deviceComboBox);
+        devicePanel.Controls.Add(devicePortLabel);
+        devicePanel.Controls.Add(devicePortComboBox);
+        devicePanel.Controls.Add(connectDeviceButton);
+        devicePanel.Controls.Add(disconnectDevicesButton);
+        devicePanel.Controls.Add(devicesLabel);
+        devicePanel.Dock = DockStyle.Top;
+        devicePanel.Location = new Point(0, 45);
+        devicePanel.Name = "devicePanel";
+        devicePanel.Padding = new Padding(6, 0, 6, 6);
+        devicePanel.Size = new Size(984, 39);
+        devicePanel.TabIndex = 1;
+        //
+        // deviceLabel
+        //
+        deviceLabel.Anchor = AnchorStyles.Left;
+        deviceLabel.AutoSize = true;
+        deviceLabel.Location = new Point(9, 7);
+        deviceLabel.Name = "deviceLabel";
+        deviceLabel.Size = new Size(45, 15);
+        deviceLabel.TabIndex = 0;
+        deviceLabel.Text = "Device:";
+        //
+        // deviceComboBox
+        //
+        deviceComboBox.Anchor = AnchorStyles.Left;
+        deviceComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        deviceComboBox.Location = new Point(60, 3);
+        deviceComboBox.Name = "deviceComboBox";
+        deviceComboBox.Size = new Size(200, 23);
+        deviceComboBox.TabIndex = 1;
+        //
+        // devicePortLabel
+        //
+        devicePortLabel.Anchor = AnchorStyles.Left;
+        devicePortLabel.AutoSize = true;
+        devicePortLabel.Location = new Point(266, 7);
+        devicePortLabel.Name = "devicePortLabel";
+        devicePortLabel.Size = new Size(32, 15);
+        devicePortLabel.TabIndex = 2;
+        devicePortLabel.Text = "Port:";
+        //
+        // devicePortComboBox
+        //
+        devicePortComboBox.Anchor = AnchorStyles.Left;
+        devicePortComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        devicePortComboBox.Location = new Point(304, 3);
+        devicePortComboBox.Name = "devicePortComboBox";
+        devicePortComboBox.Size = new Size(90, 23);
+        devicePortComboBox.TabIndex = 3;
+        //
+        // connectDeviceButton
+        //
+        connectDeviceButton.AutoSize = true;
+        connectDeviceButton.Location = new Point(400, 3);
+        connectDeviceButton.Name = "connectDeviceButton";
+        connectDeviceButton.Size = new Size(100, 27);
+        connectDeviceButton.TabIndex = 4;
+        connectDeviceButton.Text = "Connect device";
+        connectDeviceButton.UseVisualStyleBackColor = true;
+        connectDeviceButton.Click += connectDeviceButton_Click;
+        //
+        // disconnectDevicesButton
+        //
+        disconnectDevicesButton.AutoSize = true;
+        disconnectDevicesButton.Location = new Point(506, 3);
+        disconnectDevicesButton.Name = "disconnectDevicesButton";
+        disconnectDevicesButton.Size = new Size(115, 27);
+        disconnectDevicesButton.TabIndex = 5;
+        disconnectDevicesButton.Text = "Disconnect devices";
+        disconnectDevicesButton.UseVisualStyleBackColor = true;
+        disconnectDevicesButton.Click += disconnectDevicesButton_Click;
+        //
+        // devicesLabel
+        //
+        devicesLabel.Anchor = AnchorStyles.Left;
+        devicesLabel.AutoSize = true;
+        devicesLabel.Location = new Point(637, 9);
+        devicesLabel.Margin = new Padding(13, 0, 3, 0);
+        devicesLabel.Name = "devicesLabel";
+        devicesLabel.Size = new Size(129, 15);
+        devicesLabel.TabIndex = 6;
+        devicesLabel.Text = "No devices connected";
+        //
         // splitContainer
         //
         splitContainer.Dock = DockStyle.Fill;
-        splitContainer.Location = new Point(0, 45);
+        splitContainer.Location = new Point(0, 84);
         splitContainer.Name = "splitContainer";
         //
         // splitContainer.Panel1
@@ -147,7 +245,7 @@ partial class MainForm
         splitContainer.Panel2.Padding = new Padding(0, 0, 6, 0);
         splitContainer.Size = new Size(984, 452);
         splitContainer.SplitterDistance = 380;
-        splitContainer.TabIndex = 1;
+        splitContainer.TabIndex = 2;
         //
         // parametersGroupBox
         //
@@ -229,12 +327,13 @@ partial class MainForm
         bottomPanel.Controls.Add(stopButton);
         bottomPanel.Controls.Add(logToFileCheckBox);
         bottomPanel.Controls.Add(openLogFolderButton);
+        bottomPanel.Controls.Add(settingsButton);
         bottomPanel.Dock = DockStyle.Bottom;
-        bottomPanel.Location = new Point(0, 497);
+        bottomPanel.Location = new Point(0, 536);
         bottomPanel.Name = "bottomPanel";
         bottomPanel.Padding = new Padding(6);
         bottomPanel.Size = new Size(984, 42);
-        bottomPanel.TabIndex = 2;
+        bottomPanel.TabIndex = 3;
         //
         // startButton
         //
@@ -282,13 +381,24 @@ partial class MainForm
         openLogFolderButton.UseVisualStyleBackColor = true;
         openLogFolderButton.Click += openLogFolderButton_Click;
         //
+        // settingsButton
+        //
+        settingsButton.AutoSize = true;
+        settingsButton.Location = new Point(471, 9);
+        settingsButton.Name = "settingsButton";
+        settingsButton.Size = new Size(75, 27);
+        settingsButton.TabIndex = 4;
+        settingsButton.Text = "Settings...";
+        settingsButton.UseVisualStyleBackColor = true;
+        settingsButton.Click += settingsButton_Click;
+        //
         // statusStrip
         //
         statusStrip.Items.AddRange(new ToolStripItem[] { statusLabel, rateLabel });
-        statusStrip.Location = new Point(0, 539);
+        statusStrip.Location = new Point(0, 578);
         statusStrip.Name = "statusStrip";
         statusStrip.Size = new Size(984, 22);
-        statusStrip.TabIndex = 3;
+        statusStrip.TabIndex = 4;
         //
         // statusLabel
         //
@@ -308,8 +418,9 @@ partial class MainForm
         //
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(984, 561);
+        ClientSize = new Size(984, 600);
         Controls.Add(splitContainer);
+        Controls.Add(devicePanel);
         Controls.Add(bottomPanel);
         Controls.Add(topPanel);
         Controls.Add(statusStrip);
@@ -318,8 +429,11 @@ partial class MainForm
         StartPosition = FormStartPosition.CenterScreen;
         Text = "SSM Logger";
         FormClosing += MainForm_FormClosing;
+        Shown += MainForm_Shown;
         topPanel.ResumeLayout(false);
         topPanel.PerformLayout();
+        devicePanel.ResumeLayout(false);
+        devicePanel.PerformLayout();
         splitContainer.Panel1.ResumeLayout(false);
         splitContainer.Panel2.ResumeLayout(false);
         ((System.ComponentModel.ISupportInitialize)splitContainer).EndInit();
@@ -343,6 +457,14 @@ partial class MainForm
     private Button refreshButton;
     private Button connectButton;
     private Label ecuLabel;
+    private FlowLayoutPanel devicePanel;
+    private Label deviceLabel;
+    private ComboBox deviceComboBox;
+    private Label devicePortLabel;
+    private ComboBox devicePortComboBox;
+    private Button connectDeviceButton;
+    private Button disconnectDevicesButton;
+    private Label devicesLabel;
     private SplitContainer splitContainer;
     private GroupBox parametersGroupBox;
     private CheckedListBox parameterList;
@@ -356,6 +478,7 @@ partial class MainForm
     private Button stopButton;
     private CheckBox logToFileCheckBox;
     private Button openLogFolderButton;
+    private Button settingsButton;
     private StatusStrip statusStrip;
     private ToolStripStatusLabel statusLabel;
     private ToolStripStatusLabel rateLabel;

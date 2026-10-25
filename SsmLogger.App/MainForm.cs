@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Text.Json;
 using J2534;
 using SsmLogger.Core;
+using SsmLogger.PluginApi;
 
 namespace SsmLogger.App;
 
@@ -15,18 +17,21 @@ namespace SsmLogger.App;
 ///
 /// The CSV file is written in ShowRow, which always runs on the UI thread. So the
 /// checkbox and the file are only ever touched by one thread, and there's nothing to lock.
+///
+/// External devices (wideband O2 and so on) come from plugins in the plugin folders. They
+/// connect separately from the ECU, and their values join the parameter list next to the ECU's.
 /// </remarks>
 public partial class MainForm : Form
 {
-    private static readonly string LogFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SsmLogger");
-
-    // The parameter definitions. They don't ship with the app, so the user puts the file here.
-    private static readonly string DefinitionsPath = Path.Combine(LogFolder, "logger.json");
+    // Where logger.json, plugins and log files are. Kept in .ssmlogger\settings.json in the home folder.
+    private AppSettings _settings = new();
+    private string? _settingsProblem;               // why settings.json couldn't be read, if it couldn't
 
     private IEcuConnection? _ecu;                   // null until connected
+    private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
+    private readonly List<ConnectedDevice> _devices = [];
     private CancellationTokenSource? _stopReading;  // null unless reading live values
-    private List<Parameter> _shownParameters = [];
+    private List<ILogParameter> _shownParameters = [];
     private int _rowCount;
     private bool _closeWhenReadingStops;
 
@@ -37,20 +42,64 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+
+        try
+        {
+            _settings = AppSettings.Load(AppSettings.SettingsPath);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _settingsProblem = ex.Message; // shown once the window is up; the defaults are used meanwhile
+        }
+
         RefreshCableList();
         UpdateButtons();
+    }
+
+    private async void MainForm_Shown(object sender, EventArgs e)
+    {
+        if (_settingsProblem is not null)
+        {
+            MessageBox.Show(this,
+                $"Couldn't read {AppSettings.SettingsPath}, so SsmLogger is using the default settings.\n\n{_settingsProblem}",
+                "Settings problem", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        // Loading plugins runs their constructors, so do it off the UI thread.
+        List<string> pluginFolders = _settings.PluginFolders.Select(AppSettings.ExpandPath).ToList();
+        PluginScan scan = await Task.Run(() => PluginLoader.Load(pluginFolders));
+
+        deviceComboBox.Items.AddRange(scan.DeviceTypes.ToArray());
+        if (deviceComboBox.Items.Count > 0)
+        {
+            deviceComboBox.SelectedIndex = 0;
+        }
+        else
+        {
+            devicesLabel.Text = "No device plugins installed";
+        }
+
+        UpdateButtons();
+
+        if (scan.Problems.Count > 0)
+        {
+            MessageBox.Show(this,
+                "Some device plugins couldn't be loaded:\n\n" + string.Join("\n\n", scan.Problems),
+                "Plugin problems", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void refreshButton_Click(object sender, EventArgs e) => RefreshCableList();
 
     private async void connectButton_Click(object sender, EventArgs e)
     {
-        if (!File.Exists(DefinitionsPath))
+        string? definitionsPath = _settings.FindDefinitionsFile();
+        if (definitionsPath is null)
         {
             MessageBox.Show(this,
                 "SsmLogger needs logger.json, which lists every parameter the ECU can log. " +
-                $"Make it with the LoggerXmlToJson tool and put it here:\n\n{DefinitionsPath}\n\n" +
-                "\"Open log folder\" opens that folder.",
+                "Make it with the LoggerXmlToJson tool and put it in one of these folders " +
+                "(Settings changes the list):\n\n" + string.Join("\n", _settings.DefinitionFolders),
                 "logger.json not found", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -68,11 +117,11 @@ public partial class MainForm : Form
             _ecu = ecu;
 
             EcuInfo ecuInfo = await Task.Run(() => ecu.ReadEcuInfo());
-            List<Parameter> parameters = await Task.Run(() => ParameterDatabase.Load(DefinitionsPath, ecuInfo));
+            _ecuParameters = await Task.Run(() => ParameterDatabase.Load(definitionsPath, ecuInfo));
 
-            parameterList.Items.AddRange(parameters.ToArray());
+            RefreshParameterList();
             ecuLabel.Text = $"ROM ID: {ecuInfo.RomId}";
-            statusLabel.Text = $"Connected. {parameters.Count} parameters available. Tick the ones you want.";
+            statusLabel.Text = $"Connected. {_ecuParameters.Count} parameters available. Tick the ones you want.";
         }
         catch (Exception ex)
         {
@@ -84,10 +133,50 @@ public partial class MainForm : Form
         UpdateButtons();
     }
 
+    private async void connectDeviceButton_Click(object sender, EventArgs e)
+    {
+        var deviceType = (DeviceType)deviceComboBox.SelectedItem!;
+        var portName = (string)devicePortComboBox.SelectedItem!;
+
+        connectDeviceButton.Enabled = false;
+        statusLabel.Text = $"Connecting to {deviceType.Name} on {portName}...";
+
+        IExternalDataSource device = deviceType.Create();
+        try
+        {
+            // Connect and Parameters are the plugin's code, which may be slow, so keep them off the UI thread.
+            List<DeviceParameter> parameters = await Task.Run(() =>
+            {
+                device.Connect(portName);
+                return device.Parameters.Select(info => new DeviceParameter(device, info)).ToList();
+            });
+
+            _devices.Add(new ConnectedDevice(device, portName, parameters));
+            RefreshParameterList();
+            ShowConnectedDevices();
+            statusLabel.Text = $"{deviceType.Name} connected on {portName}. Its {parameters.Count} values are in the parameter list.";
+        }
+        catch (Exception ex)
+        {
+            device.Dispose();
+            statusLabel.Text = $"Couldn't connect to {deviceType.Name}.";
+            MessageBox.Show(this, ex.Message, "Could not connect device", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        UpdateButtons();
+    }
+
+    private void disconnectDevicesButton_Click(object sender, EventArgs e)
+    {
+        DisconnectDevices();
+        statusLabel.Text = "Devices disconnected.";
+        UpdateButtons();
+    }
+
     private async void startButton_Click(object sender, EventArgs e)
     {
-        List<Parameter> parameters = parameterList.CheckedItems.Cast<Parameter>().ToList();
-        if (_ecu is null || parameters.Count == 0)
+        List<ILogParameter> parameters = parameterList.CheckedItems.Cast<ILogParameter>().ToList();
+        if (parameters.Count == 0)
         {
             MessageBox.Show(this, "Tick at least one parameter.", "Nothing selected");
             return;
@@ -155,8 +244,41 @@ public partial class MainForm : Form
 
     private void openLogFolderButton_Click(object sender, EventArgs e)
     {
-        Directory.CreateDirectory(LogFolder);
-        Process.Start(new ProcessStartInfo { FileName = LogFolder, UseShellExecute = true });
+        string logFolder = AppSettings.ExpandPath(_settings.LogFolder);
+        try
+        {
+            Directory.CreateDirectory(logFolder);
+            Process.Start(new ProcessStartInfo { FileName = logFolder, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Couldn't open the log folder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void settingsButton_Click(object sender, EventArgs e)
+    {
+        using var form = new SettingsForm(_settings);
+        if (form.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        AppSettings settings = form.Settings;
+        try
+        {
+            settings.Save(AppSettings.SettingsPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, ex.Message, "Couldn't save the settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        // The log folder and logger.json folders are used from now on. Plugins are only
+        // loaded at startup, so new plugin folders count from the next start.
+        _settings = settings;
+        statusLabel.Text = $"Settings saved to {AppSettings.SettingsPath}";
     }
 
     private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -172,10 +294,11 @@ public partial class MainForm : Form
         }
 
         Disconnect();
+        DisconnectDevices();
     }
 
     /// <summary>
-    /// Called on the UI thread for every row the reader gets from the ECU.
+    /// Called on the UI thread for every row the reader makes.
     /// </summary>
     private void ShowRow(LogRow row)
     {
@@ -200,9 +323,22 @@ public partial class MainForm : Form
     /// </summary>
     private void StartLogFile()
     {
-        Directory.CreateDirectory(LogFolder);
-        _logFilePath = Path.Combine(LogFolder, $"ssmlog-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.csv");
-        _logFile = new CsvLogWriter(_logFilePath, _shownParameters);
+        string logFolder = AppSettings.ExpandPath(_settings.LogFolder);
+        try
+        {
+            Directory.CreateDirectory(logFolder);
+            _logFilePath = Path.Combine(logFolder, $"ssmlog-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.csv");
+            _logFile = new CsvLogWriter(_logFilePath, _shownParameters);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // A log folder that can't be made, like one on a drive that isn't there. Live values carry on.
+            logToFileCheckBox.Checked = false;
+            MessageBox.Show(this, $"{ex.Message}\n\nSettings changes where log files go.", "Couldn't start a log file",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
         _loggedRowCount = 0;
         statusLabel.Text = $"Logging to {_logFilePath}";
     }
@@ -222,11 +358,11 @@ public partial class MainForm : Form
         statusLabel.Text = $"Saved {_loggedRowCount} rows to {_logFilePath}";
     }
 
-    private void ShowParametersInGrid(List<Parameter> parameters)
+    private void ShowParametersInGrid(List<ILogParameter> parameters)
     {
         _shownParameters = parameters;
         liveGrid.Rows.Clear();
-        foreach (Parameter parameter in parameters)
+        foreach (ILogParameter parameter in parameters)
         {
             liveGrid.Rows.Add(parameter.Name, "", parameter.Units);
         }
@@ -235,13 +371,31 @@ public partial class MainForm : Form
         liveGrid.ClearSelection();
     }
 
+    /// <summary>
+    /// Fills the parameter list: the ECU's parameters, then each connected device's.
+    /// Anything that was ticked and is still there stays ticked.
+    /// </summary>
+    private void RefreshParameterList()
+    {
+        var ticked = parameterList.CheckedItems.Cast<ILogParameter>().ToHashSet();
+
+        parameterList.Items.Clear();
+        IEnumerable<ILogParameter> all = _ecuParameters.Concat<ILogParameter>(_devices.SelectMany(d => d.Parameters));
+        foreach (ILogParameter parameter in all)
+        {
+            parameterList.Items.Add(parameter, ticked.Contains(parameter));
+        }
+    }
+
     private void RefreshCableList()
     {
         cableComboBox.Items.Clear();
+        devicePortComboBox.Items.Clear();
 
         foreach (string portName in SerialEcuConnection.GetPortNames())
         {
             cableComboBox.Items.Add(new CableChoice(portName, () => new SerialEcuConnection(portName)));
+            devicePortComboBox.Items.Add(portName);
         }
 
         foreach (PassThruDevice device in J2534EcuConnection.FindDevices())
@@ -251,24 +405,56 @@ public partial class MainForm : Form
 
         cableComboBox.Items.Add(new CableChoice("Simulator (no car needed)", () => new SimulatedEcuConnection()));
         cableComboBox.SelectedIndex = 0;
+
+        if (devicePortComboBox.Items.Count > 0)
+        {
+            devicePortComboBox.SelectedIndex = 0;
+        }
+
+        UpdateButtons();
     }
 
     private void Disconnect()
     {
         _ecu?.Dispose();
         _ecu = null;
-        parameterList.Items.Clear();
+        _ecuParameters = [];
+        RefreshParameterList();
         ecuLabel.Text = "Not connected";
+    }
+
+    private void DisconnectDevices()
+    {
+        foreach (ConnectedDevice connected in _devices)
+        {
+            connected.Device.Dispose();
+        }
+
+        _devices.Clear();
+        RefreshParameterList();
+        ShowConnectedDevices();
+    }
+
+    private void ShowConnectedDevices()
+    {
+        devicesLabel.Text = _devices.Count == 0
+            ? "No devices connected"
+            : "Connected: " + string.Join(", ", _devices.Select(d => $"{d.Device.Name} on {d.PortName}"));
     }
 
     private void UpdateButtons()
     {
-        bool connected = _ecu is not null;
+        bool connected = _ecu is not null || _devices.Count > 0;
         bool reading = _stopReading is not null;
+        bool havePlugins = deviceComboBox.Items.Count > 0;
 
         cableComboBox.Enabled = !reading;
         refreshButton.Enabled = !reading;
         connectButton.Enabled = !reading;
+        deviceComboBox.Enabled = havePlugins && !reading;
+        devicePortComboBox.Enabled = havePlugins && !reading;
+        connectDeviceButton.Enabled = havePlugins && devicePortComboBox.Items.Count > 0 && !reading;
+        disconnectDevicesButton.Enabled = _devices.Count > 0 && !reading;
         parameterList.Enabled = connected && !reading;
         startButton.Enabled = connected && !reading;
         stopButton.Enabled = reading;
@@ -282,4 +468,9 @@ public partial class MainForm : Form
         // The combo box calls ToString to decide what text to show.
         public override string ToString() => Name;
     }
+
+    /// <summary>
+    /// An external device that's connected, the port it's on, and the values it supplies.
+    /// </summary>
+    private sealed record ConnectedDevice(IExternalDataSource Device, string PortName, List<DeviceParameter> Parameters);
 }

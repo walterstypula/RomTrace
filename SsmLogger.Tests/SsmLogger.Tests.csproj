@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SsmLogger.Core\SsmLogger.Core.csproj" />
+    <!-- Builds the test plugin and copies its DLL here. PluginLoaderTests copies it into a plugins folder. -->
+    <ProjectReference Include="..\SsmLogger.TestPlugin\SsmLogger.TestPlugin.csproj" />
   </ItemGroup>
 
   <ItemGroup>

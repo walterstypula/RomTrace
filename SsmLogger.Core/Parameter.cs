@@ -21,6 +21,7 @@ public sealed record Parameter(
     int? Bit,           // switches only: which bit of the byte is the on/off value
     string Expression,  // formula from logger.json where x is the raw value, e.g. "x/4"
     string Format)      // .NET number format, e.g. "0.00"
+    : ILogParameter
 {
     public string DisplayName => $"{Name} ({Units})";
 
@@ -52,7 +53,8 @@ public sealed record Parameter(
         return ExpressionEvaluator.Evaluate(Expression, x);
     }
 
-    public string FormatValue(double value) => value.ToString(Format, CultureInfo.InvariantCulture);
+    public string FormatValue(double value) =>
+        double.IsNaN(value) ? "" : value.ToString(Format, CultureInfo.InvariantCulture);
 
     // List boxes call ToString to decide what text to show.
     public override string ToString() => DisplayName;

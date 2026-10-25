@@ -1,4 +1,5 @@
 using SsmLogger.Core;
+using SsmLogger.PluginApi;
 
 namespace SsmLogger.Tests;
 
@@ -40,5 +41,23 @@ public class CsvLogWriterTests : IDisposable
         string[] lines = File.ReadAllLines(_csvPath);
         Assert.Equal("0", lines[1].Split(',')[1]);
         Assert.Equal("100", lines[2].Split(',')[1]);
+    }
+
+    [Fact]
+    public void DeviceValues_AreColumnsToo_AndAMissingValueIsLeftEmpty()
+    {
+        var afr = new DeviceParameter(new TestDevice(_ => null), new ExternalParameter("afr", "Test AFR", "AFR", "0.00"));
+        var time = new DateTime(2026, 10, 23, 14, 30, 5, 250);
+
+        using (var writer = new CsvLogWriter(_csvPath, [TestSpeed, afr]))
+        {
+            writer.Write(new LogRow(time, TimeSpan.Zero, [3000, 14.7]));
+            writer.Write(new LogRow(time, TimeSpan.Zero, [3000, double.NaN])); // the device had no recent reading
+        }
+
+        string[] lines = File.ReadAllLines(_csvPath);
+        Assert.Equal("Time,Elapsed (ms),Test Speed (rpm),Test AFR (AFR)", lines[0]);
+        Assert.Equal("2026-10-23 14:30:05.250,0,3000,14.70", lines[1]);
+        Assert.Equal("2026-10-23 14:30:05.250,0,3000,", lines[2]);
     }
 }

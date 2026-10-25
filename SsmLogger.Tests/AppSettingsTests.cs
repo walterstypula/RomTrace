@@ -1,0 +1,108 @@
+using System.Text.Json;
+using SsmLogger.Core;
+
+namespace SsmLogger.Tests;
+
+public sealed class AppSettingsTests : IDisposable
+{
+    // Each test gets an empty folder of its own, standing in for .ssmlogger.
+    private readonly string _folder = Directory.CreateTempSubdirectory("SsmLoggerSettings").FullName;
+
+    private string SettingsPath => Path.Combine(_folder, "settings.json");
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void Load_NoFile_GivesTheDefaults()
+    {
+        AppSettings settings = AppSettings.Load(SettingsPath);
+
+        Assert.Equal([AppSettings.ConfigFolder], settings.DefinitionFolders);
+        Assert.Equal([Path.Combine(AppSettings.ConfigFolder, "plugins")], settings.PluginFolders);
+        Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
+    }
+
+    [Fact]
+    public void SaveThenLoad_GivesTheSameSettings()
+    {
+        var saved = new AppSettings
+        {
+            LogFolder = @"D:\Logs",
+            DefinitionFolders = [@"D:\Mine", @"~\.ssmlogger"],
+            PluginFolders = [@"D:\Plugins", @"E:\More plugins"],
+        };
+
+        saved.Save(SettingsPath);
+        AppSettings loaded = AppSettings.Load(SettingsPath);
+
+        Assert.Equal(saved.LogFolder, loaded.LogFolder);
+        Assert.Equal(saved.DefinitionFolders, loaded.DefinitionFolders);
+        Assert.Equal(saved.PluginFolders, loaded.PluginFolders);
+    }
+
+    [Fact]
+    public void Load_ASettingTheFileLeavesOut_KeepsItsDefault()
+    {
+        File.WriteAllText(SettingsPath, """{ "logFolder": "D:\\Logs" }""");
+
+        AppSettings settings = AppSettings.Load(SettingsPath);
+
+        Assert.Equal(@"D:\Logs", settings.LogFolder);
+        Assert.Equal(new AppSettings().PluginFolders, settings.PluginFolders);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("""{ "pluginFolders": null }""")]
+    public void Load_ABrokenFile_Throws(string json)
+    {
+        File.WriteAllText(SettingsPath, json);
+
+        Assert.ThrowsAny<JsonException>(() => AppSettings.Load(SettingsPath));
+    }
+
+    [Fact]
+    public void FindDefinitionsFile_TheFirstFolderThatHasOneWins()
+    {
+        string none = Directory.CreateDirectory(Path.Combine(_folder, "none")).FullName;
+        string first = Directory.CreateDirectory(Path.Combine(_folder, "first")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(_folder, "second")).FullName;
+        File.WriteAllText(Path.Combine(first, "logger.json"), "{}");
+        File.WriteAllText(Path.Combine(second, "logger.json"), "{}");
+
+        var settings = new AppSettings { DefinitionFolders = [none, "", first, second] };
+
+        Assert.Equal(Path.Combine(first, "logger.json"), settings.FindDefinitionsFile());
+    }
+
+    [Fact]
+    public void FindDefinitionsFile_NoFolderHasOne_ReturnsNull()
+    {
+        var settings = new AppSettings { DefinitionFolders = [_folder, Path.Combine(_folder, "missing")] };
+
+        Assert.Null(settings.FindDefinitionsFile());
+    }
+
+    [Theory]
+    [InlineData(@"~", "")]
+    [InlineData(@"~\.ssmlogger", @"\.ssmlogger")]
+    [InlineData(@"~/.ssmlogger", @"/.ssmlogger")]
+    public void ExpandPath_TildeIsTheHomeFolder(string path, string afterHome)
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        Assert.Equal(home + afterHome, AppSettings.ExpandPath(path));
+    }
+
+    [Fact]
+    public void ExpandPath_EnvironmentVariablesAreFilledIn_AndOtherPathsStayAsTheyAre()
+    {
+        Environment.SetEnvironmentVariable("SSMLOGGER_TEST_FOLDER", @"D:\Test");
+
+        Assert.Equal(@"D:\Test\logs", AppSettings.ExpandPath(@"%SSMLOGGER_TEST_FOLDER%\logs"));
+        Assert.Equal(@"D:\~backup", AppSettings.ExpandPath(@" D:\~backup "));
+        Assert.Equal(@"~backup", AppSettings.ExpandPath(@"~backup"));
+    }
+}

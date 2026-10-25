@@ -15,8 +15,8 @@ The app is 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Deskt
 
 It also needs `logger.json`, the list of everything the ECU can log, which isn't included
 here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with the
-LoggerXmlToJson tool, and put it in `Documents\SsmLogger\` (**Open log folder** opens that
-folder).
+LoggerXmlToJson tool, and put it in `.ssmlogger` in your home folder, or in another folder
+you add in [Settings](#settings).
 
 No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU.
 
@@ -24,8 +24,32 @@ No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be 
 2. Tick the parameters you want.
 3. Click **Start**. Values update live on screen.
 4. Tick **Log to CSV file** whenever you want to save them, and untick it to stop. You can do
-   this while values are updating. Each time you tick it, a new file starts in
-   `Documents\SsmLogger\ssmlog-<date>.csv`.
+   this while values are updating. Each time you tick it, a new file starts in the log
+   folder, named `ssmlog-<date>.csv`.
+
+## Settings
+
+**Settings...** says where SsmLogger finds things. It saves them in
+`C:\Users\<you>\.ssmlogger\settings.json`, which you can also edit by hand.
+
+| Setting                 | Default                               | Notes                                    |
+|-------------------------|---------------------------------------|------------------------------------------|
+| Log folder              | `Documents\SsmLogger`                 | **Open log folder** opens it.            |
+| logger.json folders     | `C:\Users\<you>\.ssmlogger`           | Looked at in order. The first folder that has `logger.json` is used. |
+| Device plugin folders   | `C:\Users\<you>\.ssmlogger\plugins`   | The plugins in all of them are loaded, when SsmLogger starts. If two folders have a plugin with the same name, the earlier folder's is used. |
+
+In `settings.json`, a path can start with `~` for your home folder, or use environment
+variables like `%USERPROFILE%`:
+
+```json
+{
+  "logFolder": "D:\\Logs",
+  "definitionFolders": [ "~\\.ssmlogger", "D:\\Definitions" ],
+  "pluginFolders": [ "~\\.ssmlogger\\plugins" ]
+}
+```
+
+A setting the file leaves out keeps its default.
 
 ## Cables
 
@@ -40,6 +64,27 @@ Most J2534 drivers are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL
 why `SsmLogger.App` is built as x86. Windows also shows a 32-bit program only the 32-bit
 drivers, so the list only offers drivers the app can actually load.
 
+## External devices (plugins)
+
+Values from other devices, like a wideband O2 controller on its own USB or serial adapter,
+can be shown and logged next to the ECU's. SsmLogger has no devices built in: each one is a
+plugin DLL, installed in a folder of its own in a plugin folder (see [Settings](#settings)):
+
+```
+C:\Users\<you>\.ssmlogger\plugins\MyWideband\MyWideband.dll
+```
+
+Then, in the **Device** row:
+
+1. Pick the device and the COM port its adapter is on, and click **Connect device**.
+2. Its values appear in the parameter list, after the ECU's. Tick them like any other.
+3. Click **Start**. A value with no recent reading from the device shows blank, and is left
+   empty in the CSV file.
+
+A device works without the ECU too: connect just the device and click **Start**.
+
+To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md).
+
 ## Projects
 
 | Project           | What it is                                                             |
@@ -47,6 +92,8 @@ drivers, so the list only offers drivers the app can actually load.
 | `SsmLogger.Core`  | Everything about SSM and logging. No UI code.                          |
 | `SsmLogger.App`   | The Windows Forms window.                                              |
 | `SsmLogger.Tests` | xUnit tests. They run without a car or a cable.                        |
+| `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md). |
+| `SsmLogger.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [J2534/README.md](J2534/README.md). |
 | `J2534.Tests`     | Tests for the J2534 library.                                           |
 
@@ -60,7 +107,11 @@ drivers, so the list only offers drivers the app can actually load.
 | `J2534EcuConnection.cs`     | Sends packets through a J2534 cable, using the `J2534` library.      |
 | `SimulatedEcuConnection.cs` | A fake ECU for testing at your desk.                                 |
 | `ParameterDatabase.cs`      | Reads `logger.json` to find out what can be logged and where it is.  |
-| `Parameter.cs`              | One loggable value, and how to turn raw bytes into a real number.    |
+| `ILogParameter.cs`          | Anything you can tick and log: an ECU parameter or a device value.   |
+| `Parameter.cs`              | One value from the ECU, and how to turn raw bytes into a real number. |
+| `DeviceParameter.cs`        | One value from an external device plugin.                           |
+| `PluginLoader.cs`           | Loads device plugins from the plugin folders.                       |
+| `AppSettings.cs`            | The settings: where logger.json, plugins and log files are.          |
 | `ExpressionEvaluator.cs`    | Works out formulas from logger.json, like `32+9*(x-40)/5`.           |
 | `LiveDataReader.cs`         | The background read loop. **Read this one first.**                   |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
@@ -88,7 +139,8 @@ in a button click handler is back on the UI thread and can.
 
 - Calculated parameters (the ones in logger.json with `depends`, like Injector Duty Cycle).
 - J2534 drivers older than version 04.04 (the ones without `PassThruOpen`).
-- External wideband sensors (PLX, LM-1).
+- Any particular external device (PLX, LM-1...). The plugin interface is there, but no
+  plugins are written yet.
 
 ## Credits
 

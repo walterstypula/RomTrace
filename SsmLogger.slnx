@@ -3,5 +3,7 @@
   <Project Path="J2534/J2534.csproj" />
   <Project Path="SsmLogger.App/SsmLogger.App.csproj" />
   <Project Path="SsmLogger.Core/SsmLogger.Core.csproj" />
+  <Project Path="SsmLogger.PluginApi/SsmLogger.PluginApi.csproj" />
+  <Project Path="SsmLogger.TestPlugin/SsmLogger.TestPlugin.csproj" />
   <Project Path="SsmLogger.Tests/SsmLogger.Tests.csproj" />
 </Solution>

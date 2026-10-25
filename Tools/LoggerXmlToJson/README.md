@@ -18,8 +18,15 @@ From this folder:
 dotnet run --project LoggerXmlToJson -- convert path\to\logger.xml [output.json]
 ```
 
-Without `output.json`, the JSON goes next to the XML file with a `.json` extension. The tool
-prints what it found:
+Without `output.json`, the JSON goes next to the XML file with a `.json` extension. To make
+it straight into the folder where SsmLogger looks for it by default (the folder must already
+exist):
+
+```
+dotnet run --project LoggerXmlToJson -- convert path\to\logger.xml %USERPROFILE%\.ssmlogger\logger.json
+```
+
+The tool prints what it found:
 
 ```
 Wrote logger.json

@@ -1,4 +1,5 @@
 using SsmLogger.Core;
+using SsmLogger.PluginApi;
 
 namespace SsmLogger.Tests;
 
@@ -56,6 +57,50 @@ public class LiveDataReaderTests
         await LiveDataReader.RunAsync(ecu, [TestSpeed], progress, stop.Token);
 
         Assert.Single(progress.Rows);
+    }
+
+    [Fact]
+    public async Task RunAsync_EcuAndDeviceValues_GoInTheSameRow()
+    {
+        var ecu = new FakeEcu(addresses => [0x0F, 0xA0]);
+        var afr = new DeviceParameter(new TestDevice(id => id == "afr" ? 14.7 : null), new ExternalParameter("afr", "Test AFR", "AFR"));
+        var progress = new RowCollector();
+        using var stop = new CancellationTokenSource();
+        progress.OnRow = _ => stop.Cancel();
+
+        await LiveDataReader.RunAsync(ecu, [TestSpeed, afr], progress, stop.Token);
+
+        Assert.Equal([0x104, 0x105], ecu.LastAddresses); // the device value doesn't add anything to the ECU request
+        Assert.Equal([500, 14.7], progress.Rows[0].Values);
+    }
+
+    [Fact]
+    public async Task RunAsync_DeviceValuesOnly_NeedNoEcu()
+    {
+        var afr = new DeviceParameter(new TestDevice(_ => 14.7), new ExternalParameter("afr", "Test AFR", "AFR"));
+        var noReading = new DeviceParameter(new TestDevice(_ => null), new ExternalParameter("egt", "Test EGT", "C"));
+        var progress = new RowCollector();
+        using var stop = new CancellationTokenSource();
+        progress.OnRow = _ =>
+        {
+            if (progress.Rows.Count == 3)
+            {
+                stop.Cancel();
+            }
+        };
+
+        await LiveDataReader.RunAsync(null, [afr, noReading], progress, stop.Token);
+
+        Assert.Equal(3, progress.Rows.Count);
+        Assert.All(progress.Rows, row => Assert.Equal(14.7, row.Values[0]));
+        Assert.All(progress.Rows, row => Assert.True(double.IsNaN(row.Values[1]))); // no reading yet
+    }
+
+    [Fact]
+    public async Task RunAsync_EcuParametersWithoutAnEcu_Throws()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            LiveDataReader.RunAsync(null, [TestSpeed], new RowCollector(), CancellationToken.None));
     }
 
     /// <summary>

@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace SsmLogger.Core;
 
 /// <summary>
-/// Reads the chosen parameters from the ECU over and over, and hands each row to the UI.
+/// Reads the chosen parameters over and over, and hands each row to the UI.
 /// </summary>
 /// <remarks>
 /// How the threading works:
@@ -16,6 +16,10 @@ namespace SsmLogger.Core;
 /// 3. To stop, the UI cancels the CancellationToken. The loop checks it before each
 ///    read and finishes cleanly.
 ///
+/// ECU parameters are read with one request per row, and that request sets the pace.
+/// Values from external devices (<see cref="DeviceParameter"/>) are just each device's
+/// latest reading, picked up as the row is made.
+///
 /// This class doesn't save anything. Whoever receives the rows decides whether to write
 /// them to a file, so logging can be switched on and off without stopping the reads.
 /// </remarks>
@@ -24,13 +28,17 @@ public static class LiveDataReader
     // A single bad packet happens now and then (electrical noise). This many in a row means the ECU has gone away.
     private const int MaxErrorsInARow = 5;
 
+    // With only device values ticked there's no ECU request to set the pace, so make about 20 rows a second.
+    private static readonly TimeSpan DeviceOnlyRowInterval = TimeSpan.FromMilliseconds(50);
+
     /// <summary>
     /// Reads until <paramref name="cancellationToken"/> is cancelled. The returned task
     /// fails if the ECU stops answering.
     /// </summary>
+    /// <param name="ecu">The ECU connection. Can be null if none of the parameters come from the ECU.</param>
     public static Task RunAsync(
-        IEcuConnection ecu,
-        IReadOnlyList<Parameter> parameters,
+        IEcuConnection? ecu,
+        IReadOnlyList<ILogParameter> parameters,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken)
     {
@@ -39,50 +47,66 @@ public static class LiveDataReader
 
     // Everything in here runs on a background thread. Don't touch any UI controls in here!
     private static void Run(
-        IEcuConnection ecu,
-        IReadOnlyList<Parameter> parameters,
+        IEcuConnection? ecu,
+        IReadOnlyList<ILogParameter> parameters,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken)
     {
-        // Every address we need, without duplicates. (Coolant Temperature in F and in C read the same byte.)
-        int[] addresses = parameters.SelectMany(p => p.Addresses).Distinct().ToArray();
+        // Every ECU address we need, without duplicates. (Coolant Temperature in F and in C read the same byte.)
+        int[] addresses = parameters.OfType<Parameter>().SelectMany(p => p.Addresses).Distinct().ToArray();
+        if (addresses.Length > 0 && ecu is null)
+        {
+            throw new ArgumentNullException(nameof(ecu), "Reading ECU parameters needs an ECU connection.");
+        }
 
         var stopwatch = Stopwatch.StartNew();
         int errorsInARow = 0;
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            byte[] bytes;
-            try
-            {
-                bytes = ecu.ReadAddresses(addresses);
-                errorsInARow = 0;
-            }
-            catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
-            {
-                errorsInARow++;
-                if (errorsInARow >= MaxErrorsInARow)
-                {
-                    throw;
-                }
-
-                // Give any stray bytes time to arrive, so the next request can throw them away.
-                Thread.Sleep(100);
-                continue;
-            }
-
             // Remember which byte came from which address, so each parameter can pick out its own.
             var byteAtAddress = new Dictionary<int, byte>();
-            for (int i = 0; i < addresses.Length; i++)
+
+            if (addresses.Length > 0)
             {
-                byteAtAddress[addresses[i]] = bytes[i];
+                byte[] bytes;
+                try
+                {
+                    bytes = ecu!.ReadAddresses(addresses);
+                    errorsInARow = 0;
+                }
+                catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
+                {
+                    errorsInARow++;
+                    if (errorsInARow >= MaxErrorsInARow)
+                    {
+                        throw;
+                    }
+
+                    // Give any stray bytes time to arrive, so the next request can throw them away.
+                    Thread.Sleep(100);
+                    continue;
+                }
+
+                for (int i = 0; i < addresses.Length; i++)
+                {
+                    byteAtAddress[addresses[i]] = bytes[i];
+                }
+            }
+            else if (cancellationToken.WaitHandle.WaitOne(DeviceOnlyRowInterval))
+            {
+                break; // cancelled while waiting
             }
 
             double[] values = new double[parameters.Count];
             for (int i = 0; i < parameters.Count; i++)
             {
-                byte[] raw = parameters[i].Addresses.Select(address => byteAtAddress[address]).ToArray();
-                values[i] = parameters[i].Convert(raw);
+                values[i] = parameters[i] switch
+                {
+                    Parameter p => p.Convert(p.Addresses.Select(address => byteAtAddress[address]).ToArray()),
+                    DeviceParameter d => d.ReadLatestValue(),
+                    _ => throw new NotSupportedException($"Don't know how to read {parameters[i].DisplayName}."),
+                };
             }
 
             progress.Report(new LogRow(DateTime.Now, stopwatch.Elapsed, values));
