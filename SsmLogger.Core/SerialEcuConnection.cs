@@ -1,4 +1,5 @@
 using System.IO.Ports;
+using Microsoft.Extensions.Logging;
 
 namespace SsmLogger.Core;
 
@@ -11,9 +12,12 @@ public sealed class SerialEcuConnection : IEcuConnection
     private readonly SerialPort _port;
     private byte[]? _fastPollRequest;   // the request the ECU keeps answering; null unless fast polling
     private int _fastPollAddressCount;
+    private readonly ILogger? _packetLogger; // null unless the LogRawPackets setting is on
 
-    public SerialEcuConnection(string portName)
+    /// <param name="packetLogger">Where to write every packet sent and received, or null for nowhere.</param>
+    public SerialEcuConnection(string portName, ILogger? packetLogger = null)
     {
+        _packetLogger = packetLogger;
         // SSM always runs at 4800 baud, 8 data bits, no parity, 1 stop bit.
         _port = new SerialPort(portName, 4800, Parity.None, 8, StopBits.One)
         {
@@ -54,6 +58,7 @@ public sealed class SerialEcuConnection : IEcuConnection
 
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _port.DiscardInBuffer();
+        LogPacket("Sent", request);
         _port.Write(request, 0, request.Length);
         try
         {
@@ -83,6 +88,8 @@ public sealed class SerialEcuConnection : IEcuConnection
             throw EcuDidNotAnswer(ex);
         }
 
+        LogPacket("Received data", response);
+
         if (response.Length != _fastPollAddressCount)
         {
             throw new InvalidDataException($"Asked for {_fastPollAddressCount} bytes but the ECU sent {response.Length}.");
@@ -94,6 +101,7 @@ public sealed class SerialEcuConnection : IEcuConnection
     public void StopFastPolling()
     {
         _fastPollRequest = null;
+        _packetLogger?.LogDebug("Sent a line break, to stop fast polling");
 
         // Interrupt the ECU with a "break": the line held low for about 20 ms, the time ten
         // bytes take at 4800 baud (each byte is 10 bits on the wire, about 2 ms). Bytes can't
@@ -122,16 +130,27 @@ public sealed class SerialEcuConnection : IEcuConnection
     {
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _port.DiscardInBuffer();
+        LogPacket("Sent", request);
         _port.Write(request, 0, request.Length);
 
+        byte[] response;
         try
         {
-            return SsmPacket.ReadResponse(_port.BaseStream, request);
+            response = SsmPacket.ReadResponse(_port.BaseStream, request);
         }
         catch (TimeoutException ex)
         {
             throw EcuDidNotAnswer(ex);
         }
+
+        LogPacket("Received data", response);
+        return response;
+    }
+
+    // Only the data from the ECU's answers is logged: SsmPacket reads and checks the rest.
+    private void LogPacket(string sentOrReceived, byte[] bytes)
+    {
+        _packetLogger?.LogDebug("{SentOrReceived} {Packet}", sentOrReceived, SsmPacket.ToHex(bytes));
     }
 
     // A timeout, saying in plain words what it usually means.

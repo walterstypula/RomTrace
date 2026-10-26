@@ -21,6 +21,17 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal([Path.Combine(AppSettings.ConfigFolder, "plugins")], settings.PluginFolders);
         Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
         Assert.True(settings.FastPolling);
+        Assert.False(settings.LogRawPackets);
+    }
+
+    [Fact]
+    public void ShowSimulator_IsOnInADebugBuild_AndOffInARelease()
+    {
+#if DEBUG
+        Assert.True(new AppSettings().ShowSimulator);
+#else
+        Assert.False(new AppSettings().ShowSimulator);
+#endif
     }
 
     [Fact]
@@ -32,6 +43,8 @@ public sealed class AppSettingsTests : IDisposable
             DefinitionFolders = [@"D:\Mine", @"~\.ssmlogger"],
             PluginFolders = [@"D:\Plugins", @"E:\More plugins"],
             FastPolling = false,
+            ShowSimulator = false,
+            LogRawPackets = true,
         };
 
         saved.Save(SettingsPath);
@@ -41,6 +54,8 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(saved.DefinitionFolders, loaded.DefinitionFolders);
         Assert.Equal(saved.PluginFolders, loaded.PluginFolders);
         Assert.False(loaded.FastPolling);
+        Assert.False(loaded.ShowSimulator);
+        Assert.True(loaded.LogRawPackets);
     }
 
     [Fact]
@@ -53,6 +68,8 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(@"D:\Logs", settings.LogFolder);
         Assert.Equal(new AppSettings().PluginFolders, settings.PluginFolders);
         Assert.True(settings.FastPolling); // like a settings.json from before fast polling existed
+        Assert.Equal(new AppSettings().ShowSimulator, settings.ShowSimulator);
+        Assert.False(settings.LogRawPackets);
     }
 
     [Theory]

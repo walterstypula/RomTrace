@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using J2534;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SsmLogger.PluginApi;
 
 namespace SsmLogger.Core;
@@ -24,6 +26,8 @@ public sealed class LoggerSession : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _logLock = new();
     private readonly string _settingsPath;
+    private readonly ILoggerFactory _loggerFactory;
+    private readonly ILogger _logger;
     private readonly List<DeviceType> _deviceTypes;
     private readonly List<string> _notices = [];
     private AppSettings _settings = new();
@@ -54,9 +58,15 @@ public sealed class LoggerSession : IDisposable
     /// Loads the settings from <paramref name="settingsPath"/>, and the device plugins from the
     /// plugin folders they name. Problems with either end up in <see cref="StateMessage.Notices"/>.
     /// </summary>
-    public LoggerSession(string settingsPath)
+    /// <param name="loggerFactory">
+    /// Where SsmLogger's own log goes (what it did, and what went wrong). Without one, nothing is logged.
+    /// </param>
+    public LoggerSession(string settingsPath, ILoggerFactory? loggerFactory = null)
     {
         _settingsPath = settingsPath;
+        _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
+        _logger = _loggerFactory.CreateLogger<LoggerSession>();
+
         try
         {
             _settings = AppSettings.Load(settingsPath);
@@ -69,6 +79,16 @@ public sealed class LoggerSession : IDisposable
         PluginScan scan = PluginLoader.Load(_settings.PluginFolders.Select(AppSettings.ExpandPath));
         _deviceTypes = scan.DeviceTypes;
         _notices.AddRange(scan.Problems.Select(problem => $"A device plugin couldn't be loaded. {problem}"));
+
+        foreach (string notice in _notices)
+        {
+            _logger.LogWarning("{Notice}", notice);
+        }
+
+        if (!_settings.ShowSimulator)
+        {
+            _status = "Pick your cable and click Connect.";
+        }
 
         RefreshCables();
     }
@@ -121,7 +141,7 @@ public sealed class LoggerSession : IDisposable
         catch (Exception ex)
         {
             // One command going wrong mustn't take SsmLogger down. Tell the user, and carry on.
-            SendError($"Couldn't do \"{command.Type}\"", ex.Message);
+            SendError($"Couldn't do \"{command.Type}\"", ex.Message, ex);
         }
         finally
         {
@@ -191,6 +211,7 @@ public sealed class LoggerSession : IDisposable
         switch (command.Type)
         {
             case "refreshCables":
+                ReadFileOnlySettings(_settings); // so a change to showSimulator shows up now
                 RefreshCables();
                 break;
             case "connect":
@@ -248,16 +269,34 @@ public sealed class LoggerSession : IDisposable
         var cables = new List<Cable>();
         foreach (string portName in _ports)
         {
-            cables.Add(new Cable(portName, () => new SerialEcuConnection(portName)));
+            cables.Add(new Cable(portName, () => new SerialEcuConnection(portName, PacketLogger<SerialEcuConnection>())));
         }
 
         foreach (PassThruDevice device in J2534EcuConnection.FindDevices())
         {
-            cables.Add(new Cable($"J2534: {device.Name}", () => new J2534EcuConnection(device.LibraryPath)));
+            cables.Add(new Cable($"J2534: {device.Name}", () => new J2534EcuConnection(device.LibraryPath, PacketLogger<J2534EcuConnection>())));
         }
 
-        cables.Add(new Cable("Simulator (no car needed)", () => new SimulatedEcuConnection()));
+        if (_settings.ShowSimulator)
+        {
+            cables.Add(new Cable("Simulator (no car needed)", () => new SimulatedEcuConnection()));
+        }
+
         _cables = cables;
+    }
+
+    /// <summary>
+    /// A logger for a cable connection to write every packet to, or null when the
+    /// LogRawPackets setting is off. Asked for when connecting, so a change counts from the next Connect.
+    /// </summary>
+    private ILogger? PacketLogger<T>()
+    {
+        if (!_settings.LogRawPackets)
+        {
+            return null;
+        }
+
+        return _loggerFactory.CreateLogger<T>();
     }
 
     private async Task ConnectAsync(string? cableName)
@@ -282,6 +321,7 @@ public sealed class LoggerSession : IDisposable
         DisconnectEcu();
         _busy = true;
         _status = $"Connecting to {cable.Name}...";
+        _logger.LogInformation("Connecting to {Cable}, with parameters from {DefinitionsPath}", cable.Name, definitionsPath);
         SendState();
 
         // Opening the port and talking to the ECU are slow, so they run on the thread pool.
@@ -295,12 +335,13 @@ public sealed class LoggerSession : IDisposable
 
             _ecuDescription = $"ROM ID: {ecuInfo.RomId}";
             _status = $"Connected. {_ecuParameters.Count} parameters available. Tick the ones you want.";
+            _logger.LogInformation("Connected to ROM ID {RomId}. {Count} parameters available.", ecuInfo.RomId, _ecuParameters.Count);
         }
         catch (Exception ex)
         {
             DisconnectEcu();
             _status = "Not connected.";
-            SendError("Could not connect", ex.Message);
+            SendError("Could not connect", ex.Message, ex);
         }
         finally
         {
@@ -328,11 +369,12 @@ public sealed class LoggerSession : IDisposable
 
             _devices.Add(connected);
             _status = $"{deviceType.Name} connected on {portName}. Its {connected.Parameters.Count} values are in the parameter list.";
+            _logger.LogInformation("Device {Device} connected on {Port}", deviceType.Name, portName);
         }
         catch (Exception ex)
         {
             _status = $"Couldn't connect to {deviceType.Name}.";
-            SendError("Could not connect device", ex.Message);
+            SendError("Could not connect device", ex.Message, ex);
         }
         finally
         {
@@ -362,14 +404,20 @@ public sealed class LoggerSession : IDisposable
 
     private void DisconnectEcu()
     {
-        try
+        if (_ecu is not null)
         {
-            _ecu?.Dispose();
-        }
-        catch (Exception)
-        {
-            // A cable that was pulled out can fail to close. It's gone either way, so forget it
-            // (below) and carry on, or every later Connect would fail too.
+            try
+            {
+                _ecu.Dispose();
+            }
+            catch (Exception ex)
+            {
+                // A cable that was pulled out can fail to close. It's gone either way, so forget it
+                // (below) and carry on, or every later Connect would fail too.
+                _logger.LogWarning(ex, "The ECU connection didn't close cleanly");
+            }
+
+            _logger.LogInformation("Disconnected from the ECU");
         }
 
         _ecu = null;
@@ -385,10 +433,11 @@ public sealed class LoggerSession : IDisposable
             {
                 connected.Device.Dispose();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // The plugin's code failed (an adapter that was pulled out, say). Still close the
                 // other devices, and forget this one.
+                _logger.LogWarning(ex, "Device {Device} didn't close cleanly", connected.Device.Name);
             }
         }
 
@@ -423,6 +472,7 @@ public sealed class LoggerSession : IDisposable
         SendState();
         // The reader keeps this value until it stops, even if the setting changes meanwhile.
         _readingWithFastPolling = _settings.FastPolling;
+        _logger.LogInformation("Started reading {Count} parameters (fast polling {FastPolling})", parameters.Count, _readingWithFastPolling ? "on" : "off");
         _reading = ReadAsync(_ecu, parameters, _readingWithFastPolling, _stopReading.Token);
     }
 
@@ -434,7 +484,8 @@ public sealed class LoggerSession : IDisposable
         Exception? failure = null;
         try
         {
-            await LiveDataReader.RunAsync(ecu, parameters, fastPolling, new RowReporter(this), cancellationToken); // reads on the thread pool
+            ILogger readerLogger = _loggerFactory.CreateLogger(typeof(LiveDataReader));
+            await LiveDataReader.RunAsync(ecu, parameters, fastPolling, new RowReporter(this), cancellationToken, readerLogger); // reads on the thread pool
         }
         catch (Exception ex)
         {
@@ -449,11 +500,12 @@ public sealed class LoggerSession : IDisposable
             _stopReading = null;
 
             _status = "Stopped.";
+            _logger.LogInformation("Stopped reading after {Rows} rows", _rowCount);
             StopLogFile(); // if we were logging, this changes the status to say where the file is
 
             if (failure is not null)
             {
-                SendError("Stopped reading", failure.Message);
+                SendError("Stopped reading", failure.Message, failure);
             }
 
             SendState();
@@ -475,7 +527,7 @@ public sealed class LoggerSession : IDisposable
             values[i] = _shownParameters[i].FormatValue(row.Values[i]);
         }
 
-        string? writeError = null;
+        IOException? writeError = null;
         string failedPath = "";
         lock (_logLock)
         {
@@ -490,7 +542,7 @@ public sealed class LoggerSession : IDisposable
                 {
                     // The disk is full, or the USB drive was pulled out. Stop logging, but
                     // keep the live values coming.
-                    writeError = ex.Message;
+                    writeError = ex;
                     failedPath = _logFilePath;
                     CloseLogFile();
                 }
@@ -510,7 +562,7 @@ public sealed class LoggerSession : IDisposable
     /// Untick "Log to CSV file" and tell the user, after a failed write. This runs alongside
     /// the reader, which mustn't wait for the gate, so the reader doesn't await it.
     /// </summary>
-    private async Task LoggingFailedAsync(string failedPath, string error)
+    private async Task LoggingFailedAsync(string failedPath, IOException error)
     {
         await _gate.WaitAsync();
         try
@@ -529,7 +581,7 @@ public sealed class LoggerSession : IDisposable
                 _status = $"Logging stopped: couldn't write to {failedPath}";
             }
 
-            SendError("Logging stopped", $"Couldn't write to {failedPath}.\n\n{error}\n\nLive values carry on.");
+            SendError("Logging stopped", $"Couldn't write to {failedPath}.\n\n{error.Message}\n\nLive values carry on.", error);
             SendState();
         }
         finally
@@ -586,11 +638,12 @@ public sealed class LoggerSession : IDisposable
         {
             // A log folder that can't be made, like one on a drive that isn't there. Live values carry on.
             _logWanted = false;
-            SendError("Couldn't start a log file", $"{ex.Message}\n\nSettings changes where log files go.");
+            SendError("Couldn't start a log file", $"{ex.Message}\n\nSettings changes where log files go.", ex);
             return;
         }
 
         _status = $"Logging to {_logFilePath}";
+        _logger.LogInformation("Logging to {Path}", _logFilePath);
     }
 
     /// <summary>
@@ -609,9 +662,16 @@ public sealed class LoggerSession : IDisposable
             closed = CloseLogFile();
         }
 
-        _status = closed
-            ? $"Saved {_loggedRowCount} rows to {_logFilePath}"
-            : $"Couldn't finish writing {_logFilePath}. It may be missing its last rows.";
+        if (closed)
+        {
+            _status = $"Saved {_loggedRowCount} rows to {_logFilePath}";
+            _logger.LogInformation("Saved {Rows} rows to {Path}", _loggedRowCount, _logFilePath);
+        }
+        else
+        {
+            _status = $"Couldn't finish writing {_logFilePath}. It may be missing its last rows.";
+            _logger.LogError("Couldn't finish writing {Path}", _logFilePath);
+        }
     }
 
     /// <summary>
@@ -625,8 +685,10 @@ public sealed class LoggerSession : IDisposable
             _logFile?.Dispose();
             return true;
         }
-        catch (IOException)
+        catch (IOException ex)
         {
+            // The caller tells the user. This keeps the reason, for the application log.
+            _logger.LogWarning(ex, "Couldn't close {Path}", _logFilePath);
             return false;
         }
         finally
@@ -643,15 +705,21 @@ public sealed class LoggerSession : IDisposable
             return;
         }
 
+        // The page only sends what the Settings window shows. Keep the rest as settings.json has
+        // it now, so a hand edit made while SsmLogger is running isn't overwritten.
+        ReadFileOnlySettings(settings);
+
         try
         {
             settings.Save(_settingsPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SendError("Couldn't save the settings", ex.Message);
+            SendError("Couldn't save the settings", ex.Message, ex);
             return;
         }
+
+        _logger.LogInformation("Settings saved to {Path}", _settingsPath);
 
         // The log folder and logger.json folders are used from now on. Plugins are only
         // loaded at startup, so new plugin folders count from the next start. Fast polling is
@@ -660,6 +728,10 @@ public sealed class LoggerSession : IDisposable
         bool pluginFoldersChanged = !settings.PluginFolders.SequenceEqual(_settings.PluginFolders);
         bool fastPollingChangedWhileReading = _stopReading is not null && settings.FastPolling != _readingWithFastPolling;
         _settings = settings;
+
+        // showSimulator may have changed in the file. Rescanning is harmless even while
+        // connected or reading: it only rebuilds the Cable list, not the connection in use.
+        RefreshCables();
 
         _status = "Settings saved.";
         if (pluginFoldersChanged)
@@ -671,6 +743,34 @@ public sealed class LoggerSession : IDisposable
         {
             _status += " Fast polling changes from the next time you start reading.";
         }
+    }
+
+    /// <summary>
+    /// showSimulator and logRawPackets aren't in the Settings window: they're edited by hand in
+    /// settings.json. Copies them from the file as it is now into <paramref name="settings"/>,
+    /// so an edit made while SsmLogger is running counts without a restart.
+    /// </summary>
+    private void ReadFileOnlySettings(AppSettings settings)
+    {
+        // Start from the values we have now. Settings from the page don't have these two at
+        // all (just the defaults), so if the file can't be read, these are the ones to keep.
+        settings.ShowSimulator = _settings.ShowSimulator;
+        settings.LogRawPackets = _settings.LogRawPackets;
+
+        AppSettings inFile;
+        try
+        {
+            inFile = AppSettings.Load(_settingsPath);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Half-edited, most likely. Keep the values we have.
+            _logger.LogWarning(ex, "Couldn't read {Path}, so showSimulator and logRawPackets stay as they were", _settingsPath);
+            return;
+        }
+
+        settings.ShowSimulator = inFile.ShowSimulator;
+        settings.LogRawPackets = inFile.LogRawPackets;
     }
 
     private void OpenLogFolder()
@@ -685,7 +785,7 @@ public sealed class LoggerSession : IDisposable
         }
         catch (Exception ex)
         {
-            SendError("Couldn't open the log folder", ex.Message);
+            SendError("Couldn't open the log folder", ex.Message, ex);
         }
     }
 
@@ -737,7 +837,24 @@ public sealed class LoggerSession : IDisposable
 
     private void SendState() => Post(BuildState());
 
-    private void SendError(string title, string text) => Post(new ErrorMessage(title, text));
+    /// <summary>
+    /// Shows an error on the page, and writes it to the application log. Pass the exception
+    /// when there is one, so the log has the whole story (where it happened, and what caused it).
+    /// </summary>
+    private void SendError(string title, string text, Exception? exception = null)
+    {
+        if (exception is null)
+        {
+            // Something the user can fix, like "Nothing selected".
+            _logger.LogWarning("{Title}: {Text}", title, text);
+        }
+        else
+        {
+            _logger.LogError(exception, "{Title}: {Text}", title, text);
+        }
+
+        Post(new ErrorMessage(title, text));
+    }
 
     /// <summary>
     /// Hands a message to the UI. A UI that fails to take it (a page gone wrong) mustn't stop

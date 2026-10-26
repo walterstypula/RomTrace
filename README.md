@@ -25,7 +25,9 @@ here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with
 LoggerXmlToJson tool, and put it in `.ssmlogger` in your home folder, or in another folder
 you add in [Settings](#settings).
 
-No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU.
+No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU. It's
+there in a Debug build; in a Release build, turn it on with `"showSimulator": true` in
+[settings.json](#settings).
 
 1. Pick your cable and click **Connect**.
 2. Tick the parameters you want.
@@ -55,11 +57,31 @@ variables like `%USERPROFILE%`:
   "logFolder": "D:\\Logs",
   "definitionFolders": [ "~\\.ssmlogger", "D:\\Definitions" ],
   "pluginFolders": [ "~\\.ssmlogger\\plugins" ],
-  "fastPolling": true
+  "fastPolling": true,
+  "showSimulator": false,
+  "logRawPackets": false
 }
 ```
 
-A setting the file leaves out keeps its default.
+A setting the file leaves out keeps its default. Two are only in the file, not in the Settings
+window. You can edit them while SsmLogger is running: click **Refresh** to use the change (or,
+while reading, when Refresh is greyed out, **Save** in the Settings window, which keeps them as
+the file has them).
+
+| Setting         | Default                          | Notes                                        |
+|-----------------|----------------------------------|----------------------------------------------|
+| `showSimulator` | On in a Debug build, off in a Release build | Offer the simulator in the Cable list. |
+| `logRawPackets` | Off                              | Write the packets to and from the ECU to the [application log](#application-log), in hex. J2534 cables log whole packets. Serial cables log what's sent and the data from good answers; a bad answer's bytes are in the warning about it. It writes a lot, so turn it on only while chasing a cable or ECU problem. Used from the next Connect. |
+
+## Application log
+
+SsmLogger keeps a log of what it did and what went wrong, to help work out problems:
+`.ssmlogger/applicationlogs` in your home folder, one file a day (`ssmlogger-<date>.log`), kept
+for two weeks. Every error the page shows is in it, with the details behind it. (These aren't
+the CSV log files of live values: those go in the log folder.)
+
+SsmLogger.Core writes to the standard .NET `ILogger`. SsmLogger.Web sends that to the file
+with [Serilog](https://serilog.net).
 
 ## Cables
 

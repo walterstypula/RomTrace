@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using SsmLogger.Core;
 using SsmLogger.PluginApi;
 
@@ -23,6 +24,7 @@ public sealed class LoggerSessionTests : IDisposable
             LogFolder = Path.Combine(_folder, "logs"),
             DefinitionFolders = [_folder],
             PluginFolders = [Path.Combine(_folder, "plugins")],
+            ShowSimulator = true, // the tests use it, and it's off by default in a Release build
         }.Save(SettingsPath);
     }
 
@@ -218,6 +220,23 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task LogFileWriteFails_IsLoggedOnce_WithTheException()
+    {
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+        session.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterThreeLines(), parameters);
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("setLogging", On: true));
+        await WaitForAsync<ErrorMessage>(_ => true);
+
+        TestLoggerFactory.Entry entry = Assert.Single(logs.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.StartsWith("Logging stopped: ", entry.Message);
+        Assert.IsAssignableFrom<IOException>(entry.Exception);
+    }
+
+    [Fact]
     public async Task LogFileThatCantBeClosed_SaysItMayBeMissingRows()
     {
         using LoggerSession session = CreateSession();
@@ -402,7 +421,7 @@ public sealed class LoggerSessionTests : IDisposable
         // A log folder inside a file can't be made, like one on a drive that isn't there.
         string file = Path.Combine(_folder, "a file");
         File.WriteAllText(file, "");
-        new AppSettings { LogFolder = Path.Combine(file, "logs"), DefinitionFolders = [_folder], PluginFolders = [] }.Save(SettingsPath);
+        new AppSettings { LogFolder = Path.Combine(file, "logs"), DefinitionFolders = [_folder], PluginFolders = [], ShowSimulator = true }.Save(SettingsPath);
         using LoggerSession session = CreateSession();
         await session.RunAsync(new Command("setLogging", On: true));
 
@@ -413,6 +432,133 @@ public sealed class LoggerSessionTests : IDisposable
         StateMessage state = LastState();
         Assert.False(state.Logging);
         Assert.True(state.Reading);
+    }
+
+    [Fact]
+    public async Task ShowSimulatorOff_LeavesTheSimulatorOutOfTheCableList()
+    {
+        new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [], ShowSimulator = false }.Save(SettingsPath);
+
+        using LoggerSession session = CreateSession();
+        await session.SendStateAsync();
+
+        StateMessage state = LastState();
+        Assert.DoesNotContain(Simulator, state.Cables);
+        Assert.DoesNotContain("simulator", state.Status);
+    }
+
+    [Fact]
+    public async Task SaveSettings_KeepsAHandEditMadeWhileRunning()
+    {
+        using LoggerSession session = CreateSession();
+        EditSettingsFileByHand(settings => settings.LogRawPackets = true);
+
+        // Like the page: only what the Settings window shows, so logRawPackets is left at its default.
+        var fromThePage = new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [] };
+        await session.RunAsync(new Command("saveSettings", Settings: fromThePage));
+
+        Assert.True(AppSettings.Load(SettingsPath).LogRawPackets);
+        Assert.True(LastState().Settings.LogRawPackets);
+    }
+
+    [Fact]
+    public async Task Refresh_UsesAHandEditOfShowSimulator()
+    {
+        using LoggerSession session = CreateSession();
+        EditSettingsFileByHand(settings => settings.ShowSimulator = false);
+
+        await session.RunAsync(new Command("refreshCables"));
+
+        Assert.DoesNotContain(Simulator, LastState().Cables);
+    }
+
+    [Fact]
+    public async Task Refresh_WithAHalfEditedFile_KeepsTheSettingsItHas()
+    {
+        // logRawPackets on, which isn't its default, so going back to the defaults would show.
+        EditSettingsFileByHand(settings => settings.LogRawPackets = true);
+        using LoggerSession session = CreateSession();
+        File.WriteAllText(SettingsPath, "{ not finished");
+
+        await session.RunAsync(new Command("refreshCables"));
+
+        Assert.Empty(_messages.OfType<ErrorMessage>()); // not an error: the user is part way through an edit
+        Assert.True(LastState().Settings.LogRawPackets);
+        Assert.Contains(Simulator, LastState().Cables);
+    }
+
+    [Fact]
+    public async Task SaveSettings_WithAHalfEditedFile_KeepsTheFileOnlySettings()
+    {
+        EditSettingsFileByHand(settings => settings.LogRawPackets = true);
+        using LoggerSession session = CreateSession();
+        File.WriteAllText(SettingsPath, "{ not finished");
+
+        // Like the page: only what the Settings window shows, so logRawPackets is left at its default.
+        var fromThePage = new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [] };
+        await session.RunAsync(new Command("saveSettings", Settings: fromThePage));
+
+        Assert.True(LastState().Settings.LogRawPackets);
+        Assert.True(AppSettings.Load(SettingsPath).LogRawPackets);
+    }
+
+    [Fact]
+    public async Task SaveSettings_ChangingPluginFolders_SaysTheyCountFromTheNextStart()
+    {
+        using LoggerSession session = CreateSession();
+        AppSettings settings = AppSettings.Load(SettingsPath);
+        settings.PluginFolders = [Path.Combine(_folder, "other plugins")];
+
+        await session.RunAsync(new Command("saveSettings", Settings: settings));
+
+        Assert.Equal("Settings saved. The new plugin folders are used from the next time SsmLogger starts.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task AnErrorTheUserCanFix_IsLoggedAsAWarning()
+    {
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+
+        await session.RunAsync(new Command("start")); // nothing ticked
+
+        TestLoggerFactory.Entry entry = Assert.Single(logs.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal("Nothing selected: Tick at least one parameter.", entry.Message);
+    }
+
+    [Fact]
+    public async Task AnErrorWithAnException_IsLoggedAsAnError_WithTheException()
+    {
+        // A log folder inside a file can't be made, so starting a log file fails with an IOException.
+        string file = Path.Combine(_folder, "a file");
+        File.WriteAllText(file, "");
+        new AppSettings { LogFolder = Path.Combine(file, "logs"), DefinitionFolders = [_folder], PluginFolders = [], ShowSimulator = true }.Save(SettingsPath);
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+        await session.RunAsync(new Command("setLogging", On: true));
+
+        await StartReadingAsync(session);
+
+        TestLoggerFactory.Entry entry = Assert.Single(logs.Entries, e => e.Level == LogLevel.Error);
+        Assert.StartsWith("Couldn't start a log file: ", entry.Message);
+        Assert.IsAssignableFrom<IOException>(entry.Exception);
+    }
+
+    [Fact]
+    public async Task ConnectingAndReading_AreLogged()
+    {
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("stop"));
+        await WaitForAsync<StateMessage>(state => !state.Reading);
+
+        string[] messages = logs.Entries.Where(e => e.Level == LogLevel.Information).Select(e => e.Message).ToArray();
+        Assert.Contains(messages, m => m.StartsWith("Connecting to Simulator (no car needed)"));
+        Assert.Contains(messages, m => m.StartsWith("Connected to ROM ID "));
+        Assert.Contains("Started reading 1 parameters (fast polling on)", messages);
+        Assert.Contains(messages, m => m.StartsWith("Stopped reading after "));
     }
 
     [Fact]
@@ -438,14 +584,24 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.Equal("Unknown command", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
     }
 
-    private LoggerSession CreateSession()
+    private LoggerSession CreateSession(TestLoggerFactory? logs = null)
     {
-        var session = new LoggerSession(SettingsPath);
+        var session = new LoggerSession(SettingsPath, logs);
         session.Send += _messages.Enqueue;
         return session;
     }
 
     private StateMessage LastState() => _messages.OfType<StateMessage>().Last();
+
+    /// <summary>
+    /// Changes settings.json the way someone with a text editor would, while the session runs.
+    /// </summary>
+    private void EditSettingsFileByHand(Action<AppSettings> change)
+    {
+        AppSettings settings = AppSettings.Load(SettingsPath);
+        change(settings);
+        settings.Save(SettingsPath);
+    }
 
     /// <summary>
     /// The settings in settings.json (the constructor's, unless a test saved others), with only

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using J2534;
+using Microsoft.Extensions.Logging;
 
 namespace SsmLogger.Core;
 
@@ -27,9 +28,13 @@ public sealed class J2534EcuConnection : IEcuConnection
     private byte[]? _fastPollRequest;   // the request the ECU keeps answering; null unless fast polling
     private int _fastPollAddressCount;
 
+    private readonly ILogger? _packetLogger; // null unless the LogRawPackets setting is on
+
     /// <param name="libraryPath">The cable's J2534 DLL. See <see cref="FindDevices"/>.</param>
-    public J2534EcuConnection(string libraryPath)
+    /// <param name="packetLogger">Where to write every packet sent and received, or null for nowhere.</param>
+    public J2534EcuConnection(string libraryPath, ILogger? packetLogger = null)
     {
+        _packetLogger = packetLogger;
         _api = new PassThruApi(libraryPath);
         try
         {
@@ -97,6 +102,7 @@ public sealed class J2534EcuConnection : IEcuConnection
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _api.ClearRxBuffer(channelId);
         _unread.Clear();
+        LogPacket("Sent", request);
         _api.WriteMessage(channelId, Protocol.Iso9141, request, TimeoutMs);
 
         _fastPollRequest = request;
@@ -120,7 +126,9 @@ public sealed class J2534EcuConnection : IEcuConnection
     {
         uint channelId = _channelId!.Value;
         _fastPollRequest = null;
-        _api.WriteMessage(channelId, Protocol.Iso9141, SsmPacket.CreateStopFastPolling(), TimeoutMs);
+        byte[] stop = SsmPacket.CreateStopFastPolling();
+        LogPacket("Sent", stop);
+        _api.WriteMessage(channelId, Protocol.Iso9141, stop, TimeoutMs);
 
         // Throw away the rest of the answer the ECU was part way through, and our own echo,
         // until nothing arrives for 100 ms. Give up after 2 seconds, whatever happens.
@@ -162,6 +170,7 @@ public sealed class J2534EcuConnection : IEcuConnection
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _api.ClearRxBuffer(channelId);
         _unread.Clear();
+        LogPacket("Sent", request);
         _api.WriteMessage(channelId, Protocol.Iso9141, request, TimeoutMs);
 
         return SsmPacket.ParseResponse(ReadPacket(), request);
@@ -181,6 +190,7 @@ public sealed class J2534EcuConnection : IEcuConnection
             byte[]? packet = SsmPacket.TakePacket(_unread);
             if (packet is not null)
             {
+                LogPacket("Received", packet);
                 return packet;
             }
 
@@ -192,5 +202,10 @@ public sealed class J2534EcuConnection : IEcuConnection
 
             _unread.AddRange(message.GetData());
         }
+    }
+
+    private void LogPacket(string sentOrReceived, byte[] packet)
+    {
+        _packetLogger?.LogDebug("{SentOrReceived} {Packet}", sentOrReceived, SsmPacket.ToHex(packet));
     }
 }

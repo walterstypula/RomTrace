@@ -21,6 +21,20 @@ public sealed class AppSettings
 
     public static readonly string SettingsPath = Path.Combine(ConfigFolder, "settings.json");
 
+    /// <summary>
+    /// Where SsmLogger writes its own log, for working out what went wrong. Called
+    /// "applicationlogs" so it isn't mixed up with the CSV log files of live values.
+    /// </summary>
+    public static readonly string ApplicationLogsFolder = Path.Combine(ConfigFolder, "applicationlogs");
+
+#if DEBUG
+    // While developing, the simulator is the quickest way to try things.
+    private const bool ShowSimulatorByDefault = true;
+#else
+    // A released SsmLogger is for the car, so the simulator is hidden unless settings.json turns it on.
+    private const bool ShowSimulatorByDefault = false;
+#endif
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,               // easy to read and edit by hand
@@ -49,6 +63,21 @@ public sealed class AppSettings
     /// off if an ECU doesn't cope with it.
     /// </summary>
     public bool FastPolling { get; set; } = true;
+
+    /// <summary>
+    /// Offer "Simulator (no car needed)" in the Cable list. On by default in a Debug build,
+    /// off in a Release build. Read again on Refresh and Save. Only in settings.json, not in the
+    /// Settings window.
+    /// </summary>
+    public bool ShowSimulator { get; set; } = ShowSimulatorByDefault;
+
+    /// <summary>
+    /// Write every packet sent to and received from the ECU to the application log, in hex.
+    /// For tracking down cable or ECU problems: it writes a lot. Read again on Refresh and Save,
+    /// and used from the next Connect after that.
+    /// Only in settings.json, not in the Settings window.
+    /// </summary>
+    public bool LogRawPackets { get; set; }
 
     /// <summary>
     /// Reads the settings from <paramref name="path"/>. With no file, you get the defaults, and

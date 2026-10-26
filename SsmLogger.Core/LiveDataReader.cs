@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace SsmLogger.Core;
 
@@ -43,24 +45,28 @@ public static class LiveDataReader
     /// ECU keeps answering by itself, which is several times faster. With more addresses than
     /// fit in one request, it reads the normal way anyway.
     /// </param>
+    /// <param name="logger">Where bad answers from the ECU are noted. Without one, they aren't.</param>
     public static Task RunAsync(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
         bool fastPolling,
         IProgress<LogRow> progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ILogger? logger = null)
     {
-        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken));
+        ILogger loggerOrNothing = logger ?? NullLogger.Instance;
+        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken, loggerOrNothing));
     }
 
     // Everything in here runs on a background thread, so it only reads and reports. Nothing in
-    // here may touch UI controls or other shared state.
+    // here may touch UI controls or other shared state. (The logger is fine: loggers are thread-safe.)
     private static void Run(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
         bool fastPolling,
         IProgress<LogRow> progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ILogger logger)
     {
         // Every ECU address we need, without duplicates. (Coolant Temperature in F and in C read the same byte.)
         int[] addresses = parameters.OfType<Parameter>().SelectMany(p => p.Addresses).Distinct().ToArray();
@@ -70,7 +76,11 @@ public static class LiveDataReader
         }
 
         // Null when only device values are ticked: then there's nothing to read from the ECU.
-        EcuReads? ecuReads = addresses.Length > 0 ? new EcuReads(ecu!, addresses, fastPolling) : null;
+        EcuReads? ecuReads = addresses.Length > 0 ? new EcuReads(ecu!, addresses, fastPolling, logger) : null;
+        if (fastPolling && addresses.Length > SsmPacket.MaxAddressesPerRequest)
+        {
+            logger.LogInformation("{Count} addresses don't fit in one request, so fast polling is off this time", addresses.Length);
+        }
 
         var stopwatch = Stopwatch.StartNew();
         int errorsInARow = 0;
@@ -97,6 +107,7 @@ public static class LiveDataReader
                         ecuReads.StopFastPollingIfStarted();
 
                         errorsInARow++;
+                        logger.LogWarning("Bad answer from the ECU ({ErrorsInARow} in a row): {Message}", errorsInARow, ex.Message);
                         if (errorsInARow >= MaxErrorsInARow)
                         {
                             throw;
@@ -151,7 +162,7 @@ public static class LiveDataReader
     /// Gets the ECU's bytes for each row: by fast polling when it can, or with a request each
     /// time. Remembers whether the ECU is fast polling, so it's always told to stop again.
     /// </summary>
-    private sealed class EcuReads(IEcuConnection ecu, int[] addresses, bool fastPolling)
+    private sealed class EcuReads(IEcuConnection ecu, int[] addresses, bool fastPolling, ILogger logger)
     {
         // Fast polling needs all the addresses in one request. With more, read the normal way.
         private readonly bool _useFastPolling = fastPolling && addresses.Length <= SsmPacket.MaxAddressesPerRequest;
@@ -192,6 +203,7 @@ public static class LiveDataReader
             catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
             {
                 // The cable has gone, most likely. The next request clears the line anyway, so carry on.
+                logger.LogWarning("Couldn't stop fast polling: {Message}", ex.Message);
             }
         }
     }

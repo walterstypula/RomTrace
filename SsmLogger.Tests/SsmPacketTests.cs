@@ -101,7 +101,24 @@ public class SsmPacketTests
         response[^1]++;
         var stream = new MemoryStream([.. request, .. response]);
 
-        Assert.Throws<InvalidDataException>(() => SsmPacket.ReadResponse(stream, request));
+        var error = Assert.Throws<InvalidDataException>(() => SsmPacket.ReadResponse(stream, request));
+        Assert.Contains(SsmPacket.ToHex(response), error.Message); // so the application log shows the bad bytes
+    }
+
+    [Fact]
+    public void ParseResponse_WrongCommand_ThrowsWithTheBytes()
+    {
+        byte[] request = SsmPacket.CreateReadAddressesRequest([0x000102]);
+        byte[] response = BuildResponse(0xFF, 0x7A); // the answer to an init request, not to a read
+
+        var error = Assert.Throws<InvalidDataException>(() => SsmPacket.ParseResponse(response, request));
+        Assert.Contains(SsmPacket.ToHex(response), error.Message);
+    }
+
+    [Fact]
+    public void ToHex_PutsASpaceBetweenEachByte()
+    {
+        Assert.Equal("80 10 F0 0A", SsmPacket.ToHex([0x80, 0x10, 0xF0, 0x0A]));
     }
 
     [Fact]

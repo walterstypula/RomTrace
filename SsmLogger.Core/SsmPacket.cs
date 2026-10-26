@@ -103,7 +103,7 @@ public static class SsmPacket
         stream.ReadExactly(echo);
         if (!echo.AsSpan().SequenceEqual(request))
         {
-            throw new InvalidDataException($"Expected an echo of our request but got {Convert.ToHexString(echo)}.");
+            throw new InvalidDataException($"Expected an echo of our request but got {ToHex(echo)}.");
         }
     }
 
@@ -166,19 +166,19 @@ public static class SsmPacket
         CheckHeader(packet);
         if (packet.Length != 4 + packet[3] + 1)
         {
-            throw new InvalidDataException($"Response {Convert.ToHexString(packet)} is the wrong length.");
+            throw new InvalidDataException($"Response {ToHex(packet)} is the wrong length.");
         }
 
         if (packet[^1] != Checksum(packet[..^1]))
         {
-            throw new InvalidDataException("Response checksum is wrong.");
+            throw new InvalidDataException($"Response {ToHex(packet)} checksum is wrong.");
         }
 
         // The ECU answers a command by adding 0x40 to it: 0xA8 -> 0xE8, 0xBF -> 0xFF.
         byte expectedCommand = (byte)(request[4] | 0x40);
         if (packet[4] != expectedCommand)
         {
-            throw new InvalidDataException($"Expected response command {expectedCommand:X2} but got {packet[4]:X2}.");
+            throw new InvalidDataException($"Expected response command {expectedCommand:X2} but got {packet[4]:X2}, in {ToHex(packet)}.");
         }
 
         return packet[5..^1];
@@ -189,12 +189,17 @@ public static class SsmPacket
     /// </summary>
     public static byte Checksum(IEnumerable<byte> bytes) => (byte)bytes.Sum(b => b);
 
+    /// <summary>
+    /// The bytes in hex with a space between each, like "80 10 F0 01 BF 40", for the application log.
+    /// </summary>
+    public static string ToHex(byte[] bytes) => string.Join(" ", bytes.Select(b => b.ToString("X2")));
+
     // 0x80, to us, from the ECU, and a length of at least 1 (the command byte).
     private static void CheckHeader(byte[] packet)
     {
         if (packet.Length < 4 || packet[0] != Header || packet[1] != Tester || packet[2] != Ecu || packet[3] == 0)
         {
-            throw new InvalidDataException($"Unexpected response header {Convert.ToHexString(packet.AsSpan(0, Math.Min(4, packet.Length)))}.");
+            throw new InvalidDataException($"Unexpected response header {ToHex(packet[..Math.Min(4, packet.Length)])}.");
         }
     }
 

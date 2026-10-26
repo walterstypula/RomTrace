@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SsmLogger.Core;
 using SsmLogger.PluginApi;
 
@@ -57,6 +58,23 @@ public class LiveDataReaderTests
         await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress, stop.Token);
 
         Assert.Single(progress.Rows);
+    }
+
+    [Fact]
+    public async Task RunAsync_OneBadPacket_IsLoggedAsAWarning()
+    {
+        int calls = 0;
+        var ecu = new FakeEcu(addresses => ++calls == 1 ? throw new InvalidDataException("Bad bytes 80 F0") : [0x0F, 0xA0]);
+        var progress = new RowCollector();
+        using var stop = new CancellationTokenSource();
+        progress.OnRow = _ => stop.Cancel();
+        var logs = new TestLoggerFactory();
+
+        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress, stop.Token, logs.CreateLogger("test"));
+
+        TestLoggerFactory.Entry entry = Assert.Single(logs.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal("Bad answer from the ECU (1 in a row): Bad bytes 80 F0", entry.Message);
     }
 
     [Fact]

@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.Net;
+using Serilog;
+using Serilog.Events;
+using Serilog.Extensions.Logging;
 using SsmLogger.Core;
 using SsmLogger.Web;
 
@@ -10,7 +13,32 @@ using SsmLogger.Web;
 
 string url = SiteAddress.Url;
 
-var session = new LoggerSession(AppSettings.SettingsPath);
+// SsmLogger's own log, for working out what went wrong: a file a day in .ssmlogger\applicationlogs,
+// kept for two weeks. SsmLogger.Core only knows the standard ILogger; Serilog is plugged in here.
+Log.Logger = new LoggerConfiguration()
+    .MinimumLevel.Debug() // only raw packets are logged at Debug, and those are off unless settings.json turns them on
+    .MinimumLevel.Override("Microsoft", LogEventLevel.Warning) // ASP.NET Core's own messages: only problems
+    // A second SsmLogger finds the port taken, and the host logs that as a long error. It isn't
+    // one (see the catch below), and any other failure to start still ends up in the log as a crash.
+    .MinimumLevel.Override("Microsoft.Extensions.Hosting.Internal.Host", LogEventLevel.Fatal)
+    .WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information)
+    .WriteTo.File(
+        Path.Combine(AppSettings.ApplicationLogsFolder, "ssmlogger-.log"), // Serilog adds the date: ssmlogger-20261025.log
+        rollingInterval: RollingInterval.Day,
+        retainedFileCountLimit: 14,
+        shared: true) // a second SsmLogger, started while this one runs, can write to the same file
+    .CreateLogger();
+
+// Anything that would crash SsmLogger goes in the log before it closes.
+AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+{
+    Log.Fatal(e.ExceptionObject as Exception, "SsmLogger crashed");
+    Log.CloseAndFlush();
+};
+
+Log.Information("SsmLogger starting");
+using var loggerFactory = new SerilogLoggerFactory(Log.Logger);
+var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -19,6 +47,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationO
     ContentRootPath = AppContext.BaseDirectory,
 });
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, SiteAddress.Port));
+builder.Services.AddSerilog(); // ASP.NET Core's own log goes to the same place
 builder.Services.AddSingleton(session);
 builder.Services.AddSingleton<ClientHub>();
 
@@ -36,8 +65,10 @@ catch (IOException)
 {
     // The port is taken, almost certainly by SsmLogger itself. Show that one instead.
     Console.WriteLine($"SsmLogger is already running. Opening {url}");
+    Log.Information("SsmLogger is already running, so this one just opened its page");
     OpenBrowser(url);
     session.Dispose();
+    Log.CloseAndFlush();
     return;
 }
 
@@ -50,6 +81,8 @@ if (!args.Contains("--no-browser"))
 
 await app.WaitForShutdownAsync();
 session.Dispose(); // closes the log file and disconnects everything
+Log.Information("SsmLogger stopped");
+Log.CloseAndFlush(); // makes sure the last lines reach the file
 
 static void OpenBrowser(string url)
 {
