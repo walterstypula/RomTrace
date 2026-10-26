@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using J2534;
 
 namespace SsmLogger.Core;
@@ -17,6 +18,14 @@ public sealed class J2534EcuConnection : IEcuConnection
     private readonly PassThruApi _api;
     private readonly uint? _deviceId;   // null if opening the device failed
     private readonly uint? _channelId;  // null if connecting failed
+
+    // Bytes from the cable that aren't part of a whole packet yet. While fast polling, the ECU's
+    // answers come one straight after another, so one message from the cable might hold the
+    // end of one answer and the start of the next. The start is kept here for the next read.
+    private readonly List<byte> _unread = [];
+
+    private byte[]? _fastPollRequest;   // the request the ECU keeps answering; null unless fast polling
+    private int _fastPollAddressCount;
 
     /// <param name="libraryPath">The cable's J2534 DLL. See <see cref="FindDevices"/>.</param>
     public J2534EcuConnection(string libraryPath)
@@ -80,6 +89,57 @@ public sealed class J2534EcuConnection : IEcuConnection
         return values.ToArray();
     }
 
+    public void StartFastPolling(IReadOnlyList<int> addresses)
+    {
+        uint channelId = _channelId!.Value;
+        byte[] request = SsmPacket.CreateFastPollRequest(addresses);
+
+        // Throw away anything left over from an earlier failed request, so we start in sync.
+        _api.ClearRxBuffer(channelId);
+        _unread.Clear();
+        _api.WriteMessage(channelId, Protocol.Iso9141, request, TimeoutMs);
+
+        _fastPollRequest = request;
+        _fastPollAddressCount = addresses.Count;
+    }
+
+    public byte[] ReadNextFastPoll()
+    {
+        byte[] request = _fastPollRequest ?? throw new InvalidOperationException("Call StartFastPolling first.");
+
+        byte[] response = SsmPacket.ParseResponse(ReadPacket(), request);
+        if (response.Length != _fastPollAddressCount)
+        {
+            throw new InvalidDataException($"Asked for {_fastPollAddressCount} bytes but the ECU sent {response.Length}.");
+        }
+
+        return response;
+    }
+
+    public void StopFastPolling()
+    {
+        uint channelId = _channelId!.Value;
+        _fastPollRequest = null;
+        _api.WriteMessage(channelId, Protocol.Iso9141, SsmPacket.CreateStopFastPolling(), TimeoutMs);
+
+        // Throw away the rest of the answer the ECU was part way through, and our own echo,
+        // until nothing arrives for 100 ms. Give up after 2 seconds, whatever happens.
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            try
+            {
+                _api.ReadMessage(channelId, 100);
+            }
+            catch (TimeoutException)
+            {
+                break; // the line is quiet
+            }
+        }
+
+        _unread.Clear();
+    }
+
     public void Dispose()
     {
         if (_channelId is uint channelId)
@@ -101,23 +161,36 @@ public sealed class J2534EcuConnection : IEcuConnection
 
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _api.ClearRxBuffer(channelId);
+        _unread.Clear();
         _api.WriteMessage(channelId, Protocol.Iso9141, request, TimeoutMs);
 
-        // Collect bytes until we have a whole SSM packet: 4 header bytes, then the number
-        // of bytes in header[3], then a checksum. That's usually one J2534 message, but the
-        // cable starts a new message if the ECU pauses part way through.
-        var packet = new List<byte>();
-        while (packet.Count < 4 || packet.Count < 4 + packet[3] + 1)
+        return SsmPacket.ParseResponse(ReadPacket(), request);
+    }
+
+    /// <summary>
+    /// The next whole SSM packet from the ECU: 4 header bytes, then the number of bytes in
+    /// header[3], then a checksum. That's usually one J2534 message, but the cable starts a
+    /// new message if the ECU pauses part way through.
+    /// </summary>
+    private byte[] ReadPacket()
+    {
+        uint channelId = _channelId!.Value;
+        while (true)
         {
+            // Anything after the packet stays in _unread for next time.
+            byte[]? packet = SsmPacket.TakePacket(_unread);
+            if (packet is not null)
+            {
+                return packet;
+            }
+
             PassThruMsg message = _api.ReadMessage(channelId, TimeoutMs);
             if ((message.RxStatus & RxStatus.TxMsgType) != 0)
             {
                 continue; // the echo of our own request
             }
 
-            packet.AddRange(message.GetData());
+            _unread.AddRange(message.GetData());
         }
-
-        return SsmPacket.ParseResponse(packet.ToArray(), request);
     }
 }

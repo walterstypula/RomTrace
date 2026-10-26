@@ -12,12 +12,13 @@ namespace SsmLogger.Core;
 ///    so nothing else sits waiting on the (slow) ECU.
 /// 2. Each finished row goes to <see cref="IProgress{T}.Report"/>, and the caller's
 ///    IProgress decides which thread handles it. <see cref="LoggerSession"/>'s handles it
-///    straight away on the reader's thread. The WinForms app passes a Progress&lt;LogRow&gt;,
-///    which runs its callback on the UI thread, so the callback can safely update controls.
+///    straight away on the reader's thread. (A desktop UI could pass a Progress&lt;LogRow&gt;
+///    instead, which runs its callback on the UI thread.)
 /// 3. To stop, the caller cancels the CancellationToken. The loop checks it before each
 ///    read and finishes cleanly.
 ///
-/// ECU parameters are read with one request per row, and that request sets the pace.
+/// ECU parameters are read with fast polling (one request, then the ECU keeps answering by
+/// itself) or with one request per row. Either way, the ECU's answers set the pace.
 /// Values from external devices (<see cref="DeviceParameter"/>) are just each device's
 /// latest reading, picked up as the row is made.
 ///
@@ -37,13 +38,19 @@ public static class LiveDataReader
     /// fails if the ECU stops answering.
     /// </summary>
     /// <param name="ecu">The ECU connection. Can be null if none of the parameters come from the ECU.</param>
+    /// <param name="fastPolling">
+    /// Use fast polling (see <see cref="IEcuConnection.StartFastPolling"/>): one request, then the
+    /// ECU keeps answering by itself, which is several times faster. With more addresses than
+    /// fit in one request, it reads the normal way anyway.
+    /// </param>
     public static Task RunAsync(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
+        bool fastPolling,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken)
     {
-        return Task.Run(() => Run(ecu, parameters, progress, cancellationToken));
+        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken));
     }
 
     // Everything in here runs on a background thread, so it only reads and reports. Nothing in
@@ -51,6 +58,7 @@ public static class LiveDataReader
     private static void Run(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
+        bool fastPolling,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken)
     {
@@ -61,57 +69,130 @@ public static class LiveDataReader
             throw new ArgumentNullException(nameof(ecu), "Reading ECU parameters needs an ECU connection.");
         }
 
+        // Null when only device values are ticked: then there's nothing to read from the ECU.
+        EcuReads? ecuReads = addresses.Length > 0 ? new EcuReads(ecu!, addresses, fastPolling) : null;
+
         var stopwatch = Stopwatch.StartNew();
         int errorsInARow = 0;
 
-        while (!cancellationToken.IsCancellationRequested)
+        try
         {
-            // Remember which byte came from which address, so each parameter can pick out its own.
-            var byteAtAddress = new Dictionary<int, byte>();
-
-            if (addresses.Length > 0)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                byte[] bytes;
-                try
+                // Remember which byte came from which address, so each parameter can pick out its own.
+                var byteAtAddress = new Dictionary<int, byte>();
+
+                if (ecuReads is not null)
                 {
-                    bytes = ecu!.ReadAddresses(addresses);
-                    errorsInARow = 0;
-                }
-                catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
-                {
-                    errorsInARow++;
-                    if (errorsInARow >= MaxErrorsInARow)
+                    byte[] bytes;
+                    try
                     {
-                        throw;
+                        bytes = ecuReads.ReadNext();
+                        errorsInARow = 0;
+                    }
+                    catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
+                    {
+                        // When fast polling, a bad answer means we may be out of step with the
+                        // ECU's stream of answers. Stop it; the next read starts again with a fresh request.
+                        ecuReads.StopFastPollingIfStarted();
+
+                        errorsInARow++;
+                        if (errorsInARow >= MaxErrorsInARow)
+                        {
+                            throw;
+                        }
+
+                        // Give any stray bytes time to arrive, so the next request can throw them away.
+                        Thread.Sleep(100);
+                        continue;
                     }
 
-                    // Give any stray bytes time to arrive, so the next request can throw them away.
-                    Thread.Sleep(100);
-                    continue;
+                    for (int i = 0; i < addresses.Length; i++)
+                    {
+                        byteAtAddress[addresses[i]] = bytes[i];
+                    }
+                }
+                else if (cancellationToken.WaitHandle.WaitOne(DeviceOnlyRowInterval))
+                {
+                    break; // cancelled while waiting
                 }
 
-                for (int i = 0; i < addresses.Length; i++)
-                {
-                    byteAtAddress[addresses[i]] = bytes[i];
-                }
+                progress.Report(new LogRow(DateTime.Now, stopwatch.Elapsed, MakeValues(parameters, byteAtAddress)));
             }
-            else if (cancellationToken.WaitHandle.WaitOne(DeviceOnlyRowInterval))
+        }
+        finally
+        {
+            // Stopped (or gave up): tell the ECU to stop sending, so the line is quiet for whatever comes next.
+            ecuReads?.StopFastPollingIfStarted();
+        }
+    }
+
+    /// <summary>
+    /// Each parameter's value for one row: ECU parameters from the bytes just read, device
+    /// parameters from the device's latest reading.
+    /// </summary>
+    private static double[] MakeValues(IReadOnlyList<ILogParameter> parameters, Dictionary<int, byte> byteAtAddress)
+    {
+        double[] values = new double[parameters.Count];
+        for (int i = 0; i < parameters.Count; i++)
+        {
+            values[i] = parameters[i] switch
             {
-                break; // cancelled while waiting
+                Parameter p => p.Convert(p.Addresses.Select(address => byteAtAddress[address]).ToArray()),
+                DeviceParameter d => d.ReadLatestValue(),
+                _ => throw new NotSupportedException($"Don't know how to read {parameters[i].DisplayName}."),
+            };
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Gets the ECU's bytes for each row: by fast polling when it can, or with a request each
+    /// time. Remembers whether the ECU is fast polling, so it's always told to stop again.
+    /// </summary>
+    private sealed class EcuReads(IEcuConnection ecu, int[] addresses, bool fastPolling)
+    {
+        // Fast polling needs all the addresses in one request. With more, read the normal way.
+        private readonly bool _useFastPolling = fastPolling && addresses.Length <= SsmPacket.MaxAddressesPerRequest;
+        private bool _fastPollingStarted;
+
+        public byte[] ReadNext()
+        {
+            if (!_useFastPolling)
+            {
+                return ecu.ReadAddresses(addresses);
             }
 
-            double[] values = new double[parameters.Count];
-            for (int i = 0; i < parameters.Count; i++)
+            if (!_fastPollingStarted)
             {
-                values[i] = parameters[i] switch
-                {
-                    Parameter p => p.Convert(p.Addresses.Select(address => byteAtAddress[address]).ToArray()),
-                    DeviceParameter d => d.ReadLatestValue(),
-                    _ => throw new NotSupportedException($"Don't know how to read {parameters[i].DisplayName}."),
-                };
+                // Counted as started before the request goes: if StartFastPolling fails part way
+                // (say, its echo comes back garbled), the ECU may have the request anyway, and
+                // keep sending. Then it still needs telling to stop.
+                _fastPollingStarted = true;
+                ecu.StartFastPolling(addresses);
             }
 
-            progress.Report(new LogRow(DateTime.Now, stopwatch.Elapsed, values));
+            // The request went once. After that, the ECU sends each answer by itself.
+            return ecu.ReadNextFastPoll();
+        }
+
+        public void StopFastPollingIfStarted()
+        {
+            if (!_fastPollingStarted)
+            {
+                return;
+            }
+
+            _fastPollingStarted = false;
+            try
+            {
+                ecu.StopFastPolling();
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException)
+            {
+                // The cable has gone, most likely. The next request clears the line anyway, so carry on.
+            }
         }
     }
 }

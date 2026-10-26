@@ -24,6 +24,10 @@ public static class SsmPacket
     private const byte EcuInitCommand = 0xBF;
     private const byte ReadAddressesCommand = 0xA8;
 
+    // The first data byte of a read request: how often the ECU should answer it.
+    private const byte AnswerOnce = 0x00;
+    private const byte KeepAnswering = 0x01;
+
     /// <summary>
     /// The most addresses one read request can hold. Each address takes 3 bytes and
     /// the length byte can't go past 255.
@@ -38,15 +42,33 @@ public static class SsmPacket
     /// <summary>
     /// Asks the ECU for one byte from each of the given memory addresses.
     /// </summary>
-    public static byte[] CreateReadAddressesRequest(IReadOnlyList<int> addresses)
+    public static byte[] CreateReadAddressesRequest(IReadOnlyList<int> addresses) =>
+        CreateReadAddresses(AnswerOnce, addresses);
+
+    /// <summary>
+    /// Fast polling: like <see cref="CreateReadAddressesRequest"/>, but the ECU keeps sending
+    /// fresh answers, one after another, until it's interrupted (see
+    /// <see cref="IEcuConnection.StopFastPolling"/>). Only the answers travel, not a request for
+    /// each one, so this is several times faster.
+    /// </summary>
+    public static byte[] CreateFastPollRequest(IReadOnlyList<int> addresses) =>
+        CreateReadAddresses(KeepAnswering, addresses);
+
+    /// <summary>
+    /// Ends fast polling through a J2534 cable: something sent on the line interrupts the ECU.
+    /// RomRaider sends these through J2534: 20 zeros, which can't be mistaken for a request.
+    /// (A serial cable sends a line break instead; see <see cref="SerialEcuConnection.StopFastPolling"/>.)
+    /// </summary>
+    public static byte[] CreateStopFastPolling() => new byte[20];
+
+    private static byte[] CreateReadAddresses(byte answerHowOften, IReadOnlyList<int> addresses)
     {
         if (addresses.Count == 0 || addresses.Count > MaxAddressesPerRequest)
         {
             throw new ArgumentOutOfRangeException(nameof(addresses), $"A request must have 1 to {MaxAddressesPerRequest} addresses.");
         }
 
-        // 0x00 means "answer once". (0x01 would make the ECU repeat the answer until interrupted.)
-        var data = new List<byte> { 0x00 };
+        var data = new List<byte> { answerHowOften };
         foreach (int address in addresses)
         {
             // Addresses are 3 bytes, most significant byte first.
@@ -66,24 +88,72 @@ public static class SsmPacket
     /// <exception cref="TimeoutException">The stream timed out waiting for bytes.</exception>
     public static byte[] ReadResponse(Stream stream, byte[] request)
     {
-        // 1. Our own request comes back first. Check it, then ignore it.
+        ReadEcho(stream, request);
+        return ReadResponseWithoutEcho(stream, request);
+    }
+
+    /// <summary>
+    /// Reads the echo of <paramref name="request"/>: our own request comes back first. Checks it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The bytes weren't our request.</exception>
+    /// <exception cref="TimeoutException">The stream timed out waiting for bytes.</exception>
+    public static void ReadEcho(Stream stream, byte[] request)
+    {
         byte[] echo = new byte[request.Length];
         stream.ReadExactly(echo);
         if (!echo.AsSpan().SequenceEqual(request))
         {
             throw new InvalidDataException($"Expected an echo of our request but got {Convert.ToHexString(echo)}.");
         }
+    }
 
-        // 2. The response header: 0x80, destination (us), source (the ECU), length.
+    /// <summary>
+    /// Reads one response to <paramref name="request"/>, with no echo in front of it: after
+    /// <see cref="ReadEcho"/>, or the next answer while fast polling. Returns the response
+    /// data: everything after the command byte, without the checksum.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The bytes were not a valid response to the request.</exception>
+    /// <exception cref="TimeoutException">The stream timed out waiting for bytes.</exception>
+    public static byte[] ReadResponseWithoutEcho(Stream stream, byte[] request)
+    {
+        // 1. The response header: 0x80, destination (us), source (the ECU), length.
         byte[] header = new byte[4];
         stream.ReadExactly(header);
         CheckHeader(header);
 
-        // 3. The rest of the response: command, data..., checksum.
+        // 2. The rest of the response: command, data..., checksum.
         byte[] rest = new byte[header[3] + 1];
         stream.ReadExactly(rest);
 
         return ParseResponse([.. header, .. rest], request);
+    }
+
+    /// <summary>
+    /// If <paramref name="bytes"/> starts with a whole packet (4 header bytes, then the number
+    /// of bytes in header[3], then a checksum), takes it off the front and returns it. Anything
+    /// after it stays in the list. Returns null, and leaves the list alone, if the packet isn't
+    /// all there yet.
+    /// </summary>
+    /// <remarks>
+    /// For bytes that arrive in pieces that don't match the packets: one piece may hold the end
+    /// of one packet and the start of the next. It doesn't check the packet; see <see cref="ParseResponse"/>.
+    /// </remarks>
+    public static byte[]? TakePacket(List<byte> bytes)
+    {
+        if (bytes.Count < 4)
+        {
+            return null; // not even the whole header yet
+        }
+
+        int length = 4 + bytes[3] + 1;
+        if (bytes.Count < length)
+        {
+            return null;
+        }
+
+        byte[] packet = bytes.GetRange(0, length).ToArray();
+        bytes.RemoveRange(0, length);
+        return packet;
     }
 
     /// <summary>

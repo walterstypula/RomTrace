@@ -20,6 +20,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal([AppSettings.ConfigFolder], settings.DefinitionFolders);
         Assert.Equal([Path.Combine(AppSettings.ConfigFolder, "plugins")], settings.PluginFolders);
         Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
+        Assert.True(settings.FastPolling);
     }
 
     [Fact]
@@ -30,6 +31,7 @@ public sealed class AppSettingsTests : IDisposable
             LogFolder = @"D:\Logs",
             DefinitionFolders = [@"D:\Mine", @"~\.ssmlogger"],
             PluginFolders = [@"D:\Plugins", @"E:\More plugins"],
+            FastPolling = false,
         };
 
         saved.Save(SettingsPath);
@@ -38,6 +40,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(saved.LogFolder, loaded.LogFolder);
         Assert.Equal(saved.DefinitionFolders, loaded.DefinitionFolders);
         Assert.Equal(saved.PluginFolders, loaded.PluginFolders);
+        Assert.False(loaded.FastPolling);
     }
 
     [Fact]
@@ -49,6 +52,7 @@ public sealed class AppSettingsTests : IDisposable
 
         Assert.Equal(@"D:\Logs", settings.LogFolder);
         Assert.Equal(new AppSettings().PluginFolders, settings.PluginFolders);
+        Assert.True(settings.FastPolling); // like a settings.json from before fast polling existed
     }
 
     [Theory]

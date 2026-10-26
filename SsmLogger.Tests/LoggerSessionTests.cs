@@ -323,6 +323,69 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveSettings_ChangingFastPollingWhileReading_SaysItCountsFromTheNextStart()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+
+        // Still reading, so the reader hasn't sent a state of its own: the last state is the one after the save.
+        Assert.Equal("Settings saved. Fast polling changes from the next time you start reading.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task SaveSettings_WhileReadingWithoutChangingFastPolling_JustSaysSaved()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(true)));
+
+        Assert.Equal("Settings saved.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task SaveSettings_TurningFastPollingOffAndBackOnWhileReading_JustSaysSaved()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(true)));
+
+        // Back to what the reader is using, so nothing is waiting for the next start.
+        Assert.Equal("Settings saved.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task SaveSettings_SavingAgainWhileReading_StillSaysFastPollingIsWaiting()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+
+        Assert.Equal("Settings saved. Fast polling changes from the next time you start reading.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task SaveSettings_ChangingFastPollingWhileStopped_JustSaysSaved()
+    {
+        // Read with fast polling on, then stop: the session still remembers that last reading
+        // used it, so only "not reading any more" keeps the note away.
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("stop"));
+        await WaitForAsync<StateMessage>(state => !state.Reading);
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+
+        Assert.Equal("Settings saved.", LastState().Status);
+    }
+
+    [Fact]
     public async Task SaveSettings_WithoutALogFolder_IsRefused()
     {
         using LoggerSession session = CreateSession();
@@ -383,6 +446,17 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     private StateMessage LastState() => _messages.OfType<StateMessage>().Last();
+
+    /// <summary>
+    /// The settings in settings.json (the constructor's, unless a test saved others), with only
+    /// fast polling set. A new object each time, like the page sends.
+    /// </summary>
+    private AppSettings SavedSettingsWithFastPolling(bool fastPolling)
+    {
+        AppSettings settings = AppSettings.Load(SettingsPath);
+        settings.FastPolling = fastPolling;
+        return settings;
+    }
 
     /// <summary>
     /// Connects to the simulator, ticks its first parameter, and starts reading.

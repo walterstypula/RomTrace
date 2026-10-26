@@ -224,6 +224,7 @@ function openSettings() {
   $("logFolder").value = settings.logFolder;
   fillFolderList($("definitionFolders"), settings.definitionFolders);
   fillFolderList($("pluginFolders"), settings.pluginFolders);
+  $("fastPolling").checked = settings.fastPolling;
   $("settingsPath").textContent = state.settingsPath;
   // Closing with Esc leaves returnValue as it was, so clear the last "save" or it would save again.
   $("settingsDialog").returnValue = "";
@@ -296,6 +297,7 @@ $("settingsDialog").addEventListener("close", () => {
       logFolder: $("logFolder").value.trim(),
       definitionFolders: folderListValues($("definitionFolders")),
       pluginFolders: folderListValues($("pluginFolders")),
+      fastPolling: $("fastPolling").checked,
     },
   });
 });

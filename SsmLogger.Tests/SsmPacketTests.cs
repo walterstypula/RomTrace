@@ -21,6 +21,67 @@ public class SsmPacketTests
     }
 
     [Fact]
+    public void FastPollRequest_AsksTheEcuToKeepAnswering()
+    {
+        byte[] request = SsmPacket.CreateFastPollRequest([0x000102, 0x000104]);
+
+        // The same as a normal read request, but 0x01 after the command, and so a checksum one higher.
+        Assert.Equal(
+            [0x80, 0x10, 0xF0, 0x08, 0xA8, 0x01, 0x00, 0x01, 0x02, 0x00, 0x01, 0x04, 0x39],
+            request);
+    }
+
+    [Fact]
+    public void ReadResponseWithoutEcho_ReadsTheAnswersOneAfterAnother()
+    {
+        // Fast polling: the echo of our request, then answer after answer from the ECU.
+        byte[] request = SsmPacket.CreateFastPollRequest([0x000102, 0x000104]);
+        var stream = new MemoryStream([.. request, .. BuildResponse(0xE8, 0x7A, 0x0B), .. BuildResponse(0xE8, 0x7B, 0x0C)]);
+
+        SsmPacket.ReadEcho(stream, request);
+
+        Assert.Equal([0x7A, 0x0B], SsmPacket.ReadResponseWithoutEcho(stream, request));
+        Assert.Equal([0x7B, 0x0C], SsmPacket.ReadResponseWithoutEcho(stream, request));
+    }
+
+    [Fact]
+    public void TakePacket_TwoPacketsTogether_TakesTheFirst_AndLeavesTheSecond()
+    {
+        byte[] first = BuildResponse(0xE8, 0x7A);
+        byte[] second = BuildResponse(0xE8, 0x7B);
+        List<byte> bytes = [.. first, .. second];
+
+        Assert.Equal(first, SsmPacket.TakePacket(bytes));
+        Assert.Equal(second, SsmPacket.TakePacket(bytes));
+        Assert.Empty(bytes);
+    }
+
+    [Fact]
+    public void TakePacket_PacketNotAllThereYet_WaitsForTheRest()
+    {
+        byte[] packet = BuildResponse(0xE8, 0x7A, 0x0B);
+        List<byte> bytes = [.. packet[..5]];
+
+        Assert.Null(SsmPacket.TakePacket(bytes));
+        Assert.Equal(5, bytes.Count); // left alone
+
+        bytes.AddRange(packet[5..]); // the rest arrives
+        Assert.Equal(packet, SsmPacket.TakePacket(bytes));
+    }
+
+    [Fact]
+    public void TakePacket_PacketThenStartOfTheNext_KeepsTheStartForLater()
+    {
+        byte[] first = BuildResponse(0xE8, 0x7A);
+        byte[] second = BuildResponse(0xE8, 0x7B);
+        List<byte> bytes = [.. first, .. second[..3]];
+
+        Assert.Equal(first, SsmPacket.TakePacket(bytes));
+        Assert.Equal(second[..3], bytes);
+        Assert.Null(SsmPacket.TakePacket(bytes)); // not even a whole header yet
+    }
+
+    [Fact]
     public void ReadResponse_SkipsTheEchoAndReturnsTheData()
     {
         byte[] request = SsmPacket.CreateReadAddressesRequest([0x000102, 0x000104]);

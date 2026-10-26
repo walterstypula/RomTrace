@@ -44,6 +44,13 @@ public sealed class AppSettings
     public List<string> PluginFolders { get; set; } = [Path.Combine(ConfigFolder, "plugins")];
 
     /// <summary>
+    /// Read the ECU with fast polling: one request, then the ECU keeps sending fresh values by
+    /// itself, several times faster than asking each time. On by default, like RomRaider. Turn it
+    /// off if an ECU doesn't cope with it.
+    /// </summary>
+    public bool FastPolling { get; set; } = true;
+
+    /// <summary>
     /// Reads the settings from <paramref name="path"/>. With no file, you get the defaults, and
     /// a setting the file leaves out keeps its default. Throws <see cref="JsonException"/> if
     /// the file isn't valid.

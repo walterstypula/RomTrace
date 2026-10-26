@@ -68,6 +68,10 @@
       <div id="definitionFolders" class="folders"></div>
       <p>Load the device plugins in all of these folders (from the next time SsmLogger starts):</p>
       <div id="pluginFolders" class="folders"></div>
+      <p>
+        <label class="check"><input id="fastPolling" type="checkbox"> Fast polling</label>
+        <span class="note">The ECU keeps sending values by itself, several times faster. Turn it off if your ECU has trouble with it.</span>
+      </p>
       <p class="note">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
       <div class="buttons">
         <button value="save">OK</button>

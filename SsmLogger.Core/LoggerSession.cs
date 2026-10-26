@@ -41,6 +41,7 @@ public sealed class LoggerSession : IDisposable
 
     private CancellationTokenSource? _stopReading;  // null unless reading live values
     private Task _reading = Task.CompletedTask;
+    private bool _readingWithFastPolling;           // the Fast polling setting when reading started
     private List<ILogParameter> _shownParameters = [];
     private int _rowCount;
 
@@ -420,18 +421,20 @@ public sealed class LoggerSession : IDisposable
         // Send the new list of rows before the reader starts, so the page never shows the first
         // values under the names from the last time.
         SendState();
-        _reading = ReadAsync(_ecu, parameters, _stopReading.Token);
+        // The reader keeps this value until it stops, even if the setting changes meanwhile.
+        _readingWithFastPolling = _settings.FastPolling;
+        _reading = ReadAsync(_ecu, parameters, _readingWithFastPolling, _stopReading.Token);
     }
 
     /// <summary>
     /// Reads until stopped, then tidies up. Runs alongside the commands, not inside one.
     /// </summary>
-    private async Task ReadAsync(IEcuConnection? ecu, List<ILogParameter> parameters, CancellationToken cancellationToken)
+    private async Task ReadAsync(IEcuConnection? ecu, List<ILogParameter> parameters, bool fastPolling, CancellationToken cancellationToken)
     {
         Exception? failure = null;
         try
         {
-            await LiveDataReader.RunAsync(ecu, parameters, new RowReporter(this), cancellationToken); // reads on the thread pool
+            await LiveDataReader.RunAsync(ecu, parameters, fastPolling, new RowReporter(this), cancellationToken); // reads on the thread pool
         }
         catch (Exception ex)
         {
@@ -651,12 +654,23 @@ public sealed class LoggerSession : IDisposable
         }
 
         // The log folder and logger.json folders are used from now on. Plugins are only
-        // loaded at startup, so new plugin folders count from the next start.
+        // loaded at startup, so new plugin folders count from the next start. Fast polling is
+        // picked when reading starts, so compare with the value the reader is using: that's
+        // still right if the user saves several times while reading.
         bool pluginFoldersChanged = !settings.PluginFolders.SequenceEqual(_settings.PluginFolders);
+        bool fastPollingChangedWhileReading = _stopReading is not null && settings.FastPolling != _readingWithFastPolling;
         _settings = settings;
-        _status = pluginFoldersChanged
-            ? "Settings saved. The new plugin folders are used from the next time SsmLogger starts."
-            : "Settings saved.";
+
+        _status = "Settings saved.";
+        if (pluginFoldersChanged)
+        {
+            _status += " The new plugin folders are used from the next time SsmLogger starts.";
+        }
+
+        if (fastPollingChangedWhileReading)
+        {
+            _status += " Fast polling changes from the next time you start reading.";
+        }
     }
 
     private void OpenLogFolder()

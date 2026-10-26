@@ -20,8 +20,6 @@ again while it's running just opens the page. **Quit** on the page, or Ctrl+C, s
 On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
 (ASP.NET Core). On macOS and Linux it runs as usual.
 
-The old Windows Forms window, **SsmLogger.App**, still works too, for now.
-
 It also needs `logger.json`, the list of everything the ECU can log, which isn't included
 here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with the
 LoggerXmlToJson tool, and put it in `.ssmlogger` in your home folder, or in another folder
@@ -47,6 +45,7 @@ edit by hand.
 | Log folder              | `Documents\SsmLogger`                 | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.ssmlogger`           | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.ssmlogger\plugins`   | The plugins in all of them are loaded, when SsmLogger starts. If two folders have a plugin with the same name, the earlier folder's is used. |
+| Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
 variables like `%USERPROFILE%`:
@@ -55,7 +54,8 @@ variables like `%USERPROFILE%`:
 {
   "logFolder": "D:\\Logs",
   "definitionFolders": [ "~\\.ssmlogger", "D:\\Definitions" ],
-  "pluginFolders": [ "~\\.ssmlogger\\plugins" ]
+  "pluginFolders": [ "~\\.ssmlogger\\plugins" ],
+  "fastPolling": true
 }
 ```
 
@@ -103,7 +103,6 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 |-------------------|------------------------------------------------------------------------|
 | `SsmLogger.Core`  | Everything about SSM and logging. No UI code.                          |
 | `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). |
-| `SsmLogger.App`   | The old Windows Forms window.                                          |
 | `SsmLogger.Tests` | xUnit tests. They run without a car or a cable.                        |
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md). |
@@ -145,7 +144,9 @@ whatever SsmLogger sends back:
 `LoggerSession` handles the commands, one at a time. `ClientHub` passes messages between it
 and every open page, so two tabs show the same thing.
 
-Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. So:
+Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. Fast polling (on by
+default) sends the request once, and then the ECU keeps sending fresh answers by itself, so
+only the answers use the wire. Even so:
 
 - `LiveDataReader.RunAsync` runs the read loop on a background thread with `Task.Run`.
 - Each row goes to `LoggerSession` on that thread. It writes the row to the CSV file, if
