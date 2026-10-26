@@ -29,6 +29,7 @@ calls what. In short:
 - `GetLatestValue` runs on SsmLogger's reading thread while your own thread is updating the
   values, so guard them with a lock.
 - Each `ExternalParameter.Id` is unique within the device.
+- Keep the device's `Name` and each `Id` the same between versions: profiles save ticks by them.
 
 ## The project file
 

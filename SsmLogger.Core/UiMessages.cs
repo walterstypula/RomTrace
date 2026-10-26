@@ -12,8 +12,11 @@ namespace SsmLogger.Core;
 /// <item>disconnect: disconnect from the ECU.</item>
 /// <item>connectDevice (Device, Port): connect an external device on a COM port.</item>
 /// <item>disconnectDevices: disconnect every external device.</item>
-/// <item>select (Key, On): tick or untick a parameter.</item>
-/// <item>start, stop: start or stop reading live values.</item>
+/// <item>select (Key, On): tick or untick a parameter. SsmLogger reads whatever is ticked and
+/// connected, so there's no start or stop.</item>
+/// <item>loadProfile (Name): tick what a named profile has.</item>
+/// <item>saveProfile (Name): save what's ticked as a named profile (replacing one with that name).</item>
+/// <item>deleteProfile (Name): delete a named profile.</item>
 /// <item>setLogging (On): start or stop saving rows to a CSV file.</item>
 /// <item>saveSettings (Settings): change and save the settings.</item>
 /// <item>openLogFolder: open the log folder in the file manager.</item>
@@ -27,7 +30,8 @@ public sealed record Command(
     string? Port = null,
     string? Key = null,
     bool On = false,
-    AppSettings? Settings = null);
+    AppSettings? Settings = null,
+    string? Name = null);
 
 /// <summary>
 /// Something <see cref="LoggerSession"/> tells the UI. <see cref="Type"/> says which kind it is,
@@ -47,12 +51,14 @@ public sealed record StateMessage(
     IReadOnlyList<ParameterInfo> Parameters,// everything that can be ticked
     IReadOnlyList<ParameterInfo> Shown,     // what is (or was last) being read, in the order of RowMessage.Values
     bool Busy,                              // connecting; wait before sending more
-    bool Reading,
+    bool Reading,                           // reading live values (something is connected and ticked)
     bool Logging,                           // "Log to CSV file" is ticked
     string Status,                          // a line of text about what's going on
     AppSettings Settings,
     string SettingsPath,
-    IReadOnlyList<string> Notices)          // problems found at startup, like plugins that wouldn't load
+    IReadOnlyList<string> Notices,          // problems found at startup, like plugins that wouldn't load
+    IReadOnlyList<string> Profiles,         // the named profiles, for the Profile list
+    string? Profile)                        // the named profile last loaded or saved, or null
     : UiMessage("state");
 
 /// <summary>

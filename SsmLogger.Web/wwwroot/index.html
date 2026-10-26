@@ -35,6 +35,12 @@
   <main>
     <section id="parametersPane">
       <h2>Parameters</h2>
+      <div class="row">
+        <label for="profile">Profile:</label>
+        <select id="profile" disabled></select>
+        <button id="saveProfile" disabled>Save to profile...</button>
+        <button id="deleteProfile" disabled>Delete</button>
+      </div>
       <input id="filter" type="search" placeholder="Filter" aria-label="Filter parameters">
       <ul id="parameters"></ul>
     </section>
@@ -49,8 +55,6 @@
 
   <footer>
     <div class="row">
-      <button id="start" disabled>Start</button>
-      <button id="stop" disabled>Stop</button>
       <label class="check"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
       <button id="openLogFolder" disabled>Open log folder</button>
       <button id="settings" disabled>Settings...</button>

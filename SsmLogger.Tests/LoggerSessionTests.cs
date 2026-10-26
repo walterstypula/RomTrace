@@ -70,34 +70,146 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task Start_WithNothingTicked_SaysSo()
+    public async Task TheProfileSavedLast_IsTickedAgain_InTheNextSession()
     {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string key;
+        using (LoggerSession first = CreateSession())
+        {
+            await first.RunAsync(new Command("connect", Cable: Simulator));
+            key = LastState().Parameters[1].Key;
+            await first.RunAsync(new Command("select", Key: key, On: true));
+            await first.RunAsync(new Command("saveProfile", Name: "Track day"));
+        }
 
-        await session.RunAsync(new Command("start"));
+        using LoggerSession second = CreateSession();
+        await second.RunAsync(new Command("connect", Cable: Simulator));
 
-        Assert.Equal("Nothing selected", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
-        Assert.False(LastState().Reading);
+        Assert.Equal([key], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.Equal("Track day", LastState().Profile);
+        Assert.True(LastState().Reading);
     }
 
     [Fact]
-    public async Task StartAndStop_SendsRows_AndKeepsTheLastValuesOnScreen()
+    public async Task UnsavedTicks_AreKept_ThroughADisconnectAndReconnect()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string key = LastState().Parameters[1].Key;
+        await session.RunAsync(new Command("select", Key: key, On: true));
+
+        await session.RunAsync(new Command("disconnect"));
+        // No ECU connected: its ticks are kept, though nothing can read them.
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal([key], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task UnsavedTicks_AreNotThere_InTheNextSession()
+    {
+        using (LoggerSession first = CreateSession())
+        {
+            await first.RunAsync(new Command("connect", Cable: Simulator));
+            await first.RunAsync(new Command("select", Key: LastState().Parameters[1].Key, On: true));
+        }
+
+        using LoggerSession second = CreateSession();
+        await second.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+    }
+
+    [Fact]
+    public async Task SaveProfile_ThenLoadIt_TicksItsParameters()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        string first = LastState().Parameters[0].Key;
+        string second = LastState().Parameters[1].Key;
+
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+        Assert.Equal(["Track day"], LastState().Profiles);
+        Assert.Equal("Track day", LastState().Profile);
+
+        await session.RunAsync(new Command("select", Key: second, On: true));
+        await session.RunAsync(new Command("select", Key: first, On: false));
+        await session.RunAsync(new Command("loadProfile", Name: "Track day"));
+
+        StateMessage state = LastState();
+        Assert.Equal([first], state.Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.Equal("Loaded profile \"Track day\": ticked 1 of its 1 parameters.", state.Status);
+        Assert.True(state.Reading);
+    }
+
+    [Fact]
+    public async Task SaveProfile_WithABadName_IsRefused()
+    {
+        using LoggerSession session = CreateSession();
+
+        await session.RunAsync(new Command("saveProfile", Name: @"..\outside"));
+
+        ErrorMessage error = Assert.Single(_messages.OfType<ErrorMessage>());
+        Assert.Equal("Couldn't save the profile", error.Title);
+        Assert.Empty(LastState().Profiles);
+    }
+
+    [Fact]
+    public async Task DeleteProfile_RemovesItFromTheList()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+
+        await session.RunAsync(new Command("deleteProfile", Name: "Track day"));
+
+        Assert.Empty(LastState().Profiles);
+        Assert.Null(LastState().Profile);
+        Assert.Equal("Deleted profile \"Track day\".", LastState().Status);
+    }
+
+    [Fact]
+    public async Task Connect_WithNothingTicked_DoesNotRead()
+    {
+        using LoggerSession session = CreateSession();
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        StateMessage state = LastState();
+        Assert.False(state.Reading);
+        Assert.StartsWith("Connected. ", state.Status);
+        Assert.Empty(_messages.OfType<ErrorMessage>());
+    }
+
+    [Fact]
+    public async Task Ticking_StartsReading_AndUntickingTheLastOneStops()
     {
         using LoggerSession session = CreateSession();
         await session.RunAsync(new Command("connect", Cable: Simulator));
         string key = LastState().Parameters.First(p => p.Name == "Test Speed").Key;
+
         await session.RunAsync(new Command("select", Key: key, On: true));
-
-        await session.RunAsync(new Command("start"));
         RowMessage row = await WaitForAsync<RowMessage>(_ => true);
-        await session.RunAsync(new Command("stop"));
-        await WaitForAsync<StateMessage>(state => !state.Reading);
-
         Assert.Single(row.Values);
+
+        await session.RunAsync(new Command("select", Key: key, On: false));
         StateMessage stopped = LastState();
-        Assert.Equal("Test Speed", Assert.Single(stopped.Shown).Name);
-        Assert.True(Assert.Single(stopped.Parameters, p => p.Key == key).Selected);
+        Assert.False(stopped.Reading);
+        Assert.Empty(stopped.Shown);
+        Assert.Equal("Tick the parameters you want to see.", stopped.Status);
+    }
+
+    [Fact]
+    public async Task TickingAnotherWhileReading_ReadsBoth()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("select", Key: LastState().Parameters[1].Key, On: true));
+        await WaitForAsync<RowMessage>(r => r.Values.Count == 2);
+
+        StateMessage state = LastState();
+        Assert.True(state.Reading);
+        Assert.Equal(2, state.Shown.Count);
     }
 
     [Fact]
@@ -105,18 +217,38 @@ public sealed class LoggerSessionTests : IDisposable
     {
         using LoggerSession session = CreateSession();
         await session.RunAsync(new Command("connect", Cable: Simulator));
-        await session.RunAsync(new Command("select", Key: LastState().Parameters[0].Key, On: true));
         await session.RunAsync(new Command("setLogging", On: true));
+        string key = LastState().Parameters[0].Key;
 
-        await session.RunAsync(new Command("start"));
+        await session.RunAsync(new Command("select", Key: key, On: true));
         await WaitForAsync<RowMessage>(_ => true);
-        await session.RunAsync(new Command("stop"));
-        StateMessage stopped = await WaitForAsync<StateMessage>(state => !state.Reading);
+        await session.RunAsync(new Command("select", Key: key, On: false));
 
         string csv = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
+        StateMessage stopped = LastState();
         Assert.StartsWith("Saved ", stopped.Status);
         Assert.Contains(csv, stopped.Status);
         Assert.True(File.ReadAllLines(csv).Length > 1); // the header, then at least one row
+    }
+
+    [Fact]
+    public async Task TickingAnotherWhileLogging_StartsANewCsvFile()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("setLogging", On: true));
+        await WaitForRowsAsync(3);
+
+        await session.RunAsync(new Command("select", Key: LastState().Parameters[1].Key, On: true));
+        await WaitForAsync<RowMessage>(r => r.Values.Count == 2);
+        await session.RunAsync(new Command("setLogging", On: false));
+
+        // A CSV file's columns are fixed, so each set of parameters has a file of its own.
+        // (Both may start in the same second: the second one then ends in "-2".)
+        string[] files = Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv");
+        Assert.Equal(2, files.Length);
+        string[] headers = files.Select(file => File.ReadLines(file).First()).Order().ToArray();
+        Assert.Equal(2, headers.Distinct().Count());
     }
 
     [Fact]
@@ -128,8 +260,7 @@ public sealed class LoggerSessionTests : IDisposable
         await session.RunAsync(new Command("setLogging", On: true));
         await session.RunAsync(new Command("setLogging", On: true)); // a second tab, say
         await WaitForRowsAsync(3);
-        await session.RunAsync(new Command("stop"));
-        await WaitForAsync<StateMessage>(state => !state.Reading);
+        await UntickEverythingAsync(session);
 
         string csv = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
         Assert.True(File.ReadAllLines(csv).Length > 1);
@@ -166,21 +297,37 @@ public sealed class LoggerSessionTests : IDisposable
 
         StateMessage state = LastState();
         string csv = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
-        Assert.Equal($"Saved {File.ReadAllLines(csv).Length - 1} rows to {csv}", state.Status);
+        Assert.Equal($"Saved {File.ReadAllLines(csv).Length - 1} rows to {csv}.", state.Status);
         Assert.False(state.Logging);
         Assert.True(state.Reading);
     }
 
     [Fact]
-    public async Task Connect_WhileReading_IsRefused()
+    public async Task Connect_WhileReading_ConnectsAgain_AndCarriesOnReading()
     {
         using LoggerSession session = CreateSession();
         await StartReadingAsync(session);
 
         await session.RunAsync(new Command("connect", Cable: Simulator));
+        int rowsSoFar = _messages.OfType<RowMessage>().Count();
+        await WaitForRowsAsync(rowsSoFar + 3);
 
-        Assert.Equal("Still reading", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
+        Assert.Empty(_messages.OfType<ErrorMessage>());
         Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task Disconnect_WhileReading_StopsReading()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+
+        await session.RunAsync(new Command("disconnect"));
+
+        StateMessage state = LastState();
+        Assert.False(state.Reading);
+        Assert.Null(state.Ecu);
+        Assert.Equal("Disconnected.", state.Status);
     }
 
     [Fact]
@@ -193,9 +340,10 @@ public sealed class LoggerSessionTests : IDisposable
 
         await StartReadingAsync(session);
         await WaitForRowsAsync(3);
-        await session.RunAsync(new Command("stop"));
+        await UntickEverythingAsync(session);
 
-        StateMessage stopped = await WaitForAsync<StateMessage>(state => !state.Reading);
+        StateMessage stopped = LastState();
+        Assert.False(stopped.Reading);
         Assert.Equal("ROM ID: 2F12785206", stopped.Ecu);
         Assert.Empty(_messages.OfType<ErrorMessage>());
     }
@@ -252,11 +400,11 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task Start_SendsTheNewRowsBeforeAnyValues()
+    public async Task StartingToRead_SendsTheNewRowsBeforeAnyValues()
     {
         // A slow page: it takes its time over the first "reading" state. If the reader were
         // already running, a row would arrive meanwhile, and be recorded before that state.
-        // The wait gives up after half a second, which is what happens when Start gets it right.
+        // The wait gives up after half a second, which is what happens when it's done right.
         using var rowArrived = new ManualResetEventSlim();
         bool waitedOnce = false;
         var session = new LoggerSession(SettingsPath);
@@ -294,10 +442,9 @@ public sealed class LoggerSessionTests : IDisposable
 
         await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
         ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
-        await session.RunAsync(new Command("select", Key: level.Key, On: true));
-        await session.RunAsync(new Command("start")); // no ECU: only the device's value
+        await session.RunAsync(new Command("select", Key: level.Key, On: true)); // no ECU: only the device's value
         RowMessage row = await WaitForAsync<RowMessage>(_ => true);
-        await session.RunAsync(new Command("stop"));
+        await UntickEverythingAsync(session);
 
         Assert.Equal(["Fake Device on COM9"], LastState().Devices);
         Assert.Equal(["42.5"], row.Values);
@@ -342,65 +489,31 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveSettings_ChangingFastPollingWhileReading_SaysItCountsFromTheNextStart()
+    public async Task SaveSettings_ChangingFastPollingWhileReading_RestartsTheReaderWithIt()
     {
-        using LoggerSession session = CreateSession();
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
         await StartReadingAsync(session);
 
         await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
 
-        // Still reading, so the reader hasn't sent a state of its own: the last state is the one after the save.
-        Assert.Equal("Settings saved. Fast polling changes from the next time you start reading.", LastState().Status);
+        Assert.Contains(logs.Entries, e => e.Message == "Started reading 1 parameters (fast polling off)");
+        StateMessage state = LastState();
+        Assert.True(state.Reading);
+        Assert.Equal("Settings saved.", state.Status);
     }
 
     [Fact]
-    public async Task SaveSettings_WhileReadingWithoutChangingFastPolling_JustSaysSaved()
+    public async Task SaveSettings_WithoutChangingFastPolling_LeavesTheReaderAlone()
     {
-        using LoggerSession session = CreateSession();
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
         await StartReadingAsync(session);
 
         await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(true)));
 
-        Assert.Equal("Settings saved.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task SaveSettings_TurningFastPollingOffAndBackOnWhileReading_JustSaysSaved()
-    {
-        using LoggerSession session = CreateSession();
-        await StartReadingAsync(session);
-
-        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
-        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(true)));
-
-        // Back to what the reader is using, so nothing is waiting for the next start.
-        Assert.Equal("Settings saved.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task SaveSettings_SavingAgainWhileReading_StillSaysFastPollingIsWaiting()
-    {
-        using LoggerSession session = CreateSession();
-        await StartReadingAsync(session);
-
-        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
-        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
-
-        Assert.Equal("Settings saved. Fast polling changes from the next time you start reading.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task SaveSettings_ChangingFastPollingWhileStopped_JustSaysSaved()
-    {
-        // Read with fast polling on, then stop: the session still remembers that last reading
-        // used it, so only "not reading any more" keeps the note away.
-        using LoggerSession session = CreateSession();
-        await StartReadingAsync(session);
-        await session.RunAsync(new Command("stop"));
-        await WaitForAsync<StateMessage>(state => !state.Reading);
-
-        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
-
+        // A restart would start a new log file, so it only happens when something changed.
+        Assert.Single(logs.Entries, e => e.Message.StartsWith("Started reading"));
         Assert.Equal("Settings saved.", LastState().Status);
     }
 
@@ -520,10 +633,10 @@ public sealed class LoggerSessionTests : IDisposable
         var logs = new TestLoggerFactory();
         using LoggerSession session = CreateSession(logs);
 
-        await session.RunAsync(new Command("start")); // nothing ticked
+        await session.RunAsync(new Command("connect", Cable: "No such cable"));
 
         TestLoggerFactory.Entry entry = Assert.Single(logs.Entries, e => e.Level == LogLevel.Warning);
-        Assert.Equal("Nothing selected: Tick at least one parameter.", entry.Message);
+        Assert.StartsWith("Unknown cable: ", entry.Message);
     }
 
     [Fact]
@@ -551,8 +664,7 @@ public sealed class LoggerSessionTests : IDisposable
         using LoggerSession session = CreateSession(logs);
 
         await StartReadingAsync(session);
-        await session.RunAsync(new Command("stop"));
-        await WaitForAsync<StateMessage>(state => !state.Reading);
+        await UntickEverythingAsync(session);
 
         string[] messages = logs.Entries.Where(e => e.Level == LogLevel.Information).Select(e => e.Message).ToArray();
         Assert.Contains(messages, m => m.StartsWith("Connecting to Simulator (no car needed)"));
@@ -582,6 +694,385 @@ public sealed class LoggerSessionTests : IDisposable
         await session.RunAsync(new Command("fly"));
 
         Assert.Equal("Unknown command", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
+    }
+
+    [Fact]
+    public async Task TheEcuStoppingAnswering_DisconnectsIt_SoTickingDoesNotTryAgain()
+    {
+        var ecu = new EcuThatCanStopAnswering();
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = () => ecu;
+        await StartReadingAsync(session);
+        await WaitForRowsAsync(3);
+
+        ecu.Answering = false;
+        StateMessage stopped = await WaitForAsync<StateMessage>(state => state.Ecu is null);
+
+        Assert.False(stopped.Reading);
+        Assert.Equal("Stopped reading, and disconnected from the ECU. Connect again to carry on.", stopped.Status);
+        ErrorMessage error = Assert.Single(_messages.OfType<ErrorMessage>());
+        Assert.Equal("Stopped reading", error.Title);
+
+        // Nothing is connected, so ticking something just keeps the tick, for later.
+        await session.RunAsync(new Command("select", Key: "ecu/anything", On: true));
+        Assert.False(LastState().Reading);
+        Assert.Single(_messages.OfType<ErrorMessage>());
+    }
+
+    [Fact]
+    public async Task Disconnect_WhileLogging_SaysWhereTheFileWasSaved()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("setLogging", On: true));
+        await WaitForRowsAsync(3);
+
+        await session.RunAsync(new Command("disconnect"));
+
+        string csv = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
+        Assert.Equal($"Disconnected. Saved {File.ReadAllLines(csv).Length - 1} rows to {csv}.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task ALogFileStartedInTheSameSecondAsAnother_GetsANumberOnTheEnd()
+    {
+        // Files named for this second and the next are already there, so whichever second the
+        // new file starts in, its name is taken.
+        string logs = Path.Combine(_folder, "logs");
+        Directory.CreateDirectory(logs);
+        DateTime now = DateTime.Now;
+        File.WriteAllText(Path.Combine(logs, $"ssmlog-{now:yyyy-MM-dd_HH-mm-ss}.csv"), "");
+        File.WriteAllText(Path.Combine(logs, $"ssmlog-{now.AddSeconds(1):yyyy-MM-dd_HH-mm-ss}.csv"), "");
+        using LoggerSession session = CreateSession();
+
+        await session.RunAsync(new Command("setLogging", On: true));
+        await StartReadingAsync(session);
+
+        Assert.EndsWith("-2.csv.", LastState().Status);
+        Assert.Single(Directory.GetFiles(logs, "ssmlog-*-2.csv"));
+    }
+
+    [Fact]
+    public async Task ChangingADeviceThatIsNotBeingRead_WhileLogging_KeepsTheSameFile()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session); // an ECU value only
+        await session.RunAsync(new Command("setLogging", On: true));
+
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        await session.RunAsync(new Command("disconnectDevices"));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        Assert.True(LastState().Reading);
+        Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
+    }
+
+    [Fact]
+    public async Task DisconnectingTheEcu_WhileReadingOnlyADevice_CarriesOnReading()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+
+        await session.RunAsync(new Command("disconnect"));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        Assert.True(LastState().Reading);
+        Assert.Equal("Disconnected.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task ADeviceTick_IsKept_WhenTheAdapterComesBackOnAnotherPort()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        await session.RunAsync(new Command("disconnectDevices"));
+
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM7"));
+
+        Assert.True(Assert.Single(LastState().Parameters, p => p.Source == "Fake Device").Selected);
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task ConnectingTheEcuAgain_KeepsTheDeviceTicks()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.True(Assert.Single(LastState().Parameters, p => p.Source == "Fake Device").Selected);
+    }
+
+    [Fact]
+    public async Task ABrokenProfileFromLastTime_IsANotice()
+    {
+        string profiles = Path.Combine(_folder, "profiles");
+        Directory.CreateDirectory(profiles);
+        File.WriteAllText(Path.Combine(profiles, "Track day.json"), "{ not json");
+        File.WriteAllText(Path.Combine(profiles, "last-used.txt"), "Track day");
+
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("refreshCables")); // any command, to get a state
+
+        Assert.Contains(LastState().Notices, notice => notice.StartsWith("Couldn't read the profile used last time"));
+    }
+
+    [Fact]
+    public async Task LoadProfile_WithNothingConnected_KeepsTheEcuTicks_ForWhenItIs()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string key = LastState().Parameters[0].Key;
+        await session.RunAsync(new Command("select", Key: key, On: true));
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+        await session.RunAsync(new Command("disconnect"));
+        await session.RunAsync(new Command("select", Key: key, On: false));
+
+        await session.RunAsync(new Command("loadProfile", Name: "Track day"));
+        Assert.Equal("Loaded profile \"Track day\": ticked 1 of its 1 parameters.", LastState().Status);
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal([key], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task LoadProfile_LeavesParametersThisCarDoesNotHave_Unticked()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        string first = LastState().Parameters[0].Key;
+        await session.RunAsync(new Command("select", Key: "ecu/NOT-ON-THIS-ECU/rpm", On: true));
+        await session.RunAsync(new Command("saveProfile", Name: "Other car"));
+
+        await session.RunAsync(new Command("loadProfile", Name: "Other car"));
+
+        Assert.Equal(
+            "Loaded profile \"Other car\": ticked 1 of its 2 parameters. The other one isn't on this car, so it's left unticked.",
+            LastState().Status);
+        Assert.Equal([first], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        // The profile itself still has both, for a car that has them.
+        Assert.Contains("NOT-ON-THIS-ECU", File.ReadAllText(Path.Combine(_folder, "profiles", "Other car.json")));
+    }
+
+    [Fact]
+    public async Task Connect_UnticksEcuParametersThisEcuDoesNotHave()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("select", Key: "ecu/NOT-ON-THIS-ECU/rpm", On: true));
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        // Saving a profile writes down everything ticked, seen or not.
+        await session.RunAsync(new Command("saveProfile", Name: "Check"));
+        Assert.DoesNotContain("NOT-ON-THIS-ECU", File.ReadAllText(Path.Combine(_folder, "profiles", "Check.json")));
+    }
+
+    [Fact]
+    public async Task LoadProfile_WhenItCanNotBeRememberedForNextTime_StillLoadsIt_AndSaysSo()
+    {
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+        // A folder where last-used.txt should be, so remembering the profile fails.
+        string lastUsed = Path.Combine(_folder, "profiles", "last-used.txt");
+        File.Delete(lastUsed);
+        Directory.CreateDirectory(lastUsed);
+
+        await session.RunAsync(new Command("loadProfile", Name: "Track day"));
+
+        ErrorMessage error = Assert.Single(_messages.OfType<ErrorMessage>());
+        Assert.Equal("Couldn't remember the profile for next time", error.Title);
+        Assert.StartsWith("Loaded profile \"Track day\"", LastState().Status);
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task TheEcuStoppingAnswering_WhileAlsoReadingADevice_CarriesOnWithTheDevice_InANewFile()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        var ecu = new EcuThatCanStopAnswering();
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = () => ecu;
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        await session.RunAsync(new Command("setLogging", On: true));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        ecu.Answering = false;
+        StateMessage stopped = await WaitForAsync<StateMessage>(state => state.Ecu is null);
+
+        Assert.True(stopped.Reading);
+        Assert.StartsWith("Stopped reading, and disconnected from the ECU.", stopped.Status);
+        Assert.Contains("Saved ", stopped.Status);
+        Assert.Contains("Logging to ", stopped.Status);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv").Length);
+    }
+
+    [Fact]
+    public async Task DisconnectDevices_WhileReadingBoth_CarriesOnWithTheEcuValue_InANewFile()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await StartReadingAsync(session);
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        await session.RunAsync(new Command("setLogging", On: true));
+
+        await session.RunAsync(new Command("disconnectDevices"));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        Assert.True(LastState().Reading);
+        Assert.Contains("Logging to ", LastState().Status);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv").Length);
+    }
+
+    [Fact]
+    public async Task ConnectingADeviceWhoseValueIsTicked_WhileLogging_StartsANewFile()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        await session.RunAsync(new Command("disconnectDevices")); // the tick is kept
+        await StartReadingAsync(session); // an ECU value
+        await session.RunAsync(new Command("setLogging", On: true));
+
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+
+        Assert.True(Assert.Single(LastState().Parameters, p => p.Source == "Fake Device").Selected);
+        Assert.Contains("Logging to ", LastState().Status);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv").Length);
+    }
+
+    [Fact]
+    public async Task ASecondDeviceOfTheSameKind_KeepsItsOwnTicks_WhenTheyComeBack()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM8"));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo second = Assert.Single(LastState().Parameters, p => p.Key.StartsWith("device/Fake Device#2/"));
+        await session.RunAsync(new Command("select", Key: second.Key, On: true));
+        await session.RunAsync(new Command("disconnectDevices"));
+
+        // Back on other ports, in the same order.
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM3"));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM4"));
+
+        Assert.Equal([second.Key], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task AProfileTick_OnAnotherRom_IsReadFromThatRomsAddress()
+    {
+        // In sample-logger.json, E101 is at 0xFF1000 on ROM AAAAAAAAAA, and at 0xFF2000 on
+        // ROM BBBBBBBBBB.
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = () => new EcuWithRomId("AAAAAAAAAA");
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        ParameterInfo onFirstCar = Assert.Single(LastState().Parameters, p => p.Name == "Test Float Value");
+        await session.RunAsync(new Command("select", Key: onFirstCar.Key, On: true));
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+        await session.RunAsync(new Command("select", Key: onFirstCar.Key, On: false));
+        await session.RunAsync(new Command("disconnect"));
+
+        var otherCar = new EcuWithRomId("BBBBBBBBBB");
+        session.OpenSimulator = () => otherCar;
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        Assert.False(LastState().Reading); // so it's the profile that ticks it
+        await session.RunAsync(new Command("loadProfile", Name: "Track day"));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        Assert.True(Assert.Single(LastState().Parameters, p => p.Name == "Test Float Value").Selected);
+        Assert.Contains(0xFF2000, otherCar.AddressesRead);
+        Assert.DoesNotContain(0xFF1000, otherCar.AddressesRead);
+    }
+
+    [Fact]
+    public async Task LoadProfile_ThatListsAParameterTwice_CountsItOnce()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string key = LastState().Parameters[0].Key;
+        string profiles = Path.Combine(_folder, "profiles");
+        Directory.CreateDirectory(profiles);
+        File.WriteAllText(
+            Path.Combine(profiles, "Track day.json"),
+            $$"""{ "parameters": ["{{key}}", "{{key}}", "ecu/NOT-ON-THIS-ECU/rpm"] }""");
+
+        await session.RunAsync(new Command("loadProfile", Name: "Track day"));
+
+        Assert.Equal(
+            "Loaded profile \"Track day\": ticked 1 of its 2 parameters. The other one isn't on this car, so it's left unticked.",
+            LastState().Status);
+    }
+
+    [Fact]
+    public async Task ConnectFailing_WhileLoggingOnlyADevice_KeepsTheSameFile()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = () => throw new IOException("Nothing answered.");
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        await session.RunAsync(new Command("setLogging", On: true));
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await WaitForRowsAsync(_messages.OfType<RowMessage>().Count() + 3);
+
+        Assert.Equal("Not connected.", LastState().Status);
+        Assert.True(LastState().Reading);
+        Assert.Single(Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv"));
+    }
+
+    [Fact]
+    public async Task SaveSettings_ChangingFastPolling_WhileReadingOnlyADevice_LeavesTheReaderAlone()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+
+        await session.RunAsync(new Command("saveSettings", Settings: SavedSettingsWithFastPolling(false)));
+
+        // Fast polling is about asking the ECU, so it makes no difference to a device.
+        Assert.Single(logs.Entries, e => e.Message.StartsWith("Started reading"));
+        Assert.True(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task SaveProfile_WithANameThatDiffersOnlyInCase_ReplacesTheOneThere()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("saveProfile", Name: "Track day"));
+
+        await session.RunAsync(new Command("saveProfile", Name: "TRACK DAY"));
+
+        Assert.Equal(["Track day"], LastState().Profiles);
+        Assert.Equal("Track day", LastState().Profile);
+        Assert.Equal("Saved the ticked parameters to profile \"Track day\".", LastState().Status);
     }
 
     private LoggerSession CreateSession(TestLoggerFactory? logs = null)
@@ -615,13 +1106,24 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     /// <summary>
-    /// Connects to the simulator, ticks its first parameter, and starts reading.
+    /// Connects to the simulator and ticks its first parameter, which starts reading.
     /// </summary>
     private async Task StartReadingAsync(LoggerSession session)
     {
         await session.RunAsync(new Command("connect", Cable: Simulator));
         await session.RunAsync(new Command("select", Key: LastState().Parameters[0].Key, On: true));
-        await session.RunAsync(new Command("start"));
+    }
+
+    /// <summary>
+    /// Unticks every ticked parameter, which stops reading.
+    /// </summary>
+    private async Task UntickEverythingAsync(LoggerSession session)
+    {
+        List<string> ticked = LastState().Parameters.Where(p => p.Selected).Select(p => p.Key).ToList();
+        foreach (string key in ticked)
+        {
+            await session.RunAsync(new Command("select", Key: key, On: false));
+        }
     }
 
     private Task WaitForRowsAsync(int count) =>
@@ -646,6 +1148,89 @@ public sealed class LoggerSessionTests : IDisposable
         }
 
         throw new TimeoutException($"No {typeof(T).Name} arrived.");
+    }
+
+    /// <summary>
+    /// The simulator, until Answering is set to false: then it's like a cable pulled out of the
+    /// car, and every read times out.
+    /// </summary>
+    private sealed class EcuThatCanStopAnswering : IEcuConnection
+    {
+        private readonly SimulatedEcuConnection _simulator = new();
+
+        public volatile bool Answering = true; // set by the test, read on the reader's thread
+
+        public EcuInfo ReadEcuInfo() => _simulator.ReadEcuInfo();
+
+        public byte[] ReadAddresses(IReadOnlyList<int> addresses)
+        {
+            ThrowIfNotAnswering();
+            return _simulator.ReadAddresses(addresses);
+        }
+
+        public void StartFastPolling(IReadOnlyList<int> addresses) => _simulator.StartFastPolling(addresses);
+
+        public byte[] ReadNextFastPoll()
+        {
+            ThrowIfNotAnswering();
+            return _simulator.ReadNextFastPoll();
+        }
+
+        public void StopFastPolling() => _simulator.StopFastPolling();
+
+        public void Dispose() => _simulator.Dispose();
+
+        private void ThrowIfNotAnswering()
+        {
+            if (!Answering)
+            {
+                throw new TimeoutException("The ECU didn't answer.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The simulator, saying it's a ROM with another ROM ID, and noting every address it's asked
+    /// for, so a test can check which addresses are read.
+    /// </summary>
+    private sealed class EcuWithRomId(string romId) : IEcuConnection
+    {
+        private readonly SimulatedEcuConnection _simulator = new();
+
+        // Added to on the reader's thread, read by the test.
+        public ConcurrentBag<int> AddressesRead { get; } = [];
+
+        public EcuInfo ReadEcuInfo()
+        {
+            EcuInfo simulated = _simulator.ReadEcuInfo();
+            return new EcuInfo(simulated.SsmId, romId, simulated.InitData);
+        }
+
+        public byte[] ReadAddresses(IReadOnlyList<int> addresses)
+        {
+            Remember(addresses);
+            return _simulator.ReadAddresses(addresses);
+        }
+
+        public void StartFastPolling(IReadOnlyList<int> addresses)
+        {
+            Remember(addresses);
+            _simulator.StartFastPolling(addresses);
+        }
+
+        public byte[] ReadNextFastPoll() => _simulator.ReadNextFastPoll();
+
+        public void StopFastPolling() => _simulator.StopFastPolling();
+
+        public void Dispose() => _simulator.Dispose();
+
+        private void Remember(IReadOnlyList<int> addresses)
+        {
+            foreach (int address in addresses)
+            {
+                AddressesRead.Add(address);
+            }
+        }
     }
 
     /// <summary>

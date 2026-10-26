@@ -30,11 +30,37 @@ there in a Debug build; in a Release build, turn it on with `"showSimulator": tr
 [settings.json](#settings).
 
 1. Pick your cable and click **Connect**.
-2. Tick the parameters you want.
-3. Click **Start**. Values update live on screen.
-4. Tick **Log to CSV file** whenever you want to save them, and untick it to stop. You can do
-   this while values are updating. Each time you tick it, a new file starts in the log
-   folder, named `ssmlog-<date>.csv`.
+2. Tick the parameters you want. Their values update live on screen straight away. You can
+   tick and untick parameters at any time.
+3. Tick **Log to CSV file** whenever you want to save them, and untick it to stop. Each time
+   you tick it, a new file starts in the log folder, named `ssmlog-<date>.csv`. A CSV file's
+   columns can't change, so changing the ticks while logging also starts a new file. The
+   status line says where each file was saved.
+
+If the ECU stops answering, SsmLogger stops reading and disconnects from it. Click **Connect**
+to carry on: the same parameters are still ticked.
+
+## Profiles
+
+A profile is a list of ticked parameters you save, like "Track day", so you don't tick it all
+again:
+
+- **Save to profile...** saves what's ticked now. Picking one in the **Profile** list ticks
+  what it has. Saving and deleting are the only ways a profile changes: ticking things
+  afterwards doesn't. **Delete** deletes the one shown in the list. Names ignore capitals:
+  "track day" is the same profile as "Track day".
+- **SsmLogger starts with the profile you used last** (loaded or saved last). After that, what
+  you tick stays ticked while SsmLogger runs, through disconnects and reconnects, until you
+  pick a profile. Ticks you didn't save to a profile are gone when SsmLogger closes.
+- **A profile works on any car.** Parameters are matched by their logger.json ID, not their
+  address, so one that's at a different address on another car's ROM is still ticked, and read
+  from the right address. Connecting to an ECU unticks any ECU parameter it doesn't have, and
+  loading a profile leaves those unticked; the profile keeps them, for a car that has them.
+  With no ECU connected, ECU ticks are kept for when one is.
+- **Device values stay ticked** when the device's adapter comes back on a different COM port.
+
+They're JSON files in `.ssmlogger/profiles` in your home folder, one per profile, and
+`last-used.txt`, which names the profile SsmLogger starts with.
 
 ## Settings
 
@@ -64,9 +90,8 @@ variables like `%USERPROFILE%`:
 ```
 
 A setting the file leaves out keeps its default. Two are only in the file, not in the Settings
-window. You can edit them while SsmLogger is running: click **Refresh** to use the change (or,
-while reading, when Refresh is greyed out, **Save** in the Settings window, which keeps them as
-the file has them).
+window. You can edit them while SsmLogger is running: click **Refresh** to use the change
+(**Save** in the Settings window does too, and keeps them as the file has them).
 
 | Setting         | Default                          | Notes                                        |
 |-----------------|----------------------------------|----------------------------------------------|
@@ -111,11 +136,10 @@ C:\Users\<you>\.ssmlogger\plugins\MyWideband\MyWideband.dll
 Then, in the **Device** row:
 
 1. Pick the device and the COM port its adapter is on, and click **Connect device**.
-2. Its values appear in the parameter list, after the ECU's. Tick them like any other.
-3. Click **Start**. A value with no recent reading from the device shows blank, and is left
-   empty in the CSV file.
+2. Its values appear in the parameter list, after the ECU's. Tick them like any other. A
+   value with no recent reading from the device shows blank, and is left empty in the CSV file.
 
-A device works without the ECU too: connect just the device and click **Start**.
+A device works without the ECU too: connect just the device and tick its values.
 
 To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md).
 
@@ -127,6 +151,8 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). |
 | `SsmLogger.Tests` | xUnit tests. They run without a car or a cable.                        |
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
+| `SsmLogger.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
+| `SsmLogger.Profiles.Tests` | Tests for the profiles.                                       |
 | `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md). |
 | `SsmLogger.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [J2534/README.md](J2534/README.md). |
@@ -150,7 +176,7 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | `ExpressionEvaluator.cs`    | Works out formulas from logger.json, like `32+9*(x-40)/5`.           |
 | `LiveDataReader.cs`         | The background read loop. **Read this one first.**                   |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
-| `LoggerSession.cs`          | Everything the app does (connect, tick, start, log), without the UI. |
+| `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
 
 ## How the page and SsmLogger talk
@@ -174,8 +200,10 @@ only the answers use the wire. Even so:
 - Each row goes to `LoggerSession` on that thread. It writes the row to the CSV file, if
   logging is on, and sends it to the page. The log file has a lock, because commands can
   switch logging on and off while rows arrive.
-- **Stop** cancels a `CancellationToken`. The loop sees it and finishes after the current
-  row, and the session closes the CSV file if one is open.
+- SsmLogger reads whenever something is connected and ticked. When the ticks change, or the
+  connection it reads from is closed, the session cancels a `CancellationToken`. The loop
+  sees it and finishes after the current row, and the session closes the CSV file if one is
+  open. Then, if anything is still ticked, it starts a new loop for the new ticks.
 - Connecting does the same thing on a smaller scale: `await Task.Run(...)` for each slow step.
 
 ## Not supported (yet)

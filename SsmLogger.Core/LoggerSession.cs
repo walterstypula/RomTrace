@@ -4,6 +4,7 @@ using J2534;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SsmLogger.PluginApi;
+using SsmLogger.Profiles;
 
 namespace SsmLogger.Core;
 
@@ -41,11 +42,11 @@ public sealed class LoggerSession : IDisposable
     private string? _ecuDescription;
     private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
     private readonly List<ConnectedDevice> _devices = [];
-    private readonly HashSet<string> _selected = [];// keys of the ticked parameters
+    private readonly ProfileManager _profiles;      // which parameters are ticked, and the profiles they're saved in
 
     private CancellationTokenSource? _stopReading;  // null unless reading live values
-    private Task _reading = Task.CompletedTask;
-    private bool _readingWithFastPolling;           // the Fast polling setting when reading started
+    private Task _reader = Task.CompletedTask;     // LiveDataReader.RunAsync, while reading
+    private bool _readingWithFastPolling;           // the Fast polling setting the reader is using
     private List<ILogParameter> _shownParameters = [];
     private int _rowCount;
 
@@ -79,6 +80,17 @@ public sealed class LoggerSession : IDisposable
         PluginScan scan = PluginLoader.Load(_settings.PluginFolders.Select(AppSettings.ExpandPath));
         _deviceTypes = scan.DeviceTypes;
         _notices.AddRange(scan.Problems.Select(problem => $"A device plugin couldn't be loaded. {problem}"));
+
+        // Profiles live next to settings.json. Start with the ticks of the profile used last.
+        _profiles = new ProfileManager(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "profiles"));
+        try
+        {
+            _profiles.LoadLastUsed();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _notices.Add($"Couldn't read the profile used last time, so nothing is ticked. {ex.Message}");
+        }
 
         foreach (string notice in _notices)
         {
@@ -157,28 +169,24 @@ public sealed class LoggerSession : IDisposable
     {
         // We're closing, so each wait below gives up after a while rather than hang.
 
-        // 1. Wait for any command that's still running (a slow connect, say) to finish, so
-        //    nothing gets connected after step 3 has disconnected it. Then stop the reader.
+        // Wait for any command that's still running (a slow connect, say) to finish, so nothing
+        // gets connected after it's all been disconnected below.
         bool haveGate = _gate.Wait(TimeSpan.FromSeconds(10));
-        _stopReading?.Cancel();
-        if (haveGate)
-        {
-            _gate.Release();
-        }
 
-        // 2. Wait for the reader to stop. It tidies up in ReadAsync, which needs the gate:
-        //    that's why step 1 let go of it.
+        // Stop the reader and wait for it. It never needs the gate, so this can't get stuck on it.
+        _stopReading?.Cancel();
         try
         {
-            _reading.Wait(TimeSpan.FromSeconds(5));
+            _reader.Wait(TimeSpan.FromSeconds(5));
         }
         catch (AggregateException)
         {
-            // ReadAsync went wrong. Step 3 still has to run.
+            // The reader went wrong. Everything below still has to run.
         }
 
-        // 3. Close the log file and disconnect everything.
-        haveGate = _gate.Wait(TimeSpan.FromSeconds(10));
+        _stopReading?.Dispose();
+        _stopReading = null; // so StopWhenTheReaderFailsAsync, if it's waiting, leaves it alone
+
         StopLogFile();
         DisconnectEcu();
         DisconnectDevices();
@@ -195,19 +203,24 @@ public sealed class LoggerSession : IDisposable
         (path, parameters) => new CsvLogWriter(path, parameters);
 
     /// <summary>
+    /// For tests: what the Simulator cable connects to. They swap it for one that stops answering.
+    /// </summary>
+    internal Func<IEcuConnection> OpenSimulator { get; set; } = () => new SimulatedEcuConnection();
+
+    /// <summary>
     /// Does one command. Only RunAsync calls this, while it holds _gate.
     /// </summary>
+    /// <remarks>
+    /// There's no Start or Stop: SsmLogger reads whenever something is connected and ticked.
+    /// So after anything that changes what's connected or ticked, UpdateReadingAsync makes the
+    /// reader match. Anything that closes a connection the reader uses stops the reader first.
+    /// <para>
+    /// Restarting the reader while logging closes one CSV file and starts another. The status
+    /// always says so (see UpdateReadingAsync's notes), after what the command itself did.
+    /// </para>
+    /// </remarks>
     private async Task RunCommandAsync(Command command)
     {
-        // While reading, only these commands make sense. The page disables the others, but
-        // a second tab might not have caught up yet.
-        string[] allowedWhileReading = ["stop", "setLogging", "saveSettings", "openLogFolder", "quit"];
-        if (_stopReading is not null && !allowedWhileReading.Contains(command.Type))
-        {
-            SendError("Still reading", "Click Stop first.");
-            return;
-        }
-
         switch (command.Type)
         {
             case "refreshCables":
@@ -218,37 +231,38 @@ public sealed class LoggerSession : IDisposable
                 await ConnectAsync(command.Cable);
                 break;
             case "disconnect":
-                DisconnectEcu();
-                _status = "Disconnected.";
+                await DisconnectEcuAsync();
                 break;
             case "connectDevice":
                 await ConnectDeviceAsync(command.Device, command.Port);
+                _status = WithNote(_status, await UpdateReadingAsync());
                 break;
             case "disconnectDevices":
-                DisconnectDevices();
-                _status = "Devices disconnected.";
+                await DisconnectDevicesAsync();
                 break;
             case "select":
-                if (command.On)
-                {
-                    _selected.Add(command.Key ?? "");
-                }
-                else
-                {
-                    _selected.Remove(command.Key ?? "");
-                }
+                Select(command.Key ?? "", command.On);
+                // If a log file was saved or started, say where. Otherwise, say what's showing.
+                string? logNote = await UpdateReadingAsync();
+                _status = logNote ?? ReadingStatus();
                 break;
-            case "start":
-                Start();
+            case "loadProfile":
+                LoadProfile(command.Name);
+                _status = WithNote(_status, await UpdateReadingAsync());
                 break;
-            case "stop":
-                _stopReading?.Cancel(); // ReadAsync tidies up and sends the state once the reader has stopped
+            case "saveProfile":
+                SaveProfile(command.Name);
+                break;
+            case "deleteProfile":
+                DeleteProfile(command.Name);
                 break;
             case "setLogging":
                 SetLogging(command.On);
                 break;
             case "saveSettings":
                 SaveSettings(command.Settings);
+                // A change of fast polling restarts the reader with it.
+                _status = WithNote(_status, await UpdateReadingAsync());
                 break;
             case "openLogFolder":
                 OpenLogFolder();
@@ -260,6 +274,77 @@ public sealed class LoggerSession : IDisposable
                 SendError("Unknown command", $"SsmLogger doesn't know the command \"{command.Type}\".");
                 break;
         }
+    }
+
+    private async Task DisconnectEcuAsync()
+    {
+        // The reader has to stop first if it's reading from the ECU, because it's using the
+        // connection. If it's only reading device values, it carries on, and so does its log file.
+        string? savedNote = null;
+        if (IsReadingFromTheEcu())
+        {
+            savedNote = await StopReadingAsync();
+        }
+
+        DisconnectEcu();
+        string? readingNote = await UpdateReadingAsync(); // the devices' values may still be ticked
+        _status = WithNote(WithNote("Disconnected.", savedNote), readingNote);
+    }
+
+    private async Task DisconnectDevicesAsync()
+    {
+        // As in DisconnectEcuAsync: if the reader is only reading from the ECU, it carries on.
+        string? savedNote = null;
+        if (IsReadingFromDevices())
+        {
+            savedNote = await StopReadingAsync();
+        }
+
+        DisconnectDevices();
+        string? readingNote = await UpdateReadingAsync(); // the ECU's values may still be ticked
+        _status = WithNote(WithNote("Devices disconnected.", savedNote), readingNote);
+    }
+
+    private bool IsReadingFromTheEcu()
+    {
+        return _stopReading is not null && _shownParameters.Any(parameter => parameter is Parameter);
+    }
+
+    private bool IsReadingFromDevices()
+    {
+        return _stopReading is not null && _shownParameters.Any(parameter => parameter is DeviceParameter);
+    }
+
+    /// <summary>
+    /// A status message with a note on the end, like where a log file was saved. Without a note,
+    /// just the message.
+    /// </summary>
+    private static string WithNote(string message, string? note)
+    {
+        if (note is null)
+        {
+            return message;
+        }
+
+        return $"{message} {note}";
+    }
+
+    /// <summary>
+    /// What the status says about reading, after the ticks change.
+    /// </summary>
+    private string ReadingStatus()
+    {
+        if (_stopReading is not null)
+        {
+            return "Showing live values. Tick \"Log to CSV file\" to save them.";
+        }
+
+        if (_ecu is null && _devices.Count == 0)
+        {
+            return _status; // nothing connected: the ticks are just kept for later, so nothing to add
+        }
+
+        return "Tick the parameters you want to see.";
     }
 
     private void RefreshCables()
@@ -279,7 +364,7 @@ public sealed class LoggerSession : IDisposable
 
         if (_settings.ShowSimulator)
         {
-            cables.Add(new Cable("Simulator (no car needed)", () => new SimulatedEcuConnection()));
+            cables.Add(new Cable("Simulator (no car needed)", () => OpenSimulator()));
         }
 
         _cables = cables;
@@ -318,6 +403,16 @@ public sealed class LoggerSession : IDisposable
             return;
         }
 
+        // The reader has to stop first if it's reading from the ECU, because that connection is
+        // about to close. If it's only reading device values, it carries on, and so does its log
+        // file (UpdateReadingAsync, below, restarts it only if the ticks change). Remember where
+        // any log file went, to say so at the end.
+        string? savedNote = null;
+        if (IsReadingFromTheEcu())
+        {
+            savedNote = await StopReadingAsync();
+        }
+
         DisconnectEcu();
         _busy = true;
         _status = $"Connecting to {cable.Name}...";
@@ -325,6 +420,7 @@ public sealed class LoggerSession : IDisposable
         SendState();
 
         // Opening the port and talking to the ECU are slow, so they run on the thread pool.
+        bool connected;
         try
         {
             IEcuConnection ecu = await Task.Run(cable.Open);
@@ -334,19 +430,31 @@ public sealed class LoggerSession : IDisposable
             _ecuParameters = await Task.Run(() => ParameterDatabase.Load(definitionsPath, ecuInfo));
 
             _ecuDescription = $"ROM ID: {ecuInfo.RomId}";
-            _status = $"Connected. {_ecuParameters.Count} parameters available. Tick the ones you want.";
             _logger.LogInformation("Connected to ROM ID {RomId}. {Count} parameters available.", ecuInfo.RomId, _ecuParameters.Count);
+            UntickWhatThisEcuDoesNotHave();
+            connected = true;
         }
         catch (Exception ex)
         {
             DisconnectEcu();
-            _status = "Not connected.";
             SendError("Could not connect", ex.Message, ex);
+            connected = false;
         }
         finally
         {
             _busy = false;
         }
+
+        // Start reading what's ticked (device values, if connecting failed).
+        string? readingNote = await UpdateReadingAsync();
+
+        string message = "Not connected.";
+        if (connected)
+        {
+            message = $"Connected. {_ecuParameters.Count} parameters available. {ReadingStatus()}";
+        }
+
+        _status = WithNote(WithNote(message, savedNote), readingNote);
     }
 
     private async Task ConnectDeviceAsync(string? deviceName, string? portName)
@@ -444,74 +552,197 @@ public sealed class LoggerSession : IDisposable
         _devices.Clear();
     }
 
-    private void Start()
+    /// <summary>
+    /// The ticked parameters that can be read right now (from what's connected), in list order.
+    /// </summary>
+    private List<ILogParameter> TickedParameters()
     {
-        List<ILogParameter> parameters = AvailableParameters()
-            .Where(available => _selected.Contains(available.Key))
+        return AvailableParameters()
+            .Where(available => _profiles.Ticked.Contains(available.Key))
             .Select(available => available.Parameter)
             .ToList();
-        if (parameters.Count == 0)
+    }
+
+    /// <summary>
+    /// Makes the reader match what's wanted: reading the ticked parameters, with the current fast
+    /// polling setting, or not reading at all if nothing is ticked. Called after anything that
+    /// can change that. If the reader already matches, it's left alone, so a change that doesn't
+    /// affect it (like connecting a device with nothing of it ticked) doesn't start a new log file.
+    /// </summary>
+    /// <returns>
+    /// What happened to log files, for the end of the status ("Saved 120 rows to ... Logging to
+    /// ..."), or null if nothing did. It doesn't change the status itself: the command does,
+    /// with this on the end.
+    /// </returns>
+    private async Task<string?> UpdateReadingAsync()
+    {
+        List<ILogParameter> wanted = TickedParameters();
+        // Fast polling is how the ECU is asked for values, so a change of it only matters when
+        // something is read from the ECU.
+        bool readsFromTheEcu = wanted.Any(parameter => parameter is Parameter);
+        bool fastPollingChanged = readsFromTheEcu && _readingWithFastPolling != _settings.FastPolling;
+        bool alreadyReadingThese = _stopReading is not null
+            && _shownParameters.SequenceEqual(wanted)
+            && !fastPollingChanged;
+        if (alreadyReadingThese)
         {
-            SendError("Nothing selected", "Tick at least one parameter.");
-            return;
+            return null;
         }
 
+        // The reader has failed (the ECU stopped answering, say), and StopWhenTheReaderFailsAsync
+        // is waiting for the gate to tidy up: it disconnects what failed, then calls this again.
+        // Starting a new reader now would only try the broken connection again.
+        if (_stopReading is not null && _reader.IsFaulted)
+        {
+            return null;
+        }
+
+        // Stopping closes the log file. Starting again opens a new one if logging is on: a CSV
+        // file has fixed columns, so different parameters need a file of their own.
+        string? savedNote = await StopReadingAsync();
+        string? loggingNote = null;
+        if (wanted.Count > 0)
+        {
+            loggingNote = StartReading(wanted);
+        }
+        else
+        {
+            _shownParameters = []; // nothing to read, so empty the live values table
+        }
+
+        if (savedNote is null)
+        {
+            return loggingNote;
+        }
+
+        return WithNote(savedNote, loggingNote);
+    }
+
+    /// <summary>
+    /// Starts the reader. Returns where the new log file is, if logging is on (see StartLogFile).
+    /// </summary>
+    private string? StartReading(List<ILogParameter> parameters)
+    {
         _shownParameters = parameters;
         _rowCount = 0;
-        _status = "Showing live values. Tick \"Log to CSV file\" to save them.";
+        string? loggingNote = null;
         if (_logWanted)
         {
-            StartLogFile();
+            loggingNote = StartLogFile();
         }
 
         // Only now is SsmLogger reading, so if anything above failed, it isn't left stuck "reading".
-        _stopReading = new CancellationTokenSource();
+        var stopReading = new CancellationTokenSource();
+        _stopReading = stopReading;
 
         // Send the new list of rows before the reader starts, so the page never shows the first
         // values under the names from the last time.
         SendState();
-        // The reader keeps this value until it stops, even if the setting changes meanwhile.
+
+        // Remembered, so UpdateReadingAsync can tell when a change of setting needs a restart.
         _readingWithFastPolling = _settings.FastPolling;
         _logger.LogInformation("Started reading {Count} parameters (fast polling {FastPolling})", parameters.Count, _readingWithFastPolling ? "on" : "off");
-        _reading = ReadAsync(_ecu, parameters, _readingWithFastPolling, _stopReading.Token);
+
+        ILogger readerLogger = _loggerFactory.CreateLogger(typeof(LiveDataReader));
+        _reader = LiveDataReader.RunAsync(_ecu, parameters, _readingWithFastPolling, new RowReporter(this), stopReading.Token, readerLogger); // reads on the thread pool
+        _ = StopWhenTheReaderFailsAsync(_reader, stopReading);
+        return loggingNote;
     }
 
     /// <summary>
-    /// Reads until stopped, then tidies up. Runs alongside the commands, not inside one.
+    /// Stops the reader, if it's running, waits for it to finish, and closes the log file.
+    /// Returns where the log file was saved (see StopLogFile), or null if there wasn't one.
     /// </summary>
-    private async Task ReadAsync(IEcuConnection? ecu, List<ILogParameter> parameters, bool fastPolling, CancellationToken cancellationToken)
+    /// <remarks>
+    /// Called while holding _gate. Waiting for the reader here is safe, because the reader never
+    /// waits for the gate: rows go straight to ShowRow.
+    /// </remarks>
+    private async Task<string?> StopReadingAsync()
     {
+        if (_stopReading is null)
+        {
+            return null;
+        }
+
+        _stopReading.Cancel();
         Exception? failure = null;
         try
         {
-            ILogger readerLogger = _loggerFactory.CreateLogger(typeof(LiveDataReader));
-            await LiveDataReader.RunAsync(ecu, parameters, fastPolling, new RowReporter(this), cancellationToken, readerLogger); // reads on the thread pool
+            await _reader;
         }
         catch (Exception ex)
         {
             failure = ex;
         }
 
+        _stopReading.Dispose();
+        _stopReading = null;
+        _logger.LogInformation("Stopped reading after {Rows} rows", _rowCount);
+
+        string? savedNote = StopLogFile();
+        if (failure is not null)
+        {
+            SendError("Stopped reading", failure.Message, failure);
+        }
+
+        return savedNote;
+    }
+
+    /// <summary>
+    /// The reader only stops by itself when something goes wrong, like the ECU no longer
+    /// answering. Then this tidies up, and closes the connection the reader was using, so the
+    /// page shows it's gone and nothing tries the broken connection again. The ticks are kept,
+    /// so connecting again carries on.
+    /// </summary>
+    private async Task StopWhenTheReaderFailsAsync(Task reader, CancellationTokenSource run)
+    {
+        try
+        {
+            await reader;
+            return; // it was stopped on purpose, by StopReadingAsync, which tidies up itself
+        }
+        catch (Exception)
+        {
+            // It failed. StopReadingAsync, below, tells the user.
+        }
+
         await _gate.WaitAsync();
         try
         {
-            // Not reading any more, first of all, so nothing below can leave SsmLogger stuck "reading".
-            _stopReading?.Dispose();
-            _stopReading = null;
-
-            _status = "Stopped.";
-            _logger.LogInformation("Stopped reading after {Rows} rows", _rowCount);
-            StopLogFile(); // if we were logging, this changes the status to say where the file is
-
-            if (failure is not null)
+            // While this waited for the gate, a command may already have stopped this reader (and
+            // maybe started a new one). Then there's nothing left to do.
+            if (_stopReading == run)
             {
-                SendError("Stopped reading", failure.Message, failure);
-            }
+                // Device values don't fail like this (a device with nothing new just shows blank),
+                // so when the ECU was being read, it's the ECU that stopped answering.
+                bool wasReadingFromTheEcu = IsReadingFromTheEcu();
+                string? savedNote = await StopReadingAsync(); // also shows the user the error
 
-            SendState();
+                string message;
+                if (wasReadingFromTheEcu)
+                {
+                    DisconnectEcu();
+                    message = "Stopped reading, and disconnected from the ECU. Connect again to carry on.";
+                }
+                else
+                {
+                    DisconnectDevices();
+                    message = "Stopped reading, and disconnected the devices. Connect again to carry on.";
+                }
+
+                string? readingNote = await UpdateReadingAsync(); // values from what's still connected carry on
+                _status = WithNote(WithNote(message, savedNote), readingNote);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Nothing awaits this method, so an exception here would be lost, and the page would
+            // still say it's reading. Tell the user instead, like RunAsync does for commands.
+            SendError("Couldn't tidy up after reading stopped", ex.Message, ex);
         }
         finally
         {
+            SendState();
             _gate.Release();
         }
     }
@@ -595,29 +826,36 @@ public sealed class LoggerSession : IDisposable
         _logWanted = on;
         if (_stopReading is null)
         {
-            return; // Start looks at _logWanted
+            return; // StartReading looks at _logWanted
         }
 
+        string? note;
         if (on)
         {
-            StartLogFile();
+            note = StartLogFile();
         }
         else
         {
-            StopLogFile();
+            note = StopLogFile();
+        }
+
+        if (note is not null)
+        {
+            _status = note;
         }
     }
 
     /// <summary>
-    /// Starts saving rows to a new CSV file.
+    /// Starts saving rows to a new CSV file. Returns "Logging to ...", for the status, or null if
+    /// no file was started (it failed, or one is already open).
     /// </summary>
-    private void StartLogFile()
+    private string? StartLogFile()
     {
         lock (_logLock)
         {
             if (_logFile is not null)
             {
-                return; // already logging (another tab ticked the box too)
+                return null; // already logging (another tab ticked the box too)
             }
         }
 
@@ -625,7 +863,17 @@ public sealed class LoggerSession : IDisposable
         try
         {
             Directory.CreateDirectory(logFolder);
-            string path = Path.Combine(logFolder, $"ssmlog-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.csv");
+            // Changing the ticks while logging starts a new file, which can happen twice in a
+            // second. The second one gets "-2" on the end, so it doesn't replace the first.
+            string stamp = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}";
+            string path = Path.Combine(logFolder, $"ssmlog-{stamp}.csv");
+            int number = 2;
+            while (File.Exists(path))
+            {
+                path = Path.Combine(logFolder, $"ssmlog-{stamp}-{number}.csv");
+                number++;
+            }
+
             CsvLogWriter logFile = CreateLogFile(path, _shownParameters);
             lock (_logLock)
             {
@@ -639,24 +887,25 @@ public sealed class LoggerSession : IDisposable
             // A log folder that can't be made, like one on a drive that isn't there. Live values carry on.
             _logWanted = false;
             SendError("Couldn't start a log file", $"{ex.Message}\n\nSettings changes where log files go.", ex);
-            return;
+            return null;
         }
 
-        _status = $"Logging to {_logFilePath}";
         _logger.LogInformation("Logging to {Path}", _logFilePath);
+        return $"Logging to {_logFilePath}.";
     }
 
     /// <summary>
-    /// Stops saving rows and closes the CSV file. Live values keep updating.
+    /// Stops saving rows and closes the CSV file. Live values keep updating. Returns where the
+    /// file was saved, for the status, or null if there was no file to close.
     /// </summary>
-    private void StopLogFile()
+    private string? StopLogFile()
     {
         bool closed;
         lock (_logLock)
         {
             if (_logFile is null)
             {
-                return;
+                return null;
             }
 
             closed = CloseLogFile();
@@ -664,14 +913,12 @@ public sealed class LoggerSession : IDisposable
 
         if (closed)
         {
-            _status = $"Saved {_loggedRowCount} rows to {_logFilePath}";
             _logger.LogInformation("Saved {Rows} rows to {Path}", _loggedRowCount, _logFilePath);
+            return $"Saved {_loggedRowCount} rows to {_logFilePath}.";
         }
-        else
-        {
-            _status = $"Couldn't finish writing {_logFilePath}. It may be missing its last rows.";
-            _logger.LogError("Couldn't finish writing {Path}", _logFilePath);
-        }
+
+        _logger.LogError("Couldn't finish writing {Path}", _logFilePath);
+        return $"Couldn't finish writing {_logFilePath}. It may be missing its last rows.";
     }
 
     /// <summary>
@@ -721,12 +968,10 @@ public sealed class LoggerSession : IDisposable
 
         _logger.LogInformation("Settings saved to {Path}", _settingsPath);
 
-        // The log folder and logger.json folders are used from now on. Plugins are only
-        // loaded at startup, so new plugin folders count from the next start. Fast polling is
-        // picked when reading starts, so compare with the value the reader is using: that's
-        // still right if the user saves several times while reading.
+        // The log folder and logger.json folders are used from now on, and a change of fast
+        // polling restarts the reader (see RunCommandAsync). Plugins are only loaded at startup,
+        // so new plugin folders count from the next start.
         bool pluginFoldersChanged = !settings.PluginFolders.SequenceEqual(_settings.PluginFolders);
-        bool fastPollingChangedWhileReading = _stopReading is not null && settings.FastPolling != _readingWithFastPolling;
         _settings = settings;
 
         // showSimulator may have changed in the file. Rescanning is harmless even while
@@ -737,11 +982,6 @@ public sealed class LoggerSession : IDisposable
         if (pluginFoldersChanged)
         {
             _status += " The new plugin folders are used from the next time SsmLogger starts.";
-        }
-
-        if (fastPollingChangedWhileReading)
-        {
-            _status += " Fast polling changes from the next time you start reading.";
         }
     }
 
@@ -773,6 +1013,161 @@ public sealed class LoggerSession : IDisposable
         settings.LogRawPackets = inFile.LogRawPackets;
     }
 
+    /// <summary>
+    /// Ticks or unticks a parameter. Nothing is saved: to keep a set of ticks for next time,
+    /// the user saves it to a profile.
+    /// </summary>
+    private void Select(string key, bool on)
+    {
+        _profiles.Tick(key, on);
+    }
+
+    /// <summary>
+    /// Remembers which profile was used last, so SsmLogger starts with it next time. If that
+    /// fails, what the user just did still worked; they're told only that it won't be
+    /// remembered.
+    /// </summary>
+    private void RememberCurrentProfile()
+    {
+        try
+        {
+            _profiles.RememberCurrentProfile();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SendError("Couldn't remember the profile for next time", ex.Message, ex);
+        }
+    }
+
+    /// <summary>
+    /// After connecting: unticks the ECU parameters this ECU doesn't have, like ones from another
+    /// car. The ECU's parameters are matched by their logger.json ID, not their address, so one
+    /// that this ROM has at a different address stays ticked, and is read from this ROM's
+    /// address. Device values are left alone: a device that isn't connected yet may be soon.
+    /// </summary>
+    private void UntickWhatThisEcuDoesNotHave()
+    {
+        List<string> notHere = _profiles.Ticked.Where(key => !CanTickNow(key)).ToList();
+        foreach (string key in notHere)
+        {
+            _profiles.Tick(key, on: false);
+        }
+    }
+
+    /// <summary>
+    /// Whether a parameter can be ticked now: anything but an ECU parameter that the connected
+    /// ECU doesn't have. With no ECU connected, ECU parameters stay ticked, because there's no
+    /// telling yet which car comes next.
+    /// </summary>
+    private bool CanTickNow(string key)
+    {
+        // Every ECU parameter's key starts with "ecu/" (see AvailableParameters).
+        bool isEcuParameter = key.StartsWith("ecu/", StringComparison.Ordinal);
+        if (!isEcuParameter || _ecu is null)
+        {
+            return true;
+        }
+
+        return _ecuParameters.Any(parameter => EcuKey(parameter) == key);
+    }
+
+    /// <summary>
+    /// Ticks what a profile has, instead of what's ticked now. ECU parameters the connected ECU
+    /// doesn't have are left unticked (see CanTickNow); the profile itself keeps them, for a car
+    /// that has them.
+    /// </summary>
+    private void LoadProfile(string? name)
+    {
+        LogProfile? profile;
+        try
+        {
+            profile = name is null ? null : _profiles.Load(name, CanTickNow);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            SendError("Couldn't load the profile", ex.Message, ex);
+            return;
+        }
+
+        if (profile is null)
+        {
+            SendError("No such profile", $"There's no profile called \"{name}\".");
+            return;
+        }
+
+        RememberCurrentProfile();
+
+        // The name as it's saved, which may have different capitals from the one asked for.
+        string savedName = _profiles.CurrentProfile!;
+        // Counted from the profile's keys, once each: a hand-edited file may list one twice.
+        int ticked = _profiles.Ticked.Count;
+        int notHere = profile.Parameters.Distinct().Count(key => !CanTickNow(key));
+        _status = $"Loaded profile \"{savedName}\": ticked {ticked} of its {ticked + notHere} parameters.";
+        if (notHere == 1)
+        {
+            _status += " The other one isn't on this car, so it's left unticked.";
+        }
+        else if (notHere > 1)
+        {
+            _status += $" The other {notHere} aren't on this car, so they're left unticked.";
+        }
+
+        _logger.LogInformation("Loaded profile {Name}", savedName);
+    }
+
+    /// <summary>
+    /// Saves what's ticked as a named profile. A profile with that name (with any mix of
+    /// capitals) is replaced: the page asks the user first.
+    /// </summary>
+    private void SaveProfile(string? name)
+    {
+        string? problem = ProfileStore.CheckName(name);
+        if (problem is not null)
+        {
+            SendError("Couldn't save the profile", problem);
+            return;
+        }
+
+        try
+        {
+            _profiles.Save(name!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SendError("Couldn't save the profile", ex.Message, ex);
+            return;
+        }
+
+        string savedName = _profiles.CurrentProfile!; // as in LoadProfile
+        _status = $"Saved the ticked parameters to profile \"{savedName}\".";
+        _logger.LogInformation("Saved profile {Name}", savedName);
+        RememberCurrentProfile();
+    }
+
+    private void DeleteProfile(string? name)
+    {
+        bool deleted;
+        try
+        {
+            deleted = name is not null && _profiles.Delete(name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SendError("Couldn't delete the profile", ex.Message, ex);
+            return;
+        }
+
+        if (!deleted)
+        {
+            SendError("No such profile", $"There's no profile called \"{name}\".");
+            return;
+        }
+
+        _status = $"Deleted profile \"{name}\".";
+        _logger.LogInformation("Deleted profile {Name}", name);
+        RememberCurrentProfile(); // if it was the one used last, SsmLogger won't look for it next time
+    }
+
     private void OpenLogFolder()
     {
         string logFolder = AppSettings.ExpandPath(_settings.LogFolder);
@@ -790,21 +1185,38 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
+    /// An ECU parameter's key: its logger.json ID and units, like "ecu/E12/psi". There's no
+    /// address in it, so the same parameter on another car's ROM (at another address) has the
+    /// same key, and stays ticked.
+    /// </summary>
+    private static string EcuKey(Parameter parameter) => $"ecu/{parameter.Id}/{parameter.Units}";
+
+    /// <summary>
     /// Everything that can be ticked: the ECU's parameters, then each connected device's.
-    /// A key stays the same when the ECU or device is connected again, so ticks are kept.
+    /// A key stays the same when the ECU or device is connected again, so ticks are kept (and
+    /// saved in profiles).
     /// </summary>
     private IEnumerable<(string Key, ILogParameter Parameter, string Source)> AvailableParameters()
     {
         foreach (Parameter parameter in _ecuParameters)
         {
-            yield return ($"ecu/{parameter.Id}/{parameter.Units}", parameter, "ECU");
+            yield return (EcuKey(parameter), parameter, "ECU");
         }
 
+        // A device's key doesn't have its COM port in it: a USB adapter often comes back on a
+        // different port, and its ticks should still work. Two devices of the same kind are told
+        // apart by the order they were connected in: the second is "#2", and so on.
+        var connectedSoFar = new Dictionary<string, int>();
         foreach (ConnectedDevice connected in _devices)
         {
+            string name = connected.Device.Name;
+            int number = connectedSoFar.GetValueOrDefault(name) + 1;
+            connectedSoFar[name] = number;
+            string deviceKey = number == 1 ? name : $"{name}#{number}";
+
             foreach (DeviceParameter parameter in connected.Parameters)
             {
-                yield return ($"device/{connected.Device.Name}/{connected.PortName}/{parameter.Info.Id}", parameter, connected.Device.Name);
+                yield return ($"device/{deviceKey}/{parameter.Info.Id}", parameter, name);
             }
         }
     }
@@ -812,10 +1224,10 @@ public sealed class LoggerSession : IDisposable
     private StateMessage BuildState()
     {
         List<ParameterInfo> parameters = AvailableParameters()
-            .Select(a => new ParameterInfo(a.Key, a.Parameter.Name, a.Parameter.Units, a.Source, _selected.Contains(a.Key)))
+            .Select(a => new ParameterInfo(a.Key, a.Parameter.Name, a.Parameter.Units, a.Source, _profiles.Ticked.Contains(a.Key)))
             .ToList();
 
-        // The last values read stay on screen after Stop, until the next Start.
+        // If the ECU stops answering, the last values read stay on screen until reading starts again.
         List<ParameterInfo> shown = _shownParameters.Select(p => new ParameterInfo("", p.Name, p.Units, "", true)).ToList();
 
         return new StateMessage(
@@ -832,7 +1244,9 @@ public sealed class LoggerSession : IDisposable
             Status: _status,
             Settings: _settings,
             SettingsPath: _settingsPath,
-            Notices: _notices);
+            Notices: _notices,
+            Profiles: _profiles.Names(),
+            Profile: _profiles.CurrentProfile);
     }
 
     private void SendState() => Post(BuildState());

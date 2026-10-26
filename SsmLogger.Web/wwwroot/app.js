@@ -55,8 +55,9 @@ function receive(message) {
 
 function render() {
   const s = state;
-  const connected = s.ecu !== null || s.devices.length > 0;
-  const idle = !s.reading && !s.busy;
+  // Everything works while reading (SsmLogger reads whatever is connected and ticked). Only
+  // while connecting do the buttons wait.
+  const idle = !s.busy;
 
   fillSelect($("cable"), s.cables);
   fillSelect($("device"), s.deviceTypes, "No device plugins installed");
@@ -74,8 +75,6 @@ function render() {
   $("port").disabled = !idle || !hasDeviceTypes;
   $("connectDevice").disabled = !idle || !hasDeviceTypes || s.ports.length === 0;
   $("disconnectDevices").disabled = !idle || s.devices.length === 0;
-  $("start").disabled = !idle || !connected;
-  $("stop").disabled = !s.reading;
   $("logging").checked = s.logging;
 
   // These start disabled in index.html, until the first state arrives, because they need it.
@@ -84,6 +83,7 @@ function render() {
   $("settings").disabled = false;
   $("quit").disabled = false;
 
+  renderProfiles(idle);
   renderParameters();
   $("parameters").classList.toggle("disabled", !idle);
   renderLiveTable();
@@ -120,6 +120,33 @@ function fillSelect(select, options, emptyText) {
   if (options.includes(current)) {
     select.value = current;
   }
+}
+
+// The Profile list. Its first choice isn't a profile: it says which profile was loaded or saved
+// last, if any, and it's always the one shown. So picking any profile, even that same one
+// again (after changing some ticks, say), is a change, and loads it.
+function renderProfiles(idle) {
+  const select = $("profile");
+  const first = state.profile === null ? "(pick one to load)" : `${state.profile} (last used)`;
+  const wanted = [new Option(first, "")];
+  for (const name of state.profiles) {
+    wanted.push(new Option(name, name));
+  }
+
+  // Only replace the options when they've changed, or the list would close while the user has it open.
+  const oldTexts = [];
+  for (const option of select.options) {
+    oldTexts.push(option.text);
+  }
+  const newTexts = wanted.map(option => option.text);
+  if (oldTexts.join("\n") !== newTexts.join("\n")) {
+    select.replaceChildren(...wanted);
+  }
+
+  select.value = "";
+  select.disabled = !idle;
+  $("saveProfile").disabled = !idle;
+  $("deleteProfile").disabled = !idle || state.profile === null;
 }
 
 function renderParameters() {
@@ -309,8 +336,6 @@ $("connect").onclick = () => send("connect", { cable: $("cable").value });
 $("disconnect").onclick = () => send("disconnect");
 $("connectDevice").onclick = () => send("connectDevice", { device: $("device").value, port: $("port").value });
 $("disconnectDevices").onclick = () => send("disconnectDevices");
-$("start").onclick = () => send("start");
-$("stop").onclick = () => send("stop");
 $("logging").onchange = () => send("setLogging", { on: $("logging").checked });
 $("openLogFolder").onclick = () => send("openLogFolder");
 $("settings").onclick = () => { if (state) openSettings(); };
@@ -319,6 +344,36 @@ $("quit").onclick = () => {
   if (!confirm("Stop SsmLogger? This closes any log file and disconnects everything.")) return;
   quitting = true;
   send("quit");
+};
+
+// ---- Profiles ----
+
+// Picking a profile loads it: its parameters get ticked. The profile itself doesn't change.
+$("profile").onchange = () => {
+  const name = $("profile").value;
+  $("profile").value = ""; // back to the first choice, so the same profile can be picked again
+  if (name) send("loadProfile", { name });
+};
+
+// The saved profile with this name, ignoring capitals (file names on Windows and macOS do too,
+// so "track day" would replace "Track day"), or undefined if there isn't one.
+function findProfile(name) {
+  return state.profiles.find(saved => saved.toLowerCase() === name.toLowerCase());
+}
+
+$("saveProfile").onclick = () => {
+  const typed = prompt("Save the ticked parameters to the profile called:", state.profile ?? "");
+  if (typed === null) return; // cancelled
+  const name = typed.trim();
+  const existing = findProfile(name);
+  if (existing !== undefined && !confirm(`Replace the profile "${existing}" with what's ticked now?`)) return;
+  send("saveProfile", { name });
+};
+
+$("deleteProfile").onclick = () => {
+  if (state.profile === null) return;
+  if (!confirm(`Delete the profile "${state.profile}"?`)) return;
+  send("deleteProfile", { name: state.profile });
 };
 
 connect();
