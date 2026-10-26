@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!--
+      SsmLogger.Web is 32-bit on Windows (see its project file), and a 64-bit test run can't
+      load it, so these tests are 32-bit there too. That needs the x86 .NET Runtime, which
+      running SsmLogger on Windows needs anyway.
+    -->
+    <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('Windows'))">x86</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.13" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SsmLogger.Web\SsmLogger.Web.csproj" />
+  </ItemGroup>
+
+</Project>

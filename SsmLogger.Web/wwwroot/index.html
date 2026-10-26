@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SSM Logger</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Shown when the page loses touch with SsmLogger. app.js keeps trying to reconnect. -->
+  <div id="offline" class="banner error" hidden>Lost touch with SsmLogger. Is it still running? Trying again...</div>
+  <div id="notices"></div>
+
+  <header>
+    <div class="row">
+      <label for="cable">Cable:</label>
+      <select id="cable" disabled></select>
+      <button id="refresh" disabled>Refresh</button>
+      <button id="connect" disabled>Connect</button>
+      <button id="disconnect" disabled>Disconnect</button>
+      <span id="ecu" class="note">Not connected</span>
+    </div>
+    <div class="row">
+      <label for="device">Device:</label>
+      <select id="device" disabled></select>
+      <label for="port">Port:</label>
+      <select id="port" disabled></select>
+      <button id="connectDevice" disabled>Connect device</button>
+      <button id="disconnectDevices" disabled>Disconnect devices</button>
+      <span id="devices" class="note">No devices connected</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="parametersPane">
+      <h2>Parameters</h2>
+      <input id="filter" type="search" placeholder="Filter" aria-label="Filter parameters">
+      <ul id="parameters"></ul>
+    </section>
+    <section id="livePane">
+      <h2>Live values</h2>
+      <table>
+        <thead><tr><th>Parameter</th><th class="value">Value</th><th>Units</th></tr></thead>
+        <tbody id="live"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    <div class="row">
+      <button id="start" disabled>Start</button>
+      <button id="stop" disabled>Stop</button>
+      <label class="check"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
+      <button id="openLogFolder" disabled>Open log folder</button>
+      <button id="settings" disabled>Settings...</button>
+      <button id="quit" disabled>Quit</button>
+    </div>
+    <div class="status"><span id="status"></span><span id="rate"></span></div>
+  </footer>
+
+  <dialog id="settingsDialog">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <label for="logFolder">Save log files in:</label>
+      <input id="logFolder" type="text" required>
+      <p>Look for logger.json in these folders, in order. The first one that has it is used:</p>
+      <div id="definitionFolders" class="folders"></div>
+      <p>Load the device plugins in all of these folders (from the next time SsmLogger starts):</p>
+      <div id="pluginFolders" class="folders"></div>
+      <p class="note">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
+      <div class="buttons">
+        <button value="save">OK</button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="errorDialog">
+    <form method="dialog">
+      <h2 id="errorTitle"></h2>
+      <p id="errorText"></p>
+      <div class="buttons"><button>OK</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

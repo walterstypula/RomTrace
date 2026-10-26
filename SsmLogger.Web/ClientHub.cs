@@ -1,0 +1,242 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using SsmLogger.Core;
+
+namespace SsmLogger.Web;
+
+/// <summary>
+/// Connects web pages to the <see cref="LoggerSession"/>: commands come in over each page's
+/// WebSocket, and every message from the session goes out to every open page.
+/// </summary>
+/// <remarks>
+/// Messages are JSON text. Each page has an outbox and a loop that sends from it, because a
+/// WebSocket can only send one message at a time while the session sends from several
+/// threads (rows come from the reader's thread).
+/// </remarks>
+public sealed class ClientHub
+{
+    // camelCase names, like JavaScript.
+    private static readonly JsonSerializerOptions OutgoingJson = new(JsonSerializerDefaults.Web);
+
+    // Commands are checked more strictly: a missing list (null) in a command is a mistake, not an empty list.
+    private static readonly JsonSerializerOptions IncomingJson = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
+
+    // A page that falls this far behind (a sleeping laptop, say) skips rows until it catches up,
+    // so its outbox can't grow without end. State and error messages are never skipped.
+    internal const int MaxWaitingMessages = 100;
+
+    private readonly LoggerSession _session;
+    private readonly CancellationToken _stopping;   // SsmLogger is shutting down
+    private readonly ILogger<ClientHub> _logger;
+    private readonly Lock _lock = new();
+    private readonly List<Channel<string>> _outboxes = [];
+
+    public ClientHub(LoggerSession session, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
+    {
+        _session = session;
+        _stopping = lifetime.ApplicationStopping;
+        _logger = logger;
+        _session.Send += SendToPages;
+    }
+
+    /// <summary>
+    /// True for pages loaded from SsmLogger itself (see <see cref="SiteAddress.Origins"/>).
+    /// </summary>
+    public static bool IsAllowedOrigin(string origin) => SiteAddress.Origins.Contains(origin);
+
+    /// <summary>
+    /// How many pages are connected. Tests use this to check a closed page is forgotten.
+    /// </summary>
+    internal int PageCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _outboxes.Count;
+            }
+        }
+    }
+
+    public async Task AcceptAsync(HttpContext context)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        // Any web page can open a WebSocket to localhost. Only SsmLogger's own page may control the car.
+        if (!IsAllowedOrigin(context.Request.Headers.Origin.ToString()))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        // Stop when the page goes away, or when SsmLogger shuts down (which waits for open requests to finish).
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, _stopping);
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
+        await RunAsync(socket, stop);
+    }
+
+    private async Task RunAsync(WebSocket socket, CancellationTokenSource stop)
+    {
+        // Join the broadcasts first, then ask the session to send its state to everyone. The
+        // session sends states in the order it makes them, so this page's first state can't be
+        // overtaken by an older one. (A few rows may arrive before it; the page skips those.)
+        Channel<string> outbox = AddOutbox();
+        await _session.SendStateAsync();
+
+        Task sending = SendLoopAsync(socket, outbox.Reader, stop);
+        try
+        {
+            while (true)
+            {
+                string? json = await ReceiveAsync(socket, stop.Token);
+                if (json is null)
+                {
+                    break; // the page closed the socket
+                }
+
+                Command? command;
+                try
+                {
+                    command = JsonSerializer.Deserialize<Command>(json, IncomingJson);
+                }
+                catch (JsonException)
+                {
+                    continue; // not something our page sends; ignore it
+                }
+
+                if (command is not null)
+                {
+                    await _session.RunAsync(command);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+        {
+            // The page was closed or reloaded, or sending to it failed.
+        }
+        finally
+        {
+            RemoveOutbox(outbox);
+            await sending;
+        }
+
+        // The page asked to close. Answer, so it sees a clean close rather than an error.
+        if (socket.State == WebSocketState.CloseReceived)
+        {
+            try
+            {
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+            }
+            catch (WebSocketException)
+            {
+                // It went away first. Nothing to do.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds a page's outbox, so it gets every broadcast from now on.
+    /// </summary>
+    internal Channel<string> AddOutbox()
+    {
+        // Unbounded channels can count the messages waiting in them (Reader.Count),
+        // which Broadcast uses to skip rows for slow pages.
+        Channel<string> outbox = Channel.CreateUnbounded<string>();
+        lock (_lock)
+        {
+            _outboxes.Add(outbox);
+        }
+
+        return outbox;
+    }
+
+    /// <summary>
+    /// Stops broadcasting to a page, and ends its send loop once the messages already waiting are sent.
+    /// </summary>
+    internal void RemoveOutbox(Channel<string> outbox)
+    {
+        lock (_lock)
+        {
+            _outboxes.Remove(outbox);
+        }
+
+        outbox.Writer.TryComplete();
+    }
+
+    internal void Broadcast(string json, bool canSkip)
+    {
+        lock (_lock)
+        {
+            foreach (Channel<string> outbox in _outboxes)
+            {
+                if (canSkip && outbox.Reader.Count >= MaxWaitingMessages)
+                {
+                    continue;
+                }
+
+                outbox.Writer.TryWrite(json);
+            }
+        }
+    }
+
+    // Runs on whichever thread the session sends from. A failure here must not reach the session.
+    private void SendToPages(UiMessage message)
+    {
+        try
+        {
+            Broadcast(Serialize(message), canSkip: message is RowMessage);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
+        }
+    }
+
+    private static async Task SendLoopAsync(WebSocket socket, ChannelReader<string> outbox, CancellationTokenSource stop)
+    {
+        try
+        {
+            await foreach (string json in outbox.ReadAllAsync(stop.Token))
+            {
+                await socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, stop.Token);
+            }
+        }
+        catch (Exception)
+        {
+            // Whatever went wrong, this page can't be sent to any more. Stop the receive loop
+            // too, so RunAsync removes the page's outbox and nothing piles up in it.
+            stop.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// The next text message from the page, or null once the page closes the socket.
+    /// </summary>
+    private static async Task<string?> ReceiveAsync(WebSocket socket, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[4096];
+        using var message = new MemoryStream();
+        while (true)
+        {
+            WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, cancellationToken);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return null;
+            }
+
+            message.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage)
+            {
+                return Encoding.UTF8.GetString(message.ToArray());
+            }
+        }
+    }
+
+    private static string Serialize(UiMessage message) => JsonSerializer.Serialize(message, message.GetType(), OutgoingJson);
+}

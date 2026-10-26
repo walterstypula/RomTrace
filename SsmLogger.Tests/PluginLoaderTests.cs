@@ -122,14 +122,7 @@ public sealed class PluginLoaderTests : IDisposable
         Assert.Contains(scan.Problems, problem => problem.StartsWith($"Skipped {skipped}"));
     }
 
-    /// <summary>
-    /// Puts the test plugin where SsmLogger looks for it: plugins\SsmLogger.TestPlugin\SsmLogger.TestPlugin.dll.
-    /// </summary>
-    private string InstallTestPlugin(string? pluginsFolder = null, string name = "SsmLogger.TestPlugin")
-    {
-        string folder = Path.Combine(pluginsFolder ?? _pluginsFolder, name);
-        Directory.CreateDirectory(folder);
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "SsmLogger.TestPlugin.dll"), Path.Combine(folder, name + ".dll"));
-        return folder;
-    }
+    // Into this test's plugins folder, unless the test names another.
+    private string InstallTestPlugin(string? pluginsFolder = null, string name = "SsmLogger.TestPlugin") =>
+        TestPluginInstaller.Install(pluginsFolder ?? _pluginsFolder, name);
 }

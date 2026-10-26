@@ -3,17 +3,18 @@ using System.Diagnostics;
 namespace SsmLogger.Core;
 
 /// <summary>
-/// Reads the chosen parameters over and over, and hands each row to the UI.
+/// Reads the chosen parameters over and over, and hands each row to whoever asked.
 /// </summary>
 /// <remarks>
 /// How the threading works:
 ///
 /// 1. <see cref="RunAsync"/> starts the read loop on a background thread with Task.Run,
-///    so the UI thread never sits waiting on the (slow) ECU.
-/// 2. Each finished row goes to <see cref="IProgress{T}.Report"/>. When the UI creates a
-///    Progress&lt;LogRow&gt;, Progress remembers the UI thread and runs the UI's callback
-///    there, so the callback can safely update controls.
-/// 3. To stop, the UI cancels the CancellationToken. The loop checks it before each
+///    so nothing else sits waiting on the (slow) ECU.
+/// 2. Each finished row goes to <see cref="IProgress{T}.Report"/>, and the caller's
+///    IProgress decides which thread handles it. <see cref="LoggerSession"/>'s handles it
+///    straight away on the reader's thread. The WinForms app passes a Progress&lt;LogRow&gt;,
+///    which runs its callback on the UI thread, so the callback can safely update controls.
+/// 3. To stop, the caller cancels the CancellationToken. The loop checks it before each
 ///    read and finishes cleanly.
 ///
 /// ECU parameters are read with one request per row, and that request sets the pace.
@@ -45,7 +46,8 @@ public static class LiveDataReader
         return Task.Run(() => Run(ecu, parameters, progress, cancellationToken));
     }
 
-    // Everything in here runs on a background thread. Don't touch any UI controls in here!
+    // Everything in here runs on a background thread, so it only reads and reports. Nothing in
+    // here may touch UI controls or other shared state.
     private static void Run(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,

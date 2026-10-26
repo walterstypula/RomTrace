@@ -15,4 +15,9 @@
     <ProjectReference Include="..\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Lets the tests reach the few members marked internal for them, like LoggerSession.CreateLogFile. -->
+    <InternalsVisibleTo Include="SsmLogger.Tests" />
+  </ItemGroup>
+
 </Project>

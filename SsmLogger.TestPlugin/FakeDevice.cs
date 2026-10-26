@@ -4,6 +4,7 @@ namespace SsmLogger.TestPlugin;
 
 /// <summary>
 /// A pretend device for SsmLogger's tests. After connecting, its one value always reads 42.5.
+/// Two port names make it fail: NOWHERE when connecting, and UNPLUGGED when it's disposed.
 /// </summary>
 public sealed class FakeDevice : IExternalDataSource
 {
@@ -26,7 +27,16 @@ public sealed class FakeDevice : IExternalDataSource
     public double? GetLatestValue(string parameterId) =>
         _portName is not null && parameterId == "level" ? 42.5 : null;
 
-    public void Dispose() => _portName = null;
+    public void Dispose()
+    {
+        // Like a USB adapter that was pulled out: closing its port fails.
+        if (_portName == "UNPLUGGED")
+        {
+            throw new IOException("The port has gone.");
+        }
+
+        _portName = null;
+    }
 }
 
 /// <summary>

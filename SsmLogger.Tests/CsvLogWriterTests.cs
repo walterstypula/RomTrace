@@ -14,6 +14,16 @@ public class CsvLogWriterTests : IDisposable
     public void Dispose() => File.Delete(_csvPath);
 
     [Fact]
+    public void HeaderThatCantBeWritten_ClosesTheWriter()
+    {
+        var writer = new FailsOnFirstLine();
+
+        Assert.Throws<IOException>(() => new CsvLogWriter(writer, [TestSpeed]));
+
+        Assert.True(writer.Disposed);
+    }
+
+    [Fact]
     public void WritesHeaderAndRows()
     {
         var time = new DateTime(2026, 10, 23, 14, 30, 5, 250);
@@ -59,5 +69,21 @@ public class CsvLogWriterTests : IDisposable
         Assert.Equal("Time,Elapsed (ms),Test Speed (rpm),Test AFR (AFR)", lines[0]);
         Assert.Equal("2026-10-23 14:30:05.250,0,3000,14.70", lines[1]);
         Assert.Equal("2026-10-23 14:30:05.250,0,3000,", lines[2]);
+    }
+
+    /// <summary>
+    /// Stands in for a log file on a full disk: even the header can't be written.
+    /// </summary>
+    private sealed class FailsOnFirstLine : StringWriter
+    {
+        public bool Disposed { get; private set; }
+
+        public override void WriteLine(string? value) => throw new IOException("The disk is full.");
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
     }
 }

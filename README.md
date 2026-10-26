@@ -1,17 +1,26 @@
 # SSM Logger
 
-A small Windows app that shows live data from a Subaru ECU over SSM (Subaru Select Monitor),
-and can save it to CSV. Built on .NET 10.
+A small app that shows live data from a Subaru ECU over SSM (Subaru Select Monitor), and can
+save it to CSV. It runs on Windows, macOS and Linux. Built on .NET 10.
+
+SsmLogger is a small web server on your own computer, and its window is a page in your
+browser. Only your computer can reach it.
 
 ## Running it
 
-Open `SsmLogger.slnx` in Visual Studio and run **SsmLogger.App**, or:
+Open `SsmLogger.slnx` in Visual Studio and run **SsmLogger.Web**, or:
 
 ```
-dotnet run --project SsmLogger.App
+dotnet run --project SsmLogger.Web
 ```
 
-The app is 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Desktop Runtime.
+It opens `http://localhost:5280/` in your browser (`dotnet run --project SsmLogger.Web -- --no-browser` stops that). Running it
+again while it's running just opens the page. **Quit** on the page, or Ctrl+C, stops it.
+
+On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
+(ASP.NET Core). On macOS and Linux it runs as usual.
+
+The old Windows Forms window, **SsmLogger.App**, still works too, for now.
 
 It also needs `logger.json`, the list of everything the ECU can log, which isn't included
 here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with the
@@ -29,8 +38,9 @@ No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be 
 
 ## Settings
 
-**Settings...** says where SsmLogger finds things. It saves them in
-`C:\Users\<you>\.ssmlogger\settings.json`, which you can also edit by hand.
+**Settings...** says where SsmLogger finds things. It saves them in `.ssmlogger/settings.json`
+in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and Linux), which you can also
+edit by hand.
 
 | Setting                 | Default                               | Notes                                    |
 |-------------------------|---------------------------------------|------------------------------------------|
@@ -55,14 +65,16 @@ A setting the file leaves out keeps its default.
 
 The Cable list shows:
 
-- **COM ports**, for serial cables: a Tactrix OpenPort 1.3, or a generic KKL / VAG-COM cable.
-- **J2534 devices**, for pass-thru cables like the Tactrix OpenPort 2.0. These are found
-  through the registry entries their driver installers create (`PassThruSupport.04.04`).
+- **Serial ports**, for serial cables: a Tactrix OpenPort 1.3, or a generic KKL / VAG-COM
+  cable. `COM3` on Windows, `/dev/ttyUSB0` and the like on Linux and macOS.
+- **J2534 devices** (Windows only), for pass-thru cables like the Tactrix OpenPort 2.0.
+  These are found through the registry entries their driver installers create
+  (`PassThruSupport.04.04`).
 - **The simulator.**
 
 Most J2534 drivers are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL. That's
-why `SsmLogger.App` is built as x86. Windows also shows a 32-bit program only the 32-bit
-drivers, so the list only offers drivers the app can actually load.
+why SsmLogger is built as x86 on Windows. Windows also shows a 32-bit program only the
+32-bit drivers, so the list only offers drivers SsmLogger can actually load.
 
 ## External devices (plugins)
 
@@ -90,8 +102,10 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
 | `SsmLogger.Core`  | Everything about SSM and logging. No UI code.                          |
-| `SsmLogger.App`   | The Windows Forms window.                                              |
+| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). |
+| `SsmLogger.App`   | The old Windows Forms window.                                          |
 | `SsmLogger.Tests` | xUnit tests. They run without a car or a cable.                        |
+| `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md). |
 | `SsmLogger.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [J2534/README.md](J2534/README.md). |
@@ -115,25 +129,31 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | `ExpressionEvaluator.cs`    | Works out formulas from logger.json, like `32+9*(x-40)/5`.           |
 | `LiveDataReader.cs`         | The background read loop. **Read this one first.**                   |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
+| `LoggerSession.cs`          | Everything the app does (connect, tick, start, log), without the UI. |
+| `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
 
-## How the window stays responsive
+## How the page and SsmLogger talk
 
-Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. If the UI thread
-did that work, the window would freeze. So:
+The page (`SsmLogger.Web/wwwroot/app.js`) does nothing itself. It sends what the user does to
+SsmLogger as JSON over a WebSocket, like `{ "type": "connect", "cable": "COM3" }`, and draws
+whatever SsmLogger sends back:
+
+- a **state** message with everything on screen, whenever any of it changes,
+- a **row** message for each row of live values,
+- an **error** message when something goes wrong.
+
+`LoggerSession` handles the commands, one at a time. `ClientHub` passes messages between it
+and every open page, so two tabs show the same thing.
+
+Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. So:
 
 - `LiveDataReader.RunAsync` runs the read loop on a background thread with `Task.Run`.
-- Each row goes back to the window through `IProgress<LogRow>`. The window creates a
-  `Progress<LogRow>`, which always calls back on the UI thread, so it's safe to update
-  controls there.
-- The window also writes the CSV file in that same callback. Because the file and the
-  **Log to CSV file** checkbox are only used on the UI thread, logging can be switched on
-  and off at any time without any locks.
+- Each row goes to `LoggerSession` on that thread. It writes the row to the CSV file, if
+  logging is on, and sends it to the page. The log file has a lock, because commands can
+  switch logging on and off while rows arrive.
 - **Stop** cancels a `CancellationToken`. The loop sees it and finishes after the current
-  row, and the window closes the CSV file if one is open.
+  row, and the session closes the CSV file if one is open.
 - Connecting does the same thing on a smaller scale: `await Task.Run(...)` for each slow step.
-
-Rule of thumb: code inside `Task.Run` must never touch a control. Code after an `await`
-in a button click handler is back on the UI thread and can.
 
 ## Not supported (yet)
 

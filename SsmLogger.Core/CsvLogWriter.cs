@@ -7,21 +7,38 @@ namespace SsmLogger.Core;
 /// </summary>
 public sealed class CsvLogWriter : IDisposable
 {
-    private readonly StreamWriter _writer;
+    private readonly TextWriter _writer;
     private readonly IReadOnlyList<ILogParameter> _parameters;
     private TimeSpan? _firstRowElapsed;
 
     public CsvLogWriter(string path, IReadOnlyList<ILogParameter> parameters)
-    {
-        _parameters = parameters;
-
         // AutoFlush writes every line to disk straight away, so the file is still
         // good if the laptop loses power in the car.
-        _writer = new StreamWriter(path) { AutoFlush = true };
+        : this(new StreamWriter(path) { AutoFlush = true }, parameters)
+    {
+    }
+
+    /// <summary>
+    /// Writes to any writer, and disposes it when done. Tests use this to write somewhere that fails.
+    /// </summary>
+    public CsvLogWriter(TextWriter writer, IReadOnlyList<ILogParameter> parameters)
+    {
+        _parameters = parameters;
+        _writer = writer;
 
         var header = new List<string> { "Time", "Elapsed (ms)" };
         header.AddRange(parameters.Select(p => Escape(p.DisplayName)));
-        _writer.WriteLine(string.Join(",", header));
+        try
+        {
+            _writer.WriteLine(string.Join(",", header));
+        }
+        catch
+        {
+            // Nobody gets this CsvLogWriter to dispose, so close the file here, or it stays
+            // open (and locked) until the garbage collector gets to it.
+            _writer.Dispose();
+            throw;
+        }
     }
 
     public void Write(LogRow row)
