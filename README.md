@@ -201,7 +201,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 
 ## How the page and SsmLogger talk
 
-The page (`src/SsmLogger.Web/wwwroot/app.js`) does nothing itself. It sends what the user does to
+The page (`src/SsmLogger.Web/wwwroot`) does nothing itself. `app.js` starts it, and each part of the
+page has a JavaScript module of its own, like `parameters.js` and `gauges.js`. It sends what the user does to
 SsmLogger as JSON over a WebSocket, like `{ "type": "connect", "cable": "COM3" }`, and draws
 whatever SsmLogger sends back:
 

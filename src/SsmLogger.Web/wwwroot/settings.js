@@ -1,0 +1,90 @@
+// The settings dialog: where log files go, where to find logger.json and device plugins, and
+// fast polling. SsmLogger saves them when the user clicks OK.
+
+import { $ } from "./dom.js";
+import { send } from "./connection.js";
+
+export function openSettings(state) {
+  const settings = state.settings;
+  $("logFolder").value = settings.logFolder;
+  fillFolderList($("definitionFolders"), settings.definitionFolders);
+  fillFolderList($("pluginFolders"), settings.pluginFolders);
+  $("fastPolling").checked = settings.fastPolling;
+  $("settingsPath").textContent = state.settingsPath;
+  // Closing with Esc leaves returnValue as it was, so clear the last "save" or it would save again.
+  $("settingsDialog").returnValue = "";
+  $("settingsDialog").showModal();
+}
+
+export function setUpSettingsDialog() {
+  $("settingsDialog").addEventListener("close", () => {
+    if ($("settingsDialog").returnValue !== "save") return;
+    send("saveSettings", {
+      settings: {
+        logFolder: $("logFolder").value.trim(),
+        definitionFolders: folderListValues($("definitionFolders")),
+        pluginFolders: folderListValues($("pluginFolders")),
+        fastPolling: $("fastPolling").checked,
+      },
+    });
+  });
+}
+
+// One text box per folder, with buttons to reorder and remove it, and one to add another.
+function fillFolderList(container, folders) {
+  container.replaceChildren();
+  folders.forEach(folder => addFolderRow(container, folder));
+  const add = makeButton("Add folder");
+  add.onclick = () => addFolderRow(container, "").querySelector("input").focus();
+  container.append(add);
+}
+
+function addFolderRow(container, folder) {
+  const row = document.createElement("div");
+  row.className = "folder";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = folder;
+  const up = makeButton("↑");
+  up.onclick = () => {
+    const previous = row.previousElementSibling;
+    if (previous) {
+      previous.before(row);
+    }
+  };
+
+  const down = makeButton("↓");
+  down.onclick = () => {
+    const next = row.nextElementSibling;
+    // The last thing in the list is the "Add folder" button, which must stay last.
+    if (next && next.classList.contains("folder")) {
+      next.after(row);
+    }
+  };
+
+  const remove = makeButton("Remove");
+  remove.onclick = () => row.remove();
+
+  row.append(input, up, down, remove);
+
+  // New rows go just above the "Add folder" button (which isn't there yet while the list is first filled).
+  const addButton = container.querySelector(":scope > button");
+  if (addButton) {
+    addButton.before(row);
+  } else {
+    container.append(row);
+  }
+  return row;
+}
+
+// type="button", so clicking it inside the settings form doesn't close the dialog.
+function makeButton(text) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  return button;
+}
+
+function folderListValues(container) {
+  return [...container.querySelectorAll(".folder input")].map(input => input.value.trim()).filter(Boolean);
+}

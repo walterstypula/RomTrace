@@ -6,8 +6,8 @@ using Serilog.Extensions.Logging;
 using SsmLogger.Session;
 using SsmLogger.Web;
 
-// SsmLogger runs as a small web server on this computer, and its UI is a web page:
-// wwwroot\index.html and app.js. The page and the server talk over a WebSocket.
+// SsmLogger runs as a small web server on this computer, and its UI is a web page in wwwroot.
+// The page and the server talk over a WebSocket.
 // Only this computer can reach it: it listens on 127.0.0.1, and checks every request's Host
 // and every WebSocket's Origin.
 

@@ -15,10 +15,11 @@
     }
   </script>
   <link rel="stylesheet" href="app.css">
-  <script src="app.js" defer></script>
+  <!-- A module: app.js loads the page's other .js files itself. Modules wait for the page, like defer. -->
+  <script type="module" src="app.js"></script>
 </head>
 <body>
-  <!-- Shown when the page loses touch with SsmLogger. app.js keeps trying to reconnect. -->
+  <!-- Shown when the page loses touch with SsmLogger. The page keeps trying to reconnect. -->
   <div id="offline" class="banner error" hidden>Lost touch with SsmLogger. Is it still running? Trying again...</div>
   <div id="notices"></div>
 
