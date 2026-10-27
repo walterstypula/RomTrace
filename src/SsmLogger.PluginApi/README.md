@@ -33,7 +33,7 @@ calls what. In short:
 
 ## The project file
 
-Copy this. [`SsmLogger.TestPlugin`](../SsmLogger.TestPlugin) is a working (pretend)
+Copy this. [`SsmLogger.TestPlugin`](../../tests/SsmLogger.TestPlugin) is a working (pretend)
 plugin set up the same way, which the tests load.
 
 ```xml
@@ -50,8 +50,11 @@ plugin set up the same way, which the tests load.
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="10.0.13" />
 
-    <!-- Build against the plugin API, but use SsmLogger's own copy of it at run time. -->
-    <ProjectReference Include="..\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj">
+    <!--
+      Build against the plugin API, but use SsmLogger's own copy of it at run time.
+      Change the path to where SsmLogger.PluginApi.csproj is on your computer.
+    -->
+    <ProjectReference Include="..\..\src\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj">
       <Private>false</Private>
       <ExcludeAssets>runtime</ExcludeAssets>
     </ProjectReference>

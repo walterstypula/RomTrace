@@ -19,14 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SsmLogger.Core\SsmLogger.Core.csproj" />
-    <ProjectReference Include="..\SsmLogger.Session\SsmLogger.Session.csproj" />
-    <!-- Builds the test plugin and copies its DLL here. TestPluginInstaller copies it into a plugins folder for the tests that need one. -->
-    <ProjectReference Include="..\SsmLogger.TestPlugin\SsmLogger.TestPlugin.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Update="TestData\sample-logger.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\..\src\SsmLogger.Profiles\SsmLogger.Profiles.csproj" />
   </ItemGroup>
 
 </Project>

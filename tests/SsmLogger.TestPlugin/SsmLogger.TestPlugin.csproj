@@ -17,7 +17,7 @@
       Private=false and ExcludeAssets=runtime: build against SsmLogger.PluginApi, but don't
       copy it next to the plugin. At run time the plugin uses SsmLogger's own copy.
     -->
-    <ProjectReference Include="..\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj">
+    <ProjectReference Include="..\..\src\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj">
       <Private>false</Private>
       <ExcludeAssets>runtime</ExcludeAssets>
     </ProjectReference>

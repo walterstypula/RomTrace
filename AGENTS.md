@@ -35,7 +35,7 @@ what it does and why. So:
 
 - **No RomRaider data in the repo.** Never commit a real `logger.xml` or `logger.json`, or
   real parameter values copied from one. Test data is made up (see
-  `SsmLogger.Tests/TestData/sample-logger.json`).
+  `tests/SsmLogger.Tests/TestData/sample-logger.json`).
 - **Tests run without a car or a cable.** Use the simulator (`SimulatedEcuConnection`), fakes
   like `TestDevice`, and temporary folders, never the user's own `.ssmlogger` folder.
 - **Build with no warnings, and run all the tests** (`dotnet test SsmLogger.slnx`) before

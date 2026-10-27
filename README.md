@@ -11,10 +11,10 @@ browser. Only your computer can reach it.
 Open `SsmLogger.slnx` in Visual Studio and run **SsmLogger.Web**, or:
 
 ```
-dotnet run --project SsmLogger.Web
+dotnet run --project src/SsmLogger.Web
 ```
 
-It opens `http://localhost:5280/` in your browser (`dotnet run --project SsmLogger.Web -- --no-browser` stops that). Running it
+It opens `http://localhost:5280/` in your browser (`dotnet run --project src/SsmLogger.Web -- --no-browser` stops that). Running it
 again while it's running just opens the page. **Quit** on the page, or Ctrl+C, stops it.
 
 On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
@@ -141,9 +141,12 @@ Then, in the **Device** row:
 
 A device works without the ECU too: connect just the device and tick its values.
 
-To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md).
+To write a plugin, see [src/SsmLogger.PluginApi/README.md](src/SsmLogger.PluginApi/README.md).
 
 ## Projects
+
+The app's projects are in `src`. The test projects, and the pretend plugin they use, are in
+`tests`. `SsmLogger.slnx` has them all.
 
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
@@ -154,9 +157,9 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
 | `SsmLogger.Profiles.Tests` | Tests for the profiles.                                       |
-| `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/README.md). |
+| `SsmLogger.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/SsmLogger.PluginApi/README.md](src/SsmLogger.PluginApi/README.md). |
 | `SsmLogger.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
-| `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [J2534/README.md](J2534/README.md). |
+| `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](src/J2534/README.md). |
 | `J2534.Tests`     | Tests for the J2534 library.                                           |
 
 ## Where to look in SsmLogger.Core
@@ -187,7 +190,7 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 
 ## How the page and SsmLogger talk
 
-The page (`SsmLogger.Web/wwwroot/app.js`) does nothing itself. It sends what the user does to
+The page (`src/SsmLogger.Web/wwwroot/app.js`) does nothing itself. It sends what the user does to
 SsmLogger as JSON over a WebSocket, like `{ "type": "connect", "cable": "COM3" }`, and draws
 whatever SsmLogger sends back:
 
@@ -245,7 +248,7 @@ formula, and which bit of the ECU's init data says the ECU supports it. Newer de
 maintained by the community in [Merp/SubaruDefs](https://github.com/Merp/SubaruDefs).
 
 None of that data is in this repo. You convert the definitions to `logger.json` yourself with
-the LoggerXmlToJson tool, and the tests use `SsmLogger.Tests\TestData\sample-logger.json`, a
+the LoggerXmlToJson tool, and the tests use `tests\SsmLogger.Tests\TestData\sample-logger.json`, a
 tiny hand-written file in the same format.
 
 Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering

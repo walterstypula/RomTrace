@@ -255,7 +255,7 @@ so programs reading the JSON should ignore properties they don't know.
 `JsonSerializer.Deserialize<LoggerDefinition>(json, LoggerJson.Options)` (or any options with
 `PropertyNamingPolicy = JsonNamingPolicy.CamelCase`) you get them back.
 
-SsmLogger reads it in [`ParameterDatabase.cs`](../../SsmLogger.Core/ParameterDatabase.cs), from the
+SsmLogger reads it in [`ParameterDatabase.cs`](../../src/SsmLogger.Core/ParameterDatabase.cs), from the
 protocol with `"id": "SSM"`:
 
 - **Standard parameters**: `parameters` that have `addresses` (the ones with `depends` are

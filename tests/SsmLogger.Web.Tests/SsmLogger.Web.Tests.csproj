@@ -26,7 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SsmLogger.Web\SsmLogger.Web.csproj" />
+    <ProjectReference Include="..\..\src\SsmLogger.Web\SsmLogger.Web.csproj" />
   </ItemGroup>
 
 </Project>

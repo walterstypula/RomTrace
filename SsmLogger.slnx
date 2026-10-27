@@ -1,13 +1,17 @@
 <Solution>
-  <Project Path="J2534.Tests/J2534.Tests.csproj" />
-  <Project Path="J2534/J2534.csproj" />
-  <Project Path="SsmLogger.Core/SsmLogger.Core.csproj" />
-  <Project Path="SsmLogger.PluginApi/SsmLogger.PluginApi.csproj" />
-  <Project Path="SsmLogger.Profiles.Tests/SsmLogger.Profiles.Tests.csproj" />
-  <Project Path="SsmLogger.Profiles/SsmLogger.Profiles.csproj" />
-  <Project Path="SsmLogger.Session/SsmLogger.Session.csproj" />
-  <Project Path="SsmLogger.TestPlugin/SsmLogger.TestPlugin.csproj" />
-  <Project Path="SsmLogger.Tests/SsmLogger.Tests.csproj" />
-  <Project Path="SsmLogger.Web/SsmLogger.Web.csproj" />
-  <Project Path="SsmLogger.Web.Tests/SsmLogger.Web.Tests.csproj" />
+  <Folder Name="/src/">
+    <Project Path="src/J2534/J2534.csproj" />
+    <Project Path="src/SsmLogger.Core/SsmLogger.Core.csproj" />
+    <Project Path="src/SsmLogger.PluginApi/SsmLogger.PluginApi.csproj" />
+    <Project Path="src/SsmLogger.Profiles/SsmLogger.Profiles.csproj" />
+    <Project Path="src/SsmLogger.Session/SsmLogger.Session.csproj" />
+    <Project Path="src/SsmLogger.Web/SsmLogger.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
+    <Project Path="tests/SsmLogger.Profiles.Tests/SsmLogger.Profiles.Tests.csproj" />
+    <Project Path="tests/SsmLogger.TestPlugin/SsmLogger.TestPlugin.csproj" />
+    <Project Path="tests/SsmLogger.Tests/SsmLogger.Tests.csproj" />
+    <Project Path="tests/SsmLogger.Web.Tests/SsmLogger.Web.Tests.csproj" />
+  </Folder>
 </Solution>
