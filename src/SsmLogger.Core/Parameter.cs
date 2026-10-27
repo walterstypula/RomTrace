@@ -23,6 +23,10 @@ public sealed record Parameter(
     string Format)      // .NET number format, e.g. "0.00"
     : ILogParameter
 {
+    // Where a gauge for this value starts and ends, from logger.json. Null when it doesn't say.
+    public double? GaugeMin { get; init; }
+    public double? GaugeMax { get; init; }
+
     public string DisplayName => $"{Name} ({Units})";
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using SsmLogger.Core;
 using SsmLogger.Session;
@@ -449,6 +450,110 @@ public sealed class LoggerSessionTests : IDisposable
 
         Assert.Equal(["Fake Device on COM9"], LastState().Devices);
         Assert.Equal(["42.5"], row.Values);
+        Assert.Equal([42.5], row.Numbers);
+    }
+
+    [Fact]
+    public async Task Reading_SendsEachValueAsANumberToo_AndTheGaugeRangeFromTheDefinitions()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string key = LastState().Parameters.First(p => p.Name == "Test Temperature" && p.Units == "C").Key;
+
+        await session.RunAsync(new Command("select", Key: key, On: true));
+        RowMessage row = await WaitForAsync<RowMessage>(_ => true);
+        await UntickEverythingAsync(session);
+
+        // The number is the same value as the text, before it was formatted (with "0", for °C).
+        double? number = Assert.Single(row.Numbers);
+        Assert.NotNull(number);
+        Assert.Equal(row.Values[0], number.Value.ToString("0", CultureInfo.InvariantCulture));
+        ParameterInfo shown = Assert.Single(_messages.OfType<StateMessage>().Last(s => s.Shown.Count == 1).Shown);
+        Assert.Equal(-50, shown.GaugeMin);
+        Assert.Equal(200, shown.GaugeMax);
+    }
+
+    [Fact]
+    public async Task OneValueInTwoUnits_SharesAValueKey()
+    {
+        using LoggerSession session = CreateSession();
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        List<ParameterInfo> temperatures = LastState().Parameters.Where(p => p.Name == "Test Temperature").ToList();
+        Assert.Equal(["C", "F"], temperatures.Select(p => p.Units).Order());
+        Assert.Single(temperatures.Select(p => p.ValueKey).Distinct());
+        Assert.NotEqual(temperatures[0].Key, temperatures[1].Key);
+    }
+
+    [Fact]
+    public async Task TickingOtherUnits_UnticksTheOldOnes_AndStartsOneNewLogFile()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string speed = LastState().Parameters.First(p => p.Name == "Test Speed").Key;
+        string celsius = LastState().Parameters.First(p => p.Name == "Test Temperature" && p.Units == "C").Key;
+        string fahrenheit = LastState().Parameters.First(p => p.Name == "Test Temperature" && p.Units == "F").Key;
+        await session.RunAsync(new Command("select", Key: speed, On: true));
+        await session.RunAsync(new Command("select", Key: celsius, On: true));
+        await session.RunAsync(new Command("setLogging", On: true)); // the first file: speed and C
+
+        await session.RunAsync(new Command("select", Key: fahrenheit, On: true));
+        StateMessage changed = LastState();
+        int rowsSoFar = _messages.OfType<RowMessage>().Count();
+        await WaitForRowsAsync(rowsSoFar + 1);
+        await session.RunAsync(new Command("setLogging", On: false)); // or unticking would start more files
+        await UntickEverythingAsync(session);
+
+        Assert.Equal(["Test Speed", "Test Temperature"], changed.Shown.Select(p => p.Name).Order());
+        Assert.Equal("F", changed.Shown.Single(p => p.Name == "Test Temperature").Units);
+        Assert.DoesNotContain(changed.Parameters, p => p.Key == celsius && p.Selected);
+        // The second file: speed and F. Unticking C on its own first would have started a file
+        // with only speed in it, in between.
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(_folder, "logs"), "ssmlog-*.csv").Length);
+    }
+
+    [Fact]
+    public async Task UntickingAValue_InUnitsThatArentTicked_StillUnticksIt()
+    {
+        // The page can send the units the user picked a moment ago, before SsmLogger has
+        // answered, so unticking in F has to untick C too.
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string celsius = LastState().Parameters.First(p => p.Name == "Test Temperature" && p.Units == "C").Key;
+        string fahrenheit = LastState().Parameters.First(p => p.Name == "Test Temperature" && p.Units == "F").Key;
+        await session.RunAsync(new Command("select", Key: celsius, On: true));
+
+        await session.RunAsync(new Command("select", Key: fahrenheit, On: false));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.False(LastState().Reading);
+    }
+
+    [Fact]
+    public async Task Reading_AValueThatIsMissingOrInfinite_IsSentAsNoNumber()
+    {
+        // Two made-up formulas: dividing by zero gives infinity, and zero by zero gives no value.
+        File.WriteAllText(Path.Combine(_folder, "logger.json"), """
+            { "formatVersion": 1, "protocols": [ { "id": "SSM", "parameters": [
+              { "id": "P1", "name": "Infinite", "ecuByteIndex": 9, "ecuBit": 1, "addresses": ["0x000104"],
+                "conversions": [ { "units": "x", "expression": "1/(x-x)", "format": "0" } ] },
+              { "id": "P2", "name": "Nothing", "ecuByteIndex": 9, "ecuBit": 1, "addresses": ["0x000105"],
+                "conversions": [ { "units": "x", "expression": "(x-x)/(x-x)", "format": "0" } ] }
+            ] } ] }
+            """);
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        foreach (ParameterInfo parameter in LastState().Parameters)
+        {
+            await session.RunAsync(new Command("select", Key: parameter.Key, On: true));
+        }
+
+        RowMessage row = await WaitForAsync<RowMessage>(r => r.Values.Count == 2);
+        await UntickEverythingAsync(session);
+
+        Assert.Equal([null, null], row.Numbers);
+        Assert.Empty(_messages.OfType<ErrorMessage>());
     }
 
     [Fact]
@@ -971,6 +1076,7 @@ public sealed class LoggerSessionTests : IDisposable
         await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM8"));
         await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
         ParameterInfo second = Assert.Single(LastState().Parameters, p => p.Key.StartsWith("device/Fake Device#2/"));
+        Assert.Equal("Fake Device #2", second.Source); // so the page can tell the two apart
         await session.RunAsync(new Command("select", Key: second.Key, On: true));
         await session.RunAsync(new Command("disconnectDevices"));
 

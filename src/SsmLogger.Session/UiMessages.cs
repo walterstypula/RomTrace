@@ -13,7 +13,8 @@ namespace SsmLogger.Session;
 /// <item>connectDevice (Device, Port): connect an external device on a COM port.</item>
 /// <item>disconnectDevices: disconnect every external device.</item>
 /// <item>select (Key, On): tick or untick a parameter. SsmLogger reads whatever is ticked and
-/// connected, so there's no start or stop.</item>
+/// connected, so there's no start or stop. A value is read in one units at a time: ticking it
+/// in F unticks it in C, and unticking it in either unticks both.</item>
 /// <item>loadProfile (Name): tick what a named profile has.</item>
 /// <item>saveProfile (Name): save what's ticked as a named profile (replacing one with that name).</item>
 /// <item>deleteProfile (Name): delete a named profile.</item>
@@ -64,13 +65,29 @@ public sealed record StateMessage(
 /// <summary>
 /// One parameter in the list. <see cref="Key"/> is how the UI refers to it in a "select" command.
 /// </summary>
-public sealed record ParameterInfo(string Key, string Name, string Units, string Source, bool Selected);
+/// <remarks>
+/// <see cref="ValueKey"/> is the same for each of the units one value comes in (like a
+/// temperature in C and in F), so the UI can show them as one row with a choice of units.
+/// <see cref="GaugeMin"/> and <see cref="GaugeMax"/> are where a gauge for the value starts and
+/// ends, when the definitions say. Null otherwise; the UI then works out its own.
+/// </remarks>
+public sealed record ParameterInfo(
+    string Key,
+    string ValueKey,
+    string Name,
+    string Units,
+    string Source,
+    bool Selected,
+    double? GaugeMin = null,
+    double? GaugeMax = null);
 
 /// <summary>
-/// One row of live values, already formatted, in the order of <see cref="StateMessage.Shown"/>.
-/// An empty string means no value.
+/// One row of live values, in the order of <see cref="StateMessage.Shown"/>: formatted to show
+/// (an empty string means no value), and as plain numbers for gauges and min/max (null means no
+/// value).
 /// </summary>
-public sealed record RowMessage(IReadOnlyList<string> Values, double RowsPerSecond) : UiMessage("row");
+public sealed record RowMessage(IReadOnlyList<string> Values, IReadOnlyList<double?> Numbers, double RowsPerSecond)
+    : UiMessage("row");
 
 /// <summary>
 /// Something went wrong that the user should see straight away.

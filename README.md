@@ -31,11 +31,22 @@ there in a Debug build; in a Release build, turn it on with `"showSimulator": tr
 
 1. Pick your cable and click **Connect**.
 2. Tick the parameters you want. Their values update live on screen straight away. You can
-   tick and untick parameters at any time.
-3. Tick **Log to CSV file** whenever you want to save them, and untick it to stop. Each time
-   you tick it, a new file starts in the log folder, named `ssmlog-<date>.csv`. A CSV file's
-   columns can't change, so changing the ticks while logging also starts a new file. The
-   status line says where each file was saved.
+   tick and untick parameters at any time. A value that comes in more than one units, like a
+   temperature in C and F, is one row: pick the units from its list, even while it's ticked.
+   **Ticked only** hides the rest. **Tiles** shows
+   the values as big tiles instead of a table, and **Gauges** as round dials. A dial's scale
+   comes from logger.json when it gives one; otherwise it runs from the lowest to the highest
+   value seen. Each value shows its lowest and highest since the ticks or units last changed;
+   **Reset min/max** starts them again. The page keeps them, so reloading it starts them
+   again too, and each browser tab has its own.
+3. Turn on **Log to CSV file** whenever you want to save them, and turn it off to stop. Each
+   time you turn it on, a new file starts in the log folder, named `ssmlog-<date>.csv`, and
+   **● REC** shows while it's written. A CSV file's columns can't change, so changing the
+   ticks while logging also starts a new file. The status line says where each file was saved.
+
+The page follows your computer's light or dark setting. **Light** and **Dark** in the top bar
+choose one instead, and **System** follows the computer again. The browser remembers your
+choice, and whether you picked Table, Tiles or Gauges.
 
 If the ECU stops answering, SsmLogger stops reading and disconnects from it. Click **Connect**
 to carry on: the same parameters are still ticked.

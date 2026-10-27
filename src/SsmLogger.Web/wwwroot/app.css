@@ -1,33 +1,88 @@
+/* ---- Colours ----
+   Light is the default. Dark is used when the user picks it, or when they pick System (no
+   data-theme) and the computer is set to dark. CSS can't say "this or that" for those two
+   cases in one rule, so the dark colours are written out twice: keep both copies the same. */
+
 :root {
-  color-scheme: light dark;
-  --bg: #f4f4f5;
+  color-scheme: light;
+  --bg: #f5f6f8;
   --panel: #ffffff;
-  --text: #1c1c1e;
-  --muted: #6b6b73;
-  --border: #d4d4d8;
+  --panel-alt: #f3f5f8;
+  --text: #16181d;
+  --muted: #667085;
+  --border: #dfe3e8;
   --accent: #2563eb;
+  --on-accent: #ffffff;
+  --button: #2563eb;           /* filled buttons: dark enough for white text on them */
+  --button-hover: #1d4ed8;
+  --switch-off: #98a2b3;
+  --ok-bg: #dcfce7;
+  --ok-text: #166534;
+  --danger: #dc2626;
+  --rec: #dc2626;
   --error-bg: #fde2e2;
   --error-text: #8a1c1c;
   --notice-bg: #fff4d6;
   --notice-text: #6b4e00;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #18181b;
-    --panel: #232327;
-    --text: #ececef;
-    --muted: #a1a1aa;
-    --border: #3f3f46;
-    --accent: #60a5fa;
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-alt: #1d212a;
+    --text: #e6e8ec;
+    --muted: #9aa3b2;
+    --border: #2a2f3a;
+    --accent: #4f8cff;
+    --on-accent: #ffffff;
+    --button: #2563eb;
+    --button-hover: #1d4ed8;
+    --switch-off: #4b5363;
+    --ok-bg: #12351f;
+    --ok-text: #86efac;
+    --danger: #f87171;
+    --rec: #f87171;
     --error-bg: #4a1d1d;
     --error-text: #fecaca;
     --notice-bg: #3d3214;
     --notice-text: #fde68a;
+    --shadow: 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --panel: #171a21;
+  --panel-alt: #1d212a;
+  --text: #e6e8ec;
+  --muted: #9aa3b2;
+  --border: #2a2f3a;
+  --accent: #4f8cff;
+  --on-accent: #ffffff;
+  --button: #2563eb;
+  --button-hover: #1d4ed8;
+  --switch-off: #4b5363;
+  --ok-bg: #12351f;
+  --ok-text: #86efac;
+  --danger: #f87171;
+  --rec: #f87171;
+  --error-bg: #4a1d1d;
+  --error-text: #fecaca;
+  --notice-bg: #3d3214;
+  --notice-text: #fde68a;
+  --shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+/* ---- The page ---- */
+
 * { box-sizing: border-box; }
+
+/* Hidden means hidden, even for something whose class sets how it's shown (like .badge). */
+[hidden] { display: none !important; }
 
 html, body { height: 100%; }
 
@@ -40,42 +95,190 @@ body {
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-header, footer { padding: 8px 12px; }
+.muted { color: var(--muted); }
 
-.row {
+.spacer { flex: 1; }
+
+/* A row of controls that wraps on a narrow window. */
+.toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  margin: 4px 0;
+  margin-bottom: 8px;
 }
 
-.note { color: var(--muted); margin-left: 8px; }
-
-select { min-width: 12em; }
+/* ---- Buttons, lists and text boxes ---- */
 
 button, select, input {
   font: inherit;
   color: inherit;
 }
 
-button {
-  padding: 4px 12px;
+button, select, input[type=text], input[type=search] {
+  min-height: 30px;
+  padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
-  cursor: pointer;
 }
 
-button:disabled { opacity: 0.45; cursor: default; }
+select { min-width: 12em; }
+
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: var(--panel-alt); }
+button:disabled, select:disabled { opacity: 0.45; cursor: default; }
+
+button.primary {
+  background: var(--button);
+  border-color: var(--button);
+  color: var(--on-accent);
+}
+button.primary:hover:not(:disabled) { background: var(--button-hover); }
+
+button.danger { color: var(--danger); }
+
+/* A clear outline for whatever has the keyboard focus (not for mouse clicks). */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A checkbox that looks like an on/off switch. It's still a checkbox, so it works the same. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--switch-off);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow);
+  transition: left 0.15s;
+}
+
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { left: 16px; }
+.switch input:disabled { opacity: 0.45; cursor: default; }
+
+/* Windows' high contrast mode replaces the colours the switch is drawn with, so it could
+   vanish. There, show an ordinary checkbox instead. */
+@media (forced-colors: active) {
+  .switch input { appearance: auto; width: auto; height: auto; }
+  .switch input::after { display: none; }
+}
+
+/* A few buttons side by side, where one is picked: the theme, and table or tiles. */
+.theme, .view {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.theme button, .view button {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.theme button + button, .view button + button { border-left: 1px solid var(--border); }
+
+.theme button[aria-pressed="true"], .view button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--on-accent);
+}
+
+/* The group's rounded corners cut off anything outside these buttons, so draw the focus
+   outline inside them. */
+.theme button:focus-visible, .view button:focus-visible { outline-offset: -2px; }
+
+/* The picked button is already blue, so its focus outline is white to show up on it. */
+.theme button[aria-pressed="true"]:focus-visible,
+.view button[aria-pressed="true"]:focus-visible { outline-color: var(--on-accent); }
+
+/* A small rounded label, like "Not connected". */
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  background: var(--ok-bg);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+/* ---- Top bar ---- */
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand { font-size: 16px; font-weight: 700; }
+
+.topbar .group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.group-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.topbar .theme { margin-left: auto; }
+
+/* ---- The two panes ---- */
 
 main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(240px, 2fr) 3fr;
-  gap: 12px;
-  padding: 0 12px;
+  grid-template-columns: minmax(260px, 2fr) 3fr;
+  gap: 16px;
+  padding: 16px;
 }
 
 section {
@@ -84,13 +287,25 @@ section {
   min-height: 0;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 12px;
 }
 
-h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 
-#filter { width: 100%; margin-bottom: 6px; padding: 4px 6px; }
+h2 { font-size: 14px; font-weight: 600; margin: 0; }
+
+/* ---- Parameter list ---- */
+
+#filter { flex: 1; min-width: 8em; }
+#profile { flex: 1; min-width: 11em; }
 
 #parameters {
   flex: 1;
@@ -98,39 +313,245 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
   list-style: none;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--border);
 }
 
-#parameters li label { display: flex; gap: 6px; padding: 1px 2px; cursor: pointer; }
-#parameters li .source { color: var(--muted); margin-left: auto; padding-left: 8px; }
+/* "ECU", or a device's name, above its parameters. It stays at the top while its list scrolls. */
+#parameters .group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px;
+  background: var(--panel-alt);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+#parameters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#parameters label:hover { background: var(--panel-alt); }
+#parameters input { margin: 0; accent-color: var(--accent); }
+
+/* Two columns: the tick box and name, then the units, lined up down the list. */
+#parameters li.parameter {
+  display: grid;
+  grid-template-columns: 1fr 6.5em;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+}
+
+#parameters .units { color: var(--muted); font-size: 13px; }
+#parameters span.units { padding-left: 5px; } /* lines up with the text in the lists */
+#parameters select.units { min-width: 0; width: 100%; min-height: 26px; padding: 1px 4px; }
 #parameters.disabled { opacity: 0.6; pointer-events: none; }
 
-#livePane { overflow: auto; }
+/* ---- Live values ---- */
+
+#live { flex: 1; overflow: auto; }
+
+.empty { color: var(--muted); padding: 24px 8px; text-align: center; }
 
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--border); }
-th { font-weight: 600; color: var(--muted); }
-.value { text-align: right; width: 8em; font-variant-numeric: tabular-nums; }
-td.value { font-weight: 700; font-size: 15px; }
+th, td { text-align: left; padding: 6px 8px; }
+th { font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
+tbody tr:nth-child(even) { background: var(--panel-alt); }
+.value { text-align: right; white-space: nowrap; }
 
-.check { display: flex; align-items: center; gap: 4px; margin: 0 8px; }
+.number {
+  font-weight: 700;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums; /* every digit the same width, so values don't jiggle */
+}
 
-.status { display: flex; justify-content: space-between; color: var(--muted); padding-top: 4px; }
+.unit { color: var(--muted); font-size: 12px; margin-left: 4px; }
 
-.banner { padding: 8px 12px; }
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.tile {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+}
+
+.tile .name {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile .number { font-size: 26px; }
+
+/* The lowest and highest values: there to glance at, so smaller and quieter than the value. */
+.minmax {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+td.minmax { width: 6em; }
+
+.tile .minmax {
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Round dials. The value sits in the middle of the arc, and the arc's two ends are labelled
+   underneath it. */
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.gauge {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+  text-align: center;
+}
+
+.gauge .name, .gauge .minmax {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dial { position: relative; max-width: 160px; margin: 4px auto 0; }
+.dial svg { display: block; width: 100%; height: auto; }
+.dial path { fill: none; stroke-width: 10; }
+.dial .track { stroke: var(--border); }
+.dial .fill { stroke: var(--accent); stroke-dasharray: 0 100; }
+/* The lowest and highest seen, as short lines across the arc. */
+.dial .mark { stroke: var(--text); stroke-width: 2.5; }
+
+.dial .reading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.dial .number { font-size: 24px; }
+.dial .unit { margin-left: 0; }
+
+.gauge .scale {
+  display: flex;
+  justify-content: space-between;
+  max-width: 160px;
+  margin: -6px auto 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#resetMinMax { min-height: 26px; padding: 2px 10px; font-size: 12px; }
+
+/* ---- Status bar ---- */
+
+.statusbar {
+  padding: 10px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.statusbar .toolbar { margin-bottom: 6px; }
+
+.rec {
+  color: var(--rec);
+  font-weight: 700;
+  font-size: 12px;
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+@keyframes blink { 50% { opacity: 0.35; } }
+
+.status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+/* ---- Banners ---- */
+
+.banner { padding: 8px 16px; }
 .banner.error { background: var(--error-bg); color: var(--error-text); }
-.banner.notice { background: var(--notice-bg); color: var(--notice-text); display: flex; gap: 8px; }
+
+.banner.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--notice-bg);
+  color: var(--notice-text);
+}
+
 .banner.notice span { flex: 1; }
+
+.banner.notice button {
+  min-height: 0;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* ---- Dialogs ---- */
 
 dialog {
   width: min(640px, calc(100vw - 32px));
+  padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--panel);
   color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 30%);
 }
 
-dialog input[type=text] { width: 100%; padding: 4px 6px; }
-dialog p { margin: 12px 0 6px; }
+dialog::backdrop { background: rgb(0 0 0 / 45%); }
+
+dialog h2 { font-size: 16px; margin-bottom: 12px; }
+dialog p { margin: 0 0 8px; }
+dialog input[type=text] { width: 100%; }
+
+fieldset {
+  margin: 0 0 14px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+legend { padding: 0 6px; font-weight: 600; }
+
+fieldset > label:not(.switch) { display: block; margin-bottom: 6px; }
+
 #errorText { white-space: pre-wrap; }
 
 .folders .folder { display: flex; gap: 4px; margin-bottom: 4px; }
@@ -138,6 +559,15 @@ dialog p { margin: 12px 0 6px; }
 
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
+/* ---- Narrow windows: the panes go one above the other ---- */
+
 @media (max-width: 700px) {
   main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .topbar .theme { margin-left: 0; }
+}
+
+/* Someone who asked their computer for less movement doesn't get the blinking or sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .rec { animation: none; }
+  .switch input, .switch input::after { transition: none; }
 }

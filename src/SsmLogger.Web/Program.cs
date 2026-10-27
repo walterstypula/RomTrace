@@ -53,7 +53,13 @@ builder.Services.AddSingleton<ClientHub>();
 
 WebApplication app = builder.Build();
 app.UseDefaultFiles(); // "/" serves index.html
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // Make the browser check for a newer page, script and style sheet every time (a quick "not
+    // changed" answer when they haven't). Otherwise, after an update, it can mix the new page
+    // with an old style sheet it kept.
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+});
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
 

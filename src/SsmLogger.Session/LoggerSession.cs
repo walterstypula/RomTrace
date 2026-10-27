@@ -754,9 +754,14 @@ public sealed class LoggerSession : IDisposable
     private void ShowRow(LogRow row)
     {
         var values = new string[_shownParameters.Count];
+        var numbers = new double?[_shownParameters.Count];
         for (int i = 0; i < values.Length; i++)
         {
             values[i] = _shownParameters[i].FormatValue(row.Values[i]);
+            // NaN means no value. A formula can also give infinity (dividing by zero). JSON can
+            // hold neither, and one would stop the whole row reaching the page, so both are sent
+            // as null.
+            numbers[i] = double.IsFinite(row.Values[i]) ? row.Values[i] : null;
         }
 
         IOException? writeError = null;
@@ -787,7 +792,7 @@ public sealed class LoggerSession : IDisposable
         }
 
         _rowCount++;
-        Post(new RowMessage(values, _rowCount / Math.Max(row.Elapsed.TotalSeconds, 0.001)));
+        Post(new RowMessage(values, numbers, _rowCount / Math.Max(row.Elapsed.TotalSeconds, 0.001)));
     }
 
     /// <summary>
@@ -1018,9 +1023,57 @@ public sealed class LoggerSession : IDisposable
     /// Ticks or unticks a parameter. Nothing is saved: to keep a set of ticks for next time,
     /// the user saves it to a profile.
     /// </summary>
+    /// <remarks>
+    /// A value is read in one units at a time, so this ticks or unticks the value, not just
+    /// these units: ticking it in F unticks it in C, and unticking it in either unticks both.
+    /// Changing units is then one tick, so reading restarts once, and logging starts one new
+    /// file instead of an extra one in between.
+    /// </remarks>
     private void Select(string key, bool on)
     {
-        _profiles.Tick(key, on);
+        foreach (string sameValue in KeysOfTheSameValue(key))
+        {
+            _profiles.Tick(sameValue, on: false);
+        }
+
+        if (on)
+        {
+            _profiles.Tick(key, on: true);
+        }
+    }
+
+    /// <summary>
+    /// The keys of every units this parameter's value comes in, its own included. Just its own
+    /// key when it isn't in the list now (an ECU parameter while no ECU is connected, say).
+    /// </summary>
+    private List<string> KeysOfTheSameValue(string key)
+    {
+        List<(string Key, ILogParameter Parameter, string Source)> available = AvailableParameters().ToList();
+
+        string? valueKey = null;
+        foreach (var candidate in available)
+        {
+            if (candidate.Key == key)
+            {
+                valueKey = ValueKey(candidate.Key, candidate.Parameter);
+            }
+        }
+
+        if (valueKey is null)
+        {
+            return [key];
+        }
+
+        var keys = new List<string>();
+        foreach (var candidate in available)
+        {
+            if (ValueKey(candidate.Key, candidate.Parameter) == valueKey)
+            {
+                keys.Add(candidate.Key);
+            }
+        }
+
+        return keys;
     }
 
     /// <summary>
@@ -1193,6 +1246,20 @@ public sealed class LoggerSession : IDisposable
     private static string EcuKey(Parameter parameter) => $"ecu/{parameter.Id}/{parameter.Units}";
 
     /// <summary>
+    /// The same for every units a value comes in. An ECU parameter in C and in F has one ID in
+    /// logger.json, so that's used. A device value comes in one units only, so its own key will do.
+    /// </summary>
+    private static string ValueKey(string key, ILogParameter parameter)
+    {
+        if (parameter is Parameter ecuParameter)
+        {
+            return $"ecu/{ecuParameter.Id}";
+        }
+
+        return key;
+    }
+
+    /// <summary>
     /// Everything that can be ticked: the ECU's parameters, then each connected device's.
     /// A key stays the same when the ECU or device is connected again, so ticks are kept (and
     /// saved in profiles).
@@ -1214,22 +1281,41 @@ public sealed class LoggerSession : IDisposable
             int number = connectedSoFar.GetValueOrDefault(name) + 1;
             connectedSoFar[name] = number;
             string deviceKey = number == 1 ? name : $"{name}#{number}";
+            string shownAs = number == 1 ? name : $"{name} #{number}"; // so the user can tell them apart too
 
             foreach (DeviceParameter parameter in connected.Parameters)
             {
-                yield return ($"device/{deviceKey}/{parameter.Info.Id}", parameter, name);
+                yield return ($"device/{deviceKey}/{parameter.Info.Id}", parameter, shownAs);
             }
         }
+    }
+
+    /// <summary>
+    /// What the UI needs to show a value being read. Only ECU parameters can have a gauge range:
+    /// device plugins don't give one.
+    /// </summary>
+    private static ParameterInfo ShownParameterInfo(ILogParameter parameter)
+    {
+        double? gaugeMin = null;
+        double? gaugeMax = null;
+        if (parameter is Parameter ecuParameter)
+        {
+            gaugeMin = ecuParameter.GaugeMin;
+            gaugeMax = ecuParameter.GaugeMax;
+        }
+
+        return new ParameterInfo("", "", parameter.Name, parameter.Units, "", true, gaugeMin, gaugeMax);
     }
 
     private StateMessage BuildState()
     {
         List<ParameterInfo> parameters = AvailableParameters()
-            .Select(a => new ParameterInfo(a.Key, a.Parameter.Name, a.Parameter.Units, a.Source, _profiles.Ticked.Contains(a.Key)))
+            .Select(a => new ParameterInfo(
+                a.Key, ValueKey(a.Key, a.Parameter), a.Parameter.Name, a.Parameter.Units, a.Source, _profiles.Ticked.Contains(a.Key)))
             .ToList();
 
         // If the ECU stops answering, the last values read stay on screen until reading starts again.
-        List<ParameterInfo> shown = _shownParameters.Select(p => new ParameterInfo("", p.Name, p.Units, "", true)).ToList();
+        List<ParameterInfo> shown = _shownParameters.Select(ShownParameterInfo).ToList();
 
         return new StateMessage(
             Cables: _cables.Select(c => c.Name).ToList(),

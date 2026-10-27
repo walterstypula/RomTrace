@@ -96,6 +96,9 @@ public static class ParameterDatabase
     {
         foreach (ConversionEntry conversion in conversions ?? [])
         {
+            // Only a range that makes sense is kept: a gauge can't go from 100 down to 0.
+            bool hasGaugeRange = conversion.GaugeMin is double low && conversion.GaugeMax is double high && high > low;
+
             yield return new Parameter(
                 Id: id,
                 Name: name ?? id,
@@ -105,7 +108,11 @@ public static class ParameterDatabase
                 IsFloat: conversion.StorageType == "float",
                 Bit: null,
                 Expression: conversion.Expression ?? "x",
-                Format: conversion.Format ?? "0.00");
+                Format: conversion.Format ?? "0.00")
+            {
+                GaugeMin = hasGaugeRange ? conversion.GaugeMin : null,
+                GaugeMax = hasGaugeRange ? conversion.GaugeMax : null,
+            };
         }
     }
 
@@ -128,5 +135,6 @@ public static class ParameterDatabase
 
     private sealed record SwitchEntry(string Id, string? Name, string? Byte, int? Bit);
 
-    private sealed record ConversionEntry(string? Units, string? Expression, string? Format, string? StorageType);
+    private sealed record ConversionEntry(
+        string? Units, string? Expression, string? Format, string? StorageType, double? GaugeMin, double? GaugeMax);
 }

@@ -69,6 +69,49 @@ public class ParameterTests
     }
 
     [Fact]
+    public void Load_GaugeRange_IsReadForEachUnits_AndMissingWhenNotGiven()
+    {
+        byte[] initData = [0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, .. Enumerable.Repeat((byte)0xFF, 48)];
+
+        List<Parameter> parameters = ParameterDatabase.Load(DefinitionsPath, EcuInfo.FromInitResponse(initData));
+
+        Parameter celsius = Assert.Single(parameters, p => p.Id == "P102" && p.Units == "C");
+        Assert.Equal(-50, celsius.GaugeMin);
+        Assert.Equal(200, celsius.GaugeMax);
+        Parameter fahrenheit = Assert.Single(parameters, p => p.Id == "P102" && p.Units == "F");
+        Assert.Equal(-58, fahrenheit.GaugeMin);
+        Assert.Equal(392, fahrenheit.GaugeMax);
+        Parameter speed = Assert.Single(parameters, p => p.Id == "P103");
+        Assert.Null(speed.GaugeMin);
+        Assert.Null(speed.GaugeMax);
+    }
+
+    [Fact]
+    public void Load_GaugeRangeThatGoesBackwards_IsIgnored()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                { "formatVersion": 1, "protocols": [ { "id": "SSM", "parameters": [
+                  { "id": "P1", "name": "Backwards", "ecuByteIndex": 8, "ecuBit": 0, "addresses": ["0x000001"],
+                    "conversions": [ { "units": "%", "expression": "x", "format": "0", "gaugeMin": 100, "gaugeMax": 0 } ] }
+                ] } ] }
+                """);
+            byte[] initData = [0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, .. Enumerable.Repeat((byte)0xFF, 48)];
+
+            Parameter backwards = Assert.Single(ParameterDatabase.Load(path, EcuInfo.FromInitResponse(initData)));
+
+            Assert.Null(backwards.GaugeMin);
+            Assert.Null(backwards.GaugeMax);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Load_NewerFormatVersion_Throws()
     {
         string path = Path.GetTempFileName();
