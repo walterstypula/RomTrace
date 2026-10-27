@@ -5,7 +5,7 @@
 //   { type: "state", ... }  everything to show; sent whenever any of it changes. See render().
 //   { type: "row", values, rowsPerSecond }  one row of live values, in the order of state.shown.
 //   { type: "error", title, text }  something the user should see straight away.
-// To SsmLogger: { type: "connect", cable: "COM3" } and so on. See Command in UiMessages.cs.
+// To SsmLogger: { type: "connect", cable: "COM3" } and so on; see the send() calls below.
 
 "use strict";
 
@@ -203,8 +203,8 @@ function renderLiveTable() {
 }
 
 function showRow(message) {
-  // A page that has just connected can get a few rows before its first state (see
-  // ClientHub.RunAsync). Without the state there's no table to put them in, so skip them.
+  // A page that has just connected can get a few rows before its first state. Without the
+  // state there's no table to put them in, so skip them.
   if (!state) return;
   const rows = $("live").rows;
   message.values.forEach((value, i) => { if (rows[i]) rows[i].cells[1].textContent = value; });

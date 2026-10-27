@@ -25,6 +25,9 @@ what it does and why. So:
   where a plain loop or `if` would do, no layers or abstractions until there's a real need.
 - Names that say what things are. Small methods that do one thing.
 - Comments that explain *why*, in plain English, wherever the reason isn't obvious.
+- Comments are about the code they sit on. Don't name other classes, projects or settings in
+  them ("as LoggerSession does", "see SsmLogger.Core"): those go out of date when code moves.
+  Naming something the code right there uses or returns is fine.
 - The web page is plain HTML, CSS and JavaScript: no framework and no build step.
 - Match the style of the code around you.
 

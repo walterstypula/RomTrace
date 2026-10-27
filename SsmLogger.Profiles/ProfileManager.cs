@@ -7,7 +7,7 @@ namespace SsmLogger.Profiles;
 /// Ticking only changes what's ticked now: nothing is saved until the user saves to a profile.
 /// What's ticked lasts while SsmLogger runs, through disconnects and reconnects. SsmLogger
 /// starts with the ticks of the profile used last. Methods that read or write files throw if
-/// that fails; LoggerSession tells the user.
+/// that fails; the caller tells the user.
 /// </remarks>
 public sealed class ProfileManager(string folder)
 {
@@ -32,7 +32,7 @@ public sealed class ProfileManager(string folder)
 
     /// <summary>
     /// Ticks what the profile used last has, when SsmLogger starts. Nothing is connected yet, so
-    /// all of it is ticked; connecting unticks what the car doesn't have (see LoggerSession).
+    /// all of it is ticked; the caller unticks what the car doesn't have when it connects.
     /// </summary>
     public void LoadLastUsed()
     {
@@ -67,8 +67,8 @@ public sealed class ProfileManager(string folder)
     /// there isn't one with that name. The profile itself doesn't change.
     /// </summary>
     /// <param name="canTickNow">
-    /// Which of the profile's parameters to tick. LoggerSession leaves out ones the connected
-    /// ECU doesn't have. The profile keeps them, for a car that has them.
+    /// Which of the profile's parameters to tick, for example only the ones the connected ECU has. The
+    /// profile keeps the others, for a car that has them.
     /// </param>
     public LogProfile? Load(string name, Func<string, bool> canTickNow)
     {
@@ -100,8 +100,7 @@ public sealed class ProfileManager(string folder)
 
     /// <summary>
     /// Saves what's ticked as a profile. A profile with that name (with any mix of capitals) is
-    /// replaced, and keeps its name as it was. Check the name with
-    /// <see cref="ProfileStore.CheckName"/> first: a bad one throws.
+    /// replaced, and keeps its name as it was. A bad name throws an ArgumentException.
     /// </summary>
     public void Save(string name)
     {

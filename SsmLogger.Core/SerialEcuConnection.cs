@@ -12,7 +12,7 @@ public sealed class SerialEcuConnection : IEcuConnection
     private readonly SerialPort _port;
     private byte[]? _fastPollRequest;   // the request the ECU keeps answering; null unless fast polling
     private int _fastPollAddressCount;
-    private readonly ILogger? _packetLogger; // null unless the LogRawPackets setting is on
+    private readonly ILogger? _packetLogger; // null unless the caller wants packets logged
 
     /// <param name="packetLogger">Where to write every packet sent and received, or null for nowhere.</param>
     public SerialEcuConnection(string portName, ILogger? packetLogger = null)

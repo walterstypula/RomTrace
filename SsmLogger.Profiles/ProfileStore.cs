@@ -4,8 +4,8 @@ namespace SsmLogger.Profiles;
 
 /// <summary>
 /// A template: a list of ticked parameters, saved so they don't have to be ticked again. Each
-/// entry is a parameter's key, as SsmLogger.Core makes them. Keys don't have addresses in them,
-/// so one template works on any car: each car's own addresses are looked up when it connects.
+/// entry is a parameter's key. Keys don't have addresses in them, so one template works on any
+/// car: each car's own addresses are looked up when it connects.
 /// </summary>
 public sealed class LogProfile
 {

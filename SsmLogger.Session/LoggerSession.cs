@@ -3,10 +3,11 @@ using System.Text.Json;
 using J2534;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SsmLogger.Core;
 using SsmLogger.PluginApi;
 using SsmLogger.Profiles;
 
-namespace SsmLogger.Core;
+namespace SsmLogger.Session;
 
 /// <summary>
 /// Everything SsmLogger does, without the UI: connect to the ECU and external devices, tick

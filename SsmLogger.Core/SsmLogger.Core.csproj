@@ -14,12 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="..\J2534\J2534.csproj" />
     <ProjectReference Include="..\SsmLogger.PluginApi\SsmLogger.PluginApi.csproj" />
-    <ProjectReference Include="..\SsmLogger.Profiles\SsmLogger.Profiles.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Lets the tests reach the few members marked internal for them, like LoggerSession.CreateLogFile. -->
-    <InternalsVisibleTo Include="SsmLogger.Tests" />
   </ItemGroup>
 
 </Project>

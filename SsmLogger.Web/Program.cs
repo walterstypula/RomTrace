@@ -3,20 +3,20 @@ using System.Net;
 using Serilog;
 using Serilog.Events;
 using Serilog.Extensions.Logging;
-using SsmLogger.Core;
+using SsmLogger.Session;
 using SsmLogger.Web;
 
 // SsmLogger runs as a small web server on this computer, and its UI is a web page:
-// wwwroot\index.html and app.js. The page and the server talk over a WebSocket (ClientHub).
+// wwwroot\index.html and app.js. The page and the server talk over a WebSocket.
 // Only this computer can reach it: it listens on 127.0.0.1, and checks every request's Host
-// (appsettings.json) and every WebSocket's Origin (ClientHub).
+// and every WebSocket's Origin.
 
 string url = SiteAddress.Url;
 
 // SsmLogger's own log, for working out what went wrong: a file a day in .ssmlogger\applicationlogs,
-// kept for two weeks. SsmLogger.Core only knows the standard ILogger; Serilog is plugged in here.
+// kept for two weeks. The rest of SsmLogger only knows the standard ILogger; Serilog is plugged in here.
 Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Debug() // only raw packets are logged at Debug, and those are off unless settings.json turns them on
+    .MinimumLevel.Debug() // only raw packets are logged at Debug, and those are off unless the user asks for them
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning) // ASP.NET Core's own messages: only problems
     // A second SsmLogger finds the port taken, and the host logs that as a long error. It isn't
     // one (see the catch below), and any other failure to start still ends up in the log as a crash.

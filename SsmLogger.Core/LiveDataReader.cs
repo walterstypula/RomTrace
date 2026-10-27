@@ -13,9 +13,9 @@ namespace SsmLogger.Core;
 /// 1. <see cref="RunAsync"/> starts the read loop on a background thread with Task.Run,
 ///    so nothing else sits waiting on the (slow) ECU.
 /// 2. Each finished row goes to <see cref="IProgress{T}.Report"/>, and the caller's
-///    IProgress decides which thread handles it. <see cref="LoggerSession"/>'s handles it
-///    straight away on the reader's thread. (A desktop UI could pass a Progress&lt;LogRow&gt;
-///    instead, which runs its callback on the UI thread.)
+///    IProgress decides which thread handles each row: it can handle it straight away on the
+///    reader's thread, or a desktop UI could pass a Progress&lt;LogRow&gt;, which runs its
+///    callback on the UI thread.
 /// 3. To stop, the caller cancels the CancellationToken. The loop checks it before each
 ///    read and finishes cleanly.
 ///
@@ -41,9 +41,8 @@ public static class LiveDataReader
     /// </summary>
     /// <param name="ecu">The ECU connection. Can be null if none of the parameters come from the ECU.</param>
     /// <param name="fastPolling">
-    /// Use fast polling (see <see cref="IEcuConnection.StartFastPolling"/>): one request, then the
-    /// ECU keeps answering by itself, which is several times faster. With more addresses than
-    /// fit in one request, it reads the normal way anyway.
+    /// Use fast polling: one request, then the ECU keeps answering by itself, which is several
+    /// times faster. With more addresses than fit in one request, it reads the normal way anyway.
     /// </param>
     /// <param name="logger">Where bad answers from the ECU are noted. Without one, they aren't.</param>
     public static Task RunAsync(

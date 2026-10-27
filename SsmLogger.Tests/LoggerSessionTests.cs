@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using SsmLogger.Core;
+using SsmLogger.Session;
 using SsmLogger.PluginApi;
 
 namespace SsmLogger.Tests;

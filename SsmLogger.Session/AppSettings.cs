@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace SsmLogger.Core;
+namespace SsmLogger.Session;
 
 /// <summary>
 /// Where SsmLogger finds logger.json and device plugins, and where it saves log files.

@@ -1,8 +1,8 @@
 namespace SsmLogger.Core;
 
 /// <summary>
-/// Something the user can tick, watch live and log: a <see cref="Parameter"/> read from the
-/// ECU, or a <see cref="DeviceParameter"/> from an external device.
+/// Something the user can tick, watch live and log: a value read from the ECU, or one from an
+/// external device.
 /// </summary>
 public interface ILogParameter
 {

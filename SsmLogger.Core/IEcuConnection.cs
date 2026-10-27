@@ -1,13 +1,12 @@
 namespace SsmLogger.Core;
 
 /// <summary>
-/// A connection to the ECU: either a real cable (<see cref="SerialEcuConnection"/>)
-/// or a pretend ECU for testing at your desk (<see cref="SimulatedEcuConnection"/>).
+/// A connection to the ECU: either a real cable (serial or J2534) or a pretend ECU for testing
+/// at your desk.
 /// </summary>
 /// <remarks>
 /// These methods BLOCK until the ECU answers, which takes 50-200 ms at 4800 baud.
-/// Run them on a background thread: wrap them in Task.Run, or let
-/// <see cref="LiveDataReader"/> do it for you.
+/// Run them on a background thread, with Task.Run.
 /// </remarks>
 public interface IEcuConnection : IDisposable
 {

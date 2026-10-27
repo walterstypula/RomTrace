@@ -1,7 +1,7 @@
-namespace SsmLogger.Core;
+namespace SsmLogger.Session;
 
 /// <summary>
-/// Something the user did in the UI, sent to <see cref="LoggerSession.RunAsync"/>.
+/// Something the user did in the UI, for SsmLogger to do.
 /// <see cref="Type"/> says what; the other fields are filled in only for the commands that use them.
 /// </summary>
 /// <remarks>
@@ -34,7 +34,7 @@ public sealed record Command(
     string? Name = null);
 
 /// <summary>
-/// Something <see cref="LoggerSession"/> tells the UI. <see cref="Type"/> says which kind it is,
+/// Something SsmLogger tells the UI. <see cref="Type"/> says which kind it is,
 /// so the UI can tell them apart once they're JSON.
 /// </summary>
 public abstract record UiMessage(string Type);

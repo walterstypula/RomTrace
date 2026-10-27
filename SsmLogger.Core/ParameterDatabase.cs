@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace SsmLogger.Core;
 
 /// <summary>
-/// Reads logger.json (the parameter definitions, made with the LoggerXmlToJson tool) and
+/// Reads logger.json (the parameter definitions, converted from RomRaider's logger.xml) and
 /// returns the parameters a given ECU supports.
 /// </summary>
 /// <remarks>

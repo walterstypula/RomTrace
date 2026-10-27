@@ -1,8 +1,8 @@
 namespace SsmLogger.Web;
 
 /// <summary>
-/// Where SsmLogger's page is served. Program listens here, and ClientHub only takes
-/// WebSockets from pages that were loaded from here.
+/// Where SsmLogger's page is served. SsmLogger listens here, and only takes WebSockets from
+/// pages that were loaded from here.
 /// </summary>
 public static class SiteAddress
 {

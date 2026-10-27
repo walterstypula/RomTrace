@@ -105,8 +105,8 @@ SsmLogger keeps a log of what it did and what went wrong, to help work out probl
 for two weeks. Every error the page shows is in it, with the details behind it. (These aren't
 the CSV log files of live values: those go in the log folder.)
 
-SsmLogger.Core writes to the standard .NET `ILogger`. SsmLogger.Web sends that to the file
-with [Serilog](https://serilog.net).
+SsmLogger.Core and SsmLogger.Session write to the standard .NET `ILogger`. SsmLogger.Web
+sends that to the file with [Serilog](https://serilog.net).
 
 ## Cables
 
@@ -147,9 +147,10 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
-| `SsmLogger.Core`  | Everything about SSM and logging. No UI code.                          |
-| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). |
-| `SsmLogger.Tests` | xUnit tests. They run without a car or a cable.                        |
+| `SsmLogger.Core`  | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
+| `SsmLogger.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core and Profiles. |
+| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session. |
+| `SsmLogger.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
 | `SsmLogger.Profiles.Tests` | Tests for the profiles.                                       |
@@ -172,12 +173,17 @@ To write a plugin, see [SsmLogger.PluginApi/README.md](SsmLogger.PluginApi/READM
 | `Parameter.cs`              | One value from the ECU, and how to turn raw bytes into a real number. |
 | `DeviceParameter.cs`        | One value from an external device plugin.                           |
 | `PluginLoader.cs`           | Loads device plugins from the plugin folders.                       |
-| `AppSettings.cs`            | The settings: where logger.json, plugins and log files are.          |
 | `ExpressionEvaluator.cs`    | Works out formulas from logger.json, like `32+9*(x-40)/5`.           |
 | `LiveDataReader.cs`         | The background read loop. **Read this one first.**                   |
-| `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
+
+## Where to look in SsmLogger.Session
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
 | `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
+| `AppSettings.cs`            | The settings: where logger.json, plugins and log files are.          |
+| `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
 
 ## How the page and SsmLogger talk
 

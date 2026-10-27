@@ -28,7 +28,7 @@ public sealed class J2534EcuConnection : IEcuConnection
     private byte[]? _fastPollRequest;   // the request the ECU keeps answering; null unless fast polling
     private int _fastPollAddressCount;
 
-    private readonly ILogger? _packetLogger; // null unless the LogRawPackets setting is on
+    private readonly ILogger? _packetLogger; // null unless the caller wants packets logged
 
     /// <param name="libraryPath">The cable's J2534 DLL. See <see cref="FindDevices"/>.</param>
     /// <param name="packetLogger">Where to write every packet sent and received, or null for nowhere.</param>

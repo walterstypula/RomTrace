@@ -1,5 +1,5 @@
 using System.Text.Json;
-using SsmLogger.Core;
+using SsmLogger.Session;
 
 namespace SsmLogger.Tests;
 

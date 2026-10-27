@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <ProjectReference Include="..\SsmLogger.Core\SsmLogger.Core.csproj" />
+    <ProjectReference Include="..\SsmLogger.Session\SsmLogger.Session.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

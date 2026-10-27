@@ -1,6 +1,7 @@
 using System.Globalization;
+using SsmLogger.Core;
 
-namespace SsmLogger.Core;
+namespace SsmLogger.Session;
 
 /// <summary>
 /// Writes log rows to a CSV file, which opens in Excel or any log viewer.

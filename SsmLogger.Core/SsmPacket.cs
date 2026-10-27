@@ -47,9 +47,8 @@ public static class SsmPacket
 
     /// <summary>
     /// Fast polling: like <see cref="CreateReadAddressesRequest"/>, but the ECU keeps sending
-    /// fresh answers, one after another, until it's interrupted (see
-    /// <see cref="IEcuConnection.StopFastPolling"/>). Only the answers travel, not a request for
-    /// each one, so this is several times faster.
+    /// fresh answers, one after another, until it's interrupted. Only the answers travel, not a
+    /// request for each one, so this is several times faster.
     /// </summary>
     public static byte[] CreateFastPollRequest(IReadOnlyList<int> addresses) =>
         CreateReadAddresses(KeepAnswering, addresses);
@@ -57,7 +56,7 @@ public static class SsmPacket
     /// <summary>
     /// Ends fast polling through a J2534 cable: something sent on the line interrupts the ECU.
     /// RomRaider sends these through J2534: 20 zeros, which can't be mistaken for a request.
-    /// (A serial cable sends a line break instead; see <see cref="SerialEcuConnection.StopFastPolling"/>.)
+    /// (A serial cable sends a line break instead.)
     /// </summary>
     public static byte[] CreateStopFastPolling() => new byte[20];
 
