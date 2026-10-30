@@ -614,6 +614,15 @@ public sealed class RomSession
     {
         var changed = new List<ChangedValue>();
         List<string> cells = ShowAll(rom, table.Cells, "cells", changed);
+        List<double> numbers = ReadAll(rom, table.Cells);
+
+        // For the graphs. A value that isn't a number (a formula dividing by zero, say) can't
+        // be sent as JSON, so it goes as null.
+        var cellValues = new List<double?>();
+        foreach (double number in numbers)
+        {
+            cellValues.Add(double.IsFinite(number) ? number : null);
+        }
         Scaling scaling = table.Cells?.Scaling ?? Scaling.Raw;
         bool editable = !table.IsChecksum && (table.Kind == TableKind.Switch || scaling.CanConvertBack);
 
@@ -630,7 +639,8 @@ public sealed class RomSession
             X: AxisInfo(rom, table.XAxis, table.SizeX, "x", changed),
             Y: AxisInfo(rom, table.YAxis, table.SizeY, "y", changed),
             Cells: cells,
-            CellColours: ValueColours.ColoursFor(ReadAll(rom, table.Cells)),
+            CellValues: cellValues,
+            CellColours: ValueColours.ColoursFor(numbers),
             Changed: changed,
             States: table.States.Select(state => state.Name).ToList(),
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,

@@ -1,7 +1,7 @@
 // The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it.
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
-// editable, sizeX, sizeY, x, y, cells, cellColours, changed, states, state, fineIncrement,
+// editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
 // coarseIncrement, compare }. An axis is { name, units, labels, colours, editable, logParam }.
 // compare is the same table in the ROM being compared with (see romCompare.js).
 //
@@ -19,6 +19,7 @@ import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace } from "./romTrace.js";
 import { showCompare, askHowToCopy, compareRomNumber, valueKey } from "./romCompare.js";
+import { makeGraphCell, watchGraphs, stopWatchingGraphs } from "./romGraph.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -102,6 +103,7 @@ export function clearRomTable() {
   $("gridHelp").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
+  stopWatchingGraphs();
   setGridTabStop(false);
   startTrace("", 0);
   showCompare(null);
@@ -151,43 +153,54 @@ function drawGrid() {
   const grid = document.createElement("table");
   grid.className = "rom-grid";
   // Without a side axis there's no column for its name, so the grid is moved in by the same
-  // amount: every table then starts the same distance from the left.
+  // amount: with no graph to the left, every table then starts the same distance from the left.
   if (!table.y) grid.classList.add("no-side-axis");
 
-  // With a side axis, the grid has two columns before the values: the side axis's name,
-  // written sideways, then its labels.
-  if (table.x) {
-    const head = document.createElement("thead");
+  // A line across the columns needs more than one column, and a line down the rows more than
+  // one row.
+  const showGraphs = $("showGraphs").checked;
+  const rowGraph = showGraphs && table.sizeX > 1;
+  const columnGraph = showGraphs && table.sizeY > 1;
 
+  // Before the values, the grid can have: the graph of the columns, then (with a side axis) the
+  // side axis's name, written sideways, then its labels. Rows above the values leave those
+  // columns blank.
+  const head = document.createElement("thead");
+  const blankColumns = (columnGraph ? 1 : 0) + (table.y ? 2 : 0);
+
+  if (rowGraph) {
+    const graphRow = document.createElement("tr");
+    if (blankColumns > 0) graphRow.append(blankHeadCell(blankColumns));
+    graphRow.append(makeGraphCell("th", "rows", table.sizeX));
+    head.append(graphRow);
+  }
+
+  if (table.x) {
     // The top axis's name, in a row of its own above its labels.
     const nameRow = document.createElement("tr");
-    if (table.y) {
-      const blank = document.createElement("th");
-      blank.className = "axis-name";
-      blank.colSpan = 2;
-      nameRow.append(blank);
-    }
+    if (blankColumns > 0) nameRow.append(blankHeadCell(blankColumns));
     nameRow.append(makeAxisName(table.x, "top", table.sizeX));
     head.append(nameRow);
 
     const labelRow = document.createElement("tr");
+    if (columnGraph) labelRow.append(blankHeadCell(1)); // above the graph
     if (table.y) {
-      const blank = document.createElement("th"); // above the side axis's name
-      blank.className = "axis-name";
       const corner = document.createElement("th");
       corner.className = "corner"; // above the side axis's labels
-      labelRow.append(blank, corner);
+      labelRow.append(blankHeadCell(1), corner); // the blank is above the side axis's name
     }
     table.x.labels.forEach((label, col) => {
       labelRow.append(makeCell("th", "x", col, 0, label, table.x.colours[col], marks));
     });
     head.append(labelRow);
-    grid.append(head);
   }
+  if (head.children.length > 0) grid.append(head);
 
   const body = document.createElement("tbody");
   for (let row = 0; row < table.sizeY; row++) {
     const tr = document.createElement("tr");
+    // The graph of the columns is one tall cell, next to every row.
+    if (columnGraph && row === 0) tr.append(makeGraphCell("td", "columns", table.sizeY));
     // The side axis's name is one tall cell, next to all of its labels.
     if (table.y && row === 0) tr.append(makeAxisName(table.y, "side", table.sizeY));
     if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], marks));
@@ -200,7 +213,16 @@ function drawGrid() {
   grid.append(body);
 
   $("romGrid").replaceChildren(grid);
+  watchGraphs(grid, table);
   markSelection();
+}
+
+// An empty header cell, over the columns in front of the values.
+function blankHeadCell(colSpan) {
+  const blank = document.createElement("th");
+  blank.className = "axis-name";
+  blank.colSpan = colSpan;
+  return blank;
 }
 
 // An axis's name and units, as a header cell as long as the axis: across the top, or down
@@ -279,6 +301,7 @@ function drawSwitch() {
     list.append(note);
   }
   $("romGrid").replaceChildren(list);
+  stopWatchingGraphs();
   setGridTabStop(false);
 }
 
@@ -761,4 +784,15 @@ export function setUpRomGrid() {
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);
   $("sideBySide").onchange = () => showCompare(table);
+  $("showGraphs").onchange = () => {
+    if (!table || table.kind === "Switch") return;
+    // Redrawing can leave the grid scrolled somewhere else, so it's put back where it was.
+    const grid = $("romGrid");
+    const scrollTop = grid.scrollTop;
+    const scrollLeft = grid.scrollLeft;
+    drawGrid();
+    drawTrace(); // drawn afresh, the grid lost the trace
+    grid.scrollTop = scrollTop;
+    grid.scrollLeft = scrollLeft;
+  };
 }

@@ -722,6 +722,20 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   text-overflow: ellipsis;
 }
 
+/* The graphs above and to the left of the values: plain drawings on the page's background, with
+   no borders, which scroll away with the values like the axes' names. */
+.rom-grid .graph {
+  position: relative;
+  z-index: auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: default;
+}
+.rom-grid .graph svg { display: block; }
+.rom-grid .graph polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+
 /* A table with no side axis is moved in by that column's width, so it lines up with one that
    has it. */
 .rom-grid.no-side-axis { margin-left: var(--side-name-width); }

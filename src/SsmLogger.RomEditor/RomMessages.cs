@@ -122,6 +122,7 @@ public sealed record RomTableMessage(
     RomAxisInfo? X,
     RomAxisInfo? Y,
     IReadOnlyList<string> Cells,
+    IReadOnlyList<double?> CellValues,      // the cells as numbers, at full precision, for the graphs (null for one that isn't a number)
     IReadOnlyList<string> CellColours,      // a colour for each cell, like "#60a5fa", from the lowest value (blue) to the highest (red)
     IReadOnlyList<ChangedValue> Changed,    // values that differ from the file, and what they were
     IReadOnlyList<string> States,

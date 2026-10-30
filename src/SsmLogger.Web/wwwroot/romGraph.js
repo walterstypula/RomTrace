@@ -1,0 +1,144 @@
+// Graphs of the open table, as in a timing editor: above the grid, a line for each row of
+// values, going across the columns; to the left of it, a line for each column, going down the
+// rows. Each point sits right above (or beside) its cell, so a bump in a line points at the
+// cell that makes it.
+//
+// The graphs are drawn in two cells of the grid itself, so they scroll with the values.
+// The values come from the table message's cellValues: numbers, or null for one that isn't.
+
+const svgNamespace = "http://www.w3.org/2000/svg";
+const graphSize = 90;   // pixels: the height of the graph above, and the width of the one to the left
+const margin = 6;       // pixels kept clear at each edge, so a line at the top or bottom shows whole
+
+let watcher = null;     // watches the grid's size, to draw the lines again when it changes
+
+// The cell a graph is drawn in: "rows" for the one above the grid, "columns" for the one to its
+// left. span is how many columns (or rows) it covers.
+export function makeGraphCell(tag, which, span) {
+  const cell = document.createElement(tag);
+  cell.className = `graph ${which}`;
+  if (which === "rows") {
+    cell.colSpan = span;
+  } else {
+    cell.rowSpan = span;
+  }
+
+  // Its length along the grid is left at 0 for now, so the drawing can't stretch the grid.
+  // When the lines are drawn, it's made as long as the cell.
+  const svg = document.createElementNS(svgNamespace, "svg");
+  if (which === "rows") {
+    svg.setAttribute("height", graphSize);
+    svg.setAttribute("width", 0);
+  } else {
+    svg.setAttribute("width", graphSize);
+    svg.setAttribute("height", 0);
+  }
+  cell.append(svg);
+  return cell;
+}
+
+// Draws the lines for a grid just put on the page, and again whenever it changes size. The
+// lines are placed by measuring the cells on the page, and while the ROM tab is hidden there's
+// nothing to measure: then they're drawn when it's shown, which changes the grid's size.
+export function watchGraphs(grid, table) {
+  stopWatchingGraphs(); // the grid before this one is gone
+  watcher = new ResizeObserver(() => drawGraphs(grid, table));
+  // It calls drawGraphs once soon after this, and again whenever the grid's size changes,
+  // including when its tab is hidden or shown.
+  watcher.observe(grid);
+}
+
+// For when no grid is shown: no table, or a switch.
+export function stopWatchingGraphs() {
+  watcher?.disconnect();
+  watcher = null;
+}
+
+function drawGraphs(grid, table) {
+  // Hidden with its tab, there's nothing to measure: every cell would be 0 wide, and the lines
+  // squashed flat. It's drawn again when shown, which changes its size.
+  if (grid.offsetWidth === 0) return;
+  const rowsSvg = grid.querySelector(".graph.rows svg");
+  const columnsSvg = grid.querySelector(".graph.columns svg");
+  if (!rowsSvg && !columnsSvg) return;
+
+  const values = table.cellValues;
+  const numbers = values.filter(value => value !== null);
+  if (numbers.length === 0) return;
+  const lowest = Math.min(...numbers);
+  const highest = Math.max(...numbers);
+
+  // 0 for the table's lowest value, 1 for its highest. A table with every value the same is
+  // drawn in the middle.
+  function share(value) {
+    return highest === lowest ? 0.5 : (value - lowest) / (highest - lowest);
+  }
+
+  // Where the middle of each column and each row is on the page. Measured once for each, all
+  // before anything is drawn: measuring after drawing makes the browser lay the page out again.
+  const columnMiddles = [];
+  for (let col = 0; col < table.sizeX; col++) {
+    const box = cellAt(grid, col, 0).getBoundingClientRect();
+    columnMiddles.push(box.left + box.width / 2);
+  }
+  const rowMiddles = [];
+  for (let row = 0; row < table.sizeY; row++) {
+    const box = cellAt(grid, 0, row).getBoundingClientRect();
+    rowMiddles.push(box.top + box.height / 2);
+  }
+
+  if (rowsSvg) {
+    const box = fitToCell(rowsSvg, "width");
+    for (let row = 0; row < table.sizeY; row++) {
+      const points = [];
+      for (let col = 0; col < table.sizeX; col++) {
+        const value = values[row * table.sizeX + col];
+        if (value === null) continue;
+        const x = columnMiddles[col] - box.left;
+        const y = margin + (1 - share(value)) * (box.height - 2 * margin); // higher values nearer the top
+        points.push(`${x},${y}`);
+      }
+      addLine(rowsSvg, points, row, table.sizeY);
+    }
+  }
+
+  if (columnsSvg) {
+    const box = fitToCell(columnsSvg, "height");
+    for (let col = 0; col < table.sizeX; col++) {
+      const points = [];
+      for (let row = 0; row < table.sizeY; row++) {
+        const value = values[row * table.sizeX + col];
+        if (value === null) continue;
+        const x = margin + share(value) * (box.width - 2 * margin); // higher values further right, towards the cells
+        const y = rowMiddles[row] - box.top;
+        points.push(`${x},${y}`);
+      }
+      addLine(columnsSvg, points, col, table.sizeX);
+    }
+  }
+}
+
+function cellAt(grid, col, row) {
+  return grid.querySelector(`td[data-col="${col}"][data-row="${row}"]`);
+}
+
+// Clears the drawing, makes it as long as the cell it's in, and says where it is on the page.
+// length is "width" for the graph above the grid, "height" for the one to its left; the other
+// side stays at graphSize.
+function fitToCell(svg, length) {
+  svg.replaceChildren();
+  const cell = svg.parentElement.getBoundingClientRect();
+  svg.setAttribute(length, cell[length]);
+  return svg.getBoundingClientRect();
+}
+
+// One line, in a colour of its own, from red for the first row (or column) to blue for the
+// last, so neighbouring ones can be told apart.
+function addLine(svg, points, lineIndex, lineCount) {
+  if (points.length < 2) return;
+  const hue = lineCount > 1 ? (240 * lineIndex) / (lineCount - 1) : 0; // 0 is red, 240 is blue
+  const line = document.createElementNS(svgNamespace, "polyline");
+  line.setAttribute("points", points.join(" "));
+  line.setAttribute("stroke", `hsl(${hue} 70% 60%)`);
+  svg.append(line);
+}

@@ -655,6 +655,14 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(["0.50", "1.25", "1.75"], LastTable.X!.Labels);
     }
 
+    [Fact]
+    public async Task OpenTable_SendsTheCellsAsNumbersToo_ForTheGraphs()
+    {
+        await OpenTimingAsync();
+
+        Assert.Equal([0.0, 5, 10, 15, 20, 25], LastTable.CellValues);
+    }
+
     // Opens Sample Timing, and a copy of the ROM with its first cell at 1 degree to compare with.
     private async Task CompareTimingAsync()
     {

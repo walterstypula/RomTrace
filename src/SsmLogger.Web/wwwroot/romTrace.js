@@ -90,7 +90,7 @@ function markCurrentCell() {
 function paintHeatMap() {
   const show = $("heatMap").checked;
   const most = Math.max(1, ...lastTrace.hits);
-  for (const cell of $("romGrid").querySelectorAll("td")) {
+  for (const cell of $("romGrid").querySelectorAll('td[data-part="cells"]')) {
     const hits = lastTrace.hits[Number(cell.dataset.row) * columns + Number(cell.dataset.col)] ?? 0;
     if (show && hits > 0) {
       cell.style.setProperty("--heat", hits / most);
