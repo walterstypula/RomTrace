@@ -96,7 +96,7 @@ export function renderRomTable(message) {
     drawTrace();
   }
   showSelectionInfo();
-  showCompare(table);
+  showCompareWithSelection();
 }
 
 export function clearRomTable() {
@@ -160,8 +160,16 @@ function drawSwitch() {
   setGridTabStop(false);
 }
 
+// Draws the other ROM's table, if it's shown, with the selection marked in it too.
+function showCompareWithSelection() {
+  showCompare(table);
+  if (selection) markSelection();
+}
+
+// Marks the selection in the open table, and at the same place in the other ROM's table when
+// it's shown, so the values being changed can be seen in both.
 function markSelection() {
-  for (const cell of $("romGrid").querySelectorAll("[data-part]")) {
+  for (const cell of document.querySelectorAll("#romGrid [data-part], #compareGrid [data-part]")) {
     const col = Number(cell.dataset.col);
     const row = Number(cell.dataset.row);
     cell.classList.toggle("selected", isSelected(cell.dataset.part, col, row));
@@ -552,7 +560,7 @@ export function setUpRomGrid() {
 
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);
-  $("compareView").onchange = () => showCompare(table);
+  $("compareView").onchange = showCompareWithSelection;
   setUpCompareScrolling();
   $("showGraphs").onchange = () => {
     if (!table || table.kind === "Switch") return;
@@ -562,7 +570,7 @@ export function setUpRomGrid() {
     const scrollLeft = grid.scrollLeft;
     drawGrid();
     drawTrace(); // drawn afresh, the grid lost the trace
-    showCompare(table); // the other ROM's table, if shown, has graphs too
+    showCompareWithSelection(); // the other ROM's table, if shown, has graphs too
     grid.scrollTop = scrollTop;
     grid.scrollLeft = scrollLeft;
   };

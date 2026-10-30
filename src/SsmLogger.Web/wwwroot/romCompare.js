@@ -65,9 +65,10 @@ function describe(table, compare) {
   return text;
 }
 
-// The other ROM's table, drawn as the open one is, with its colours and graphs, but only to
-// look at: it has no selection or trace. "Beside" puts it to the right of the open table, so
-// their rows line up; "Below" puts it underneath, so their columns sit one above the other.
+// The other ROM's table, drawn as the open one is, with its colours and graphs. It's only to
+// look at: it can't be picked or changed, and has no trace, but the open table's selection is
+// marked in it. "Beside" puts it to the right of the open table, so their rows line up;
+// "Below" puts it underneath, so their columns sit one above the other.
 function drawOtherTable(table, compare) {
   const view = $("compareView").value; // "hidden", "beside" or "below"
   const show = compare !== null && view !== "hidden";
@@ -93,7 +94,9 @@ function drawOtherTable(table, compare) {
   $("compareGrid").replaceChildren(grid);
   watchGraphs("compare", grid, other);
   // A grid just drawn starts at the top left, so it's moved to line up with the open one.
-  matchScroll($("romGrid"), $("compareGrid"));
+  matchScroll($("romGrid"), $("compareGrid"), true, true);
+  // Its content is new, so where it was scrolled before tells nothing.
+  lastScroll.compareGrid = { left: $("compareGrid").scrollLeft, top: $("compareGrid").scrollTop };
 }
 
 // The other ROM's table in the shape of a romTable message, so it's drawn by the same code as
@@ -147,8 +150,8 @@ export function askHowToCopy(compare, wholeTable) {
   });
 }
 
-// The two grids scroll together: up and down when the other ROM's table is beside the open one,
-// across when it's below. So the rows (or columns) that line up stay lined up.
+// The two grids scroll together, up and down and across, so the same place in both tables stays
+// in view.
 export function setUpCompareScrolling() {
   $("romGrid").addEventListener("scroll", () => followScroll($("romGrid"), $("compareGrid")));
   $("compareGrid").addEventListener("scroll", () => followScroll($("compareGrid"), $("romGrid")));
@@ -162,26 +165,33 @@ let following = null;
 // True while the other grid has just been drawn, and its own scrolls are ignored.
 let drawingOtherTable = false;
 
+// Where each grid was scrolled to last, to tell which way it moved: { left, top } by its id.
+const lastScroll = { romGrid: { left: 0, top: 0 }, compareGrid: { left: 0, top: 0 } };
+
 function followScroll(from, to) {
+  // Only the way the grid moved is copied. The two can be scrolled to different places the other
+  // way (one can't go as far as the other), and copying that too would make the other jump.
+  const last = lastScroll[from.id];
+  const across = from.scrollLeft !== last.left;
+  const down = from.scrollTop !== last.top;
+  last.left = from.scrollLeft;
+  last.top = from.scrollTop;
+
   if (from === following) {
     following = null;
     return;
   }
   if (drawingOtherTable && from === $("compareGrid")) return;
   if ($("compareGrid").hidden) return;
-  matchScroll(from, to);
+  matchScroll(from, to, across, down);
 }
 
-// Scrolls one grid to where the other is: down when they're beside each other, across when
-// one is below the other. Only a grid that really moved sends a scroll, so only then is it
-// noted as following.
-function matchScroll(from, to) {
+// Scrolls one grid to where the other is: across, down, or both. Only a grid that really moved
+// sends a scroll, so only then is it noted as following.
+function matchScroll(from, to, across, down) {
   const left = to.scrollLeft;
   const top = to.scrollTop;
-  if ($("compareView").value === "below") {
-    to.scrollLeft = from.scrollLeft;
-  } else {
-    to.scrollTop = from.scrollTop;
-  }
+  if (across) to.scrollLeft = from.scrollLeft;
+  if (down) to.scrollTop = from.scrollTop;
   if (to.scrollLeft !== left || to.scrollTop !== top) following = to;
 }

@@ -141,9 +141,10 @@ and so does its category; one the other ROM hasn't got is faded. The ROM's detai
 tables differ, and **Different only** shows just those. In the grid, a value that differs has
 a purple mark in its top left corner; hover over it to see the other ROM's value.
 **Their table** shows the other ROM's table **Beside** this one (the rows line up) or
-**Below** it, with its colours and graphs. The two scroll together, and their graphs share one
-scale, so the lines can be compared by eye. (The colours are each table's own: blue for its
-lowest value, red for its highest.)
+**Below** it, with its colours and graphs. The two scroll together, up and down and across,
+the cells you pick are marked in both, and their graphs share one scale, so the lines can be
+compared by eye. (The colours are each table's own: blue for its lowest value, red for its
+highest.)
 
 **Copy selection** and **Copy whole table** copy its values into the open ROM, as one step for
 Undo. A switch is put in the other ROM's state, and picked axis values are always copied as
