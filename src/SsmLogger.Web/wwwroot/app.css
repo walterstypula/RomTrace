@@ -576,7 +576,7 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 
 #romTablePane { min-width: 0; }
 #tableDescription { margin: 0 0 8px; white-space: pre-wrap; }
-#axisCaption { margin: 0 0 6px; font-size: 12px; }
+#valuesCaption { margin: 0 0 6px; font-size: 12px; }
 #editValue { width: 8em; }
 #gridHelp { margin: 8px 0 0; font-size: 12px; }
 
@@ -594,6 +594,7 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 
 .rom-grid {
   width: auto;
+  --side-name-width: 24px; /* the column with the side axis's name in it */
   border-collapse: separate;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -622,7 +623,65 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 .rom-grid th { background: var(--panel-alt); color: var(--text); font-weight: 600; }
 .rom-grid thead th { position: sticky; top: 0; z-index: 1; }
 .rom-grid tbody th { position: sticky; left: 0; z-index: 1; }
-.rom-grid thead th:first-child:not([data-part]) { left: 0; z-index: 2; }
+.rom-grid thead th.corner { left: 0; z-index: 2; }
+
+/* Cells have only right and bottom borders, so with the names outside it the table needs a
+   line along its top and its left. */
+.rom-grid thead th[data-part="x"], .rom-grid th.corner { border-top: 1px solid var(--border); }
+.rom-grid tbody th[data-part="y"], .rom-grid th.corner { border-left: 1px solid var(--border); }
+
+/* The axes' names: the top one in a row above its labels, the side one written sideways in
+   a column before its labels. They're plain text on the page's background, with no borders,
+   so they read as titles rather than as part of the table. They scroll away with the values,
+   leaving the labels in view. */
+.rom-grid th.axis-name {
+  position: relative;
+  z-index: auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+  text-align: center;
+  cursor: default;
+}
+
+/* A long top name wraps at a set width, rather than making its columns wider. Its text sticks to the edges
+   of the scrolling area, so on a wide table it stays in view instead of sitting in the middle,
+   off screen. */
+.rom-grid th.axis-name.top { white-space: normal; }
+.rom-grid th.axis-name.top > span {
+  display: inline-block;
+  max-width: 14em; /* a long name wraps at this width */
+  position: sticky;
+  left: 0;
+  right: 0;
+}
+
+/* Text written sideways can't wrap to fit, so the side name is laid over its column rather
+   than in it: then a long name can't make the rows taller. One too long for the rows is cut
+   short with "...", and shown whole when the mouse is over it. */
+.rom-grid th.axis-name.side {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg); /* reads from the bottom up */
+  width: var(--side-name-width);
+}
+.rom-grid th.axis-name.side > span {
+  position: absolute;
+  inset: 0;
+  padding: 8px 0;
+  line-height: var(--side-name-width); /* written sideways, this is its width: centres it */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A table with no side axis is moved in by that column's width, so it lines up with one that
+   has it. */
+.rom-grid.no-side-axis { margin-left: var(--side-name-width); }
+
+/* Moved in, it no longer sits against the grid's own border, so it draws its own left line. */
+.rom-grid.no-side-axis .first-in-row { border-left: 1px solid var(--border); }
 
 /* A value that isn't saved yet: bold, with a mark in its top right corner. Its number keeps
    its own colour. */

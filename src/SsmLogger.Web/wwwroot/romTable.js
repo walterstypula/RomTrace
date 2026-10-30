@@ -52,7 +52,8 @@ export function renderRomTable(message) {
   const isSwitch = table.kind === "Switch";
   $("editTools").hidden = isSwitch || !table.editable;
   $("gridHelp").hidden = isSwitch || !table.editable;
-  $("axisCaption").textContent = isSwitch ? "" : describeAxes();
+  // The axes' names are in the grid; this says what the values themselves are.
+  $("valuesCaption").textContent = !isSwitch && table.units ? `Values: ${table.units}.` : "";
 
   // Keep what was selected when the same table comes back after a change.
   if (!sameTable || !selectionFits()) {
@@ -74,7 +75,7 @@ export function clearRomTable() {
   $("tableTitle").textContent = "No table open";
   $("tableInfo").textContent = "";
   $("tableDescription").textContent = "";
-  $("axisCaption").textContent = "";
+  $("valuesCaption").textContent = "";
   $("editTools").hidden = true;
   $("gridHelp").hidden = true;
   $("selectionInfo").textContent = "";
@@ -89,17 +90,10 @@ function describeTable() {
   return text;
 }
 
-// e.g. "Across: Engine Speed (rpm). Down: Engine Load (g/rev). Values: degrees."
-function describeAxes() {
-  const parts = [];
-  if (table.x) parts.push(`Across: ${nameWithUnits(table.x.name, table.x.units)}.`);
-  if (table.y) parts.push(`Down: ${nameWithUnits(table.y.name, table.y.units)}.`);
-  if (table.units) parts.push(`Values: ${table.units}.`);
-  return parts.join(" ");
-}
-
-function nameWithUnits(name, units) {
-  return units ? `${name} (${units})` : name;
+// e.g. "Engine Speed (rpm)". Some definitions give an axis no name: then just its units.
+function nameWithUnits(axis) {
+  if (!axis.name) return axis.units;
+  return axis.units ? `${axis.name} (${axis.units})` : axis.name;
 }
 
 // ---- Drawing ----
@@ -119,21 +113,46 @@ function drawGrid() {
 
   const grid = document.createElement("table");
   grid.className = "rom-grid";
+  // Without a side axis there's no column for its name, so the grid is moved in by the same
+  // amount: every table then starts the same distance from the left.
+  if (!table.y) grid.classList.add("no-side-axis");
 
+  // With a side axis, the grid has two columns before the values: the side axis's name,
+  // written sideways, then its labels.
   if (table.x) {
     const head = document.createElement("thead");
-    const row = document.createElement("tr");
-    if (table.y) row.append(document.createElement("th")); // the corner above the side axis
+
+    // The top axis's name, in a row of its own above its labels.
+    const nameRow = document.createElement("tr");
+    if (table.y) {
+      const blank = document.createElement("th");
+      blank.className = "axis-name";
+      blank.colSpan = 2;
+      nameRow.append(blank);
+    }
+    nameRow.append(makeAxisName(table.x, "top", table.sizeX));
+    head.append(nameRow);
+
+    const labelRow = document.createElement("tr");
+    if (table.y) {
+      const blank = document.createElement("th"); // above the side axis's name
+      blank.className = "axis-name";
+      const corner = document.createElement("th");
+      corner.className = "corner"; // above the side axis's labels
+      labelRow.append(blank, corner);
+    }
     table.x.labels.forEach((label, col) => {
-      row.append(makeCell("th", "x", col, 0, label, table.x.colours[col], changed));
+      labelRow.append(makeCell("th", "x", col, 0, label, table.x.colours[col], changed));
     });
-    head.append(row);
+    head.append(labelRow);
     grid.append(head);
   }
 
   const body = document.createElement("tbody");
   for (let row = 0; row < table.sizeY; row++) {
     const tr = document.createElement("tr");
+    // The side axis's name is one tall cell, next to all of its labels.
+    if (table.y && row === 0) tr.append(makeAxisName(table.y, "side", table.sizeY));
     if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], changed));
     for (let col = 0; col < table.sizeX; col++) {
       const index = row * table.sizeX + col;
@@ -147,6 +166,25 @@ function drawGrid() {
   markSelection();
 }
 
+// An axis's name and units, as a header cell as long as the axis: across the top, or down
+// the side.
+function makeAxisName(axis, where, length) {
+  const cell = document.createElement("th");
+  cell.className = `axis-name ${where}`;
+  // The text is in a span of its own, so the stylesheet can place it apart from the cell:
+  // kept in view on a wide table, or cut short down the side of a short one.
+  const text = document.createElement("span");
+  text.textContent = nameWithUnits(axis);
+  cell.append(text);
+  cell.title = text.textContent; // the whole name, when it's cut short
+  if (where === "top") {
+    cell.colSpan = length;
+  } else {
+    cell.rowSpan = length;
+  }
+  return cell;
+}
+
 // colour is like "#60a5fa", or "" or undefined for none (an axis with fixed labels, say).
 function makeCell(tag, part, col, row, text, colour, changed) {
   const cell = document.createElement(tag);
@@ -155,6 +193,8 @@ function makeCell(tag, part, col, row, text, colour, changed) {
   cell.dataset.col = col;
   cell.dataset.row = row;
   if (part !== "cells") cell.classList.add("axis");
+  // With no side axis, the first cell of each row is the table's left edge.
+  if (!table.y && col === 0) cell.classList.add("first-in-row");
   if (colour) {
     // Set as a CSS variable rather than as the colour itself, so the stylesheet can still
     // show picked cells in plain text.
