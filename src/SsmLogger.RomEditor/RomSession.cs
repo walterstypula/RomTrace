@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SsmLogger.Trace;
 
 namespace SsmLogger.RomEditor;
 
@@ -13,7 +14,9 @@ namespace SsmLogger.RomEditor;
 /// <see cref="RomTableMessage"/> for the table being shown, and a <see cref="RomErrorMessage"/>
 /// when something goes wrong.
 ///
-/// Commands run one at a time (_gate), so the fields need no other lock.
+/// Commands run one at a time (_gate), so the fields need no other lock, apart from the trace's.
+/// Rows of live values come in through <see cref="ShowLiveValues"/>, and each one is answered
+/// with a <see cref="RomTraceMessage"/>.
 /// </remarks>
 public sealed class RomSession
 {
@@ -40,6 +43,11 @@ public sealed class RomSession
     private readonly object _sentLock = new();
     private RomStateMessage _lastState;
     private RomTableMessage? _lastTable;    // null when no table is open
+
+    // Following the car across the table being shown. Live rows come on the reader's thread,
+    // not through _gate, so this has a lock of its own.
+    private readonly object _traceLock = new();
+    private TracedTable? _traced;           // null when no table is shown, or it's a switch
 
     /// <param name="definitionFolder">
     /// Where the definition JSON files are. Asked again each time a ROM is opened, so a change
@@ -182,6 +190,10 @@ public sealed class RomSession
 
             case "rom.saveAs":
                 SaveAs(command.File);
+                break;
+
+            case "rom.resetHeatMap":
+                ResetHeatMap();
                 break;
 
             default:
@@ -526,7 +538,7 @@ public sealed class RomSession
             X: AxisInfo(rom, table.XAxis, table.SizeX, "x", changed),
             Y: AxisInfo(rom, table.YAxis, table.SizeY, "y", changed),
             Cells: cells,
-            CellColours: HeatMap.ColoursFor(ReadAll(rom, table.Cells)),
+            CellColours: ValueColours.ColoursFor(ReadAll(rom, table.Cells)),
             Changed: changed,
             States: table.States.Select(state => state.Name).ToList(),
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
@@ -553,7 +565,7 @@ public sealed class RomSession
 
         bool editable = axis.Values is not null && axis.Values.Scaling.CanConvertBack;
         // No colours for an axis with fixed labels: it has no values to read.
-        List<string> colours = HeatMap.ColoursFor(ReadAll(rom, axis.Values));
+        List<string> colours = ValueColours.ColoursFor(ReadAll(rom, axis.Values));
         return new RomAxisInfo(axis.Name, axis.Units, labels, colours, editable, axis.LogParam);
     }
 
@@ -613,6 +625,8 @@ public sealed class RomSession
         {
             try
             {
+                // The trace first: if either fails, no table message goes out.
+                UpdateTrace(_rom, table);
                 tableMessage = BuildTable(_rom, table);
             }
             catch (Exception ex)
@@ -621,6 +635,11 @@ public sealed class RomSession
                 _status = "Couldn't show the table.";
                 SendError("Couldn't show the table", ex.Message, ex);
             }
+        }
+
+        if (tableMessage is null)
+        {
+            StopTrace();
         }
 
         RomStateMessage state;
@@ -646,6 +665,82 @@ public sealed class RomSession
                 Post(tableMessage);
             }
         }
+    }
+
+    /// <summary>
+    /// Shows where a row of live values puts the car in the table being shown, with the row's
+    /// values in the order to show them by it. Called for every row, on the reader's thread.
+    /// </summary>
+    public void ShowLiveValues(IReadOnlyList<LiveValue> row)
+    {
+        RomTraceMessage message;
+        lock (_traceLock)
+        {
+            if (_traced is null)
+            {
+                return;
+            }
+            TableTrace trace = _traced.Trace;
+            TracePoint? point = trace.Add(row);
+            // The hits are copied: the next row changes them while this message waits to be sent.
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
+        }
+        Post(message);
+    }
+
+    /// <summary>
+    /// Starts following the car across the table being shown. After a change to the same
+    /// table, it carries on with the new axis values, keeping its heat map.
+    /// </summary>
+    private void UpdateTrace(RomImage rom, TableDefinition table)
+    {
+        if (table.Kind == TableKind.Switch)
+        {
+            StopTrace();
+            return;
+        }
+
+        TracedAxis? x = TracedAxisFor(rom, table.XAxis);
+        TracedAxis? y = TracedAxisFor(rom, table.YAxis);
+        lock (_traceLock)
+        {
+            if (_traced is not null && _traced.RomNumber == _romNumber && _traced.Name == table.Name)
+            {
+                _traced.Trace.ChangeAxes(x, y);
+                return;
+            }
+
+            string units = table.Cells?.Scaling.Units ?? "";
+            var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
+            _traced = new TracedTable(_romNumber, table.Name, trace);
+        }
+    }
+
+    private void StopTrace()
+    {
+        lock (_traceLock)
+        {
+            _traced = null;
+        }
+    }
+
+    private void ResetHeatMap()
+    {
+        lock (_traceLock)
+        {
+            _traced?.Trace.ResetHits();
+        }
+        _status = "The heat map is starting again.";
+    }
+
+    // What the trace needs to know about an axis. One with fixed labels has no values to follow.
+    private static TracedAxis? TracedAxisFor(RomImage rom, Axis? axis)
+    {
+        if (axis is null)
+        {
+            return null;
+        }
+        return new TracedAxis(axis.LogParam, axis.Units, ReadAll(rom, axis.Values));
     }
 
     /// <summary>
@@ -677,4 +772,9 @@ public sealed class RomSession
     /// What was found out about the open ROM when it was opened.
     /// </summary>
     private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile);
+
+    /// <summary>
+    /// The table the car is being followed across, and which ROM it's in.
+    /// </summary>
+    private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace);
 }

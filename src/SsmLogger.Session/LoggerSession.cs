@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SsmLogger.Core;
 using SsmLogger.PluginApi;
 using SsmLogger.Profiles;
+using SsmLogger.Trace;
 
 namespace SsmLogger.Session;
 
@@ -115,6 +116,12 @@ public sealed class LoggerSession : IDisposable
     /// don't get that message.
     /// </summary>
     public event Action<UiMessage>? Send;
+
+    /// <summary>
+    /// Every row of live values as it's shown, on the reader's thread. Handlers must be quick:
+    /// the next row waits for them. If one throws, it's logged and reading carries on.
+    /// </summary>
+    public event Action<IReadOnlyList<LiveValue>>? RowShown;
 
     /// <summary>
     /// Raised when the user clicks Quit. The host should then stop, and dispose this session.
@@ -822,6 +829,42 @@ public sealed class LoggerSession : IDisposable
 
         _rowCount++;
         Post(new RowMessage(values, numbers, _rowCount / Math.Max(row.Elapsed.TotalSeconds, 0.001)));
+        TellRowShown(values, numbers);
+    }
+
+    /// <summary>
+    /// Hands a row to whoever listens to <see cref="RowShown"/>, with each value's parameter.
+    /// </summary>
+    private void TellRowShown(string[] values, double?[] numbers)
+    {
+        Action<IReadOnlyList<LiveValue>>? rowShown = RowShown;
+        if (rowShown is null)
+        {
+            return;
+        }
+
+        var liveValues = new List<LiveValue>();
+        for (int i = 0; i < values.Length; i++)
+        {
+            ILogParameter parameter = _shownParameters[i];
+            // Only ECU parameters have an ID to match a ROM table's axes.
+            string id = "";
+            if (parameter is Parameter ecuParameter)
+            {
+                id = ecuParameter.Id;
+            }
+            liveValues.Add(new LiveValue(id, parameter.Name, parameter.Units, values[i], numbers[i]));
+        }
+
+        try
+        {
+            rowShown(liveValues);
+        }
+        catch (Exception ex)
+        {
+            // Something that follows the rows went wrong. The live values mustn't stop for it.
+            _logger.LogWarning(ex, "Couldn't hand on a row of live values");
+        }
     }
 
     /// <summary>

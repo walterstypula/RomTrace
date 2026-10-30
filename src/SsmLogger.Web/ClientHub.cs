@@ -267,7 +267,7 @@ public sealed class ClientHub
     {
         try
         {
-            Broadcast(Serialize(message), canSkip: message is RowMessage);
+            Broadcast(Serialize(message), CanSkip(message));
         }
         catch (Exception ex)
         {
@@ -275,17 +275,27 @@ public sealed class ClientHub
         }
     }
 
-    // The same, for the ROM editor's messages. None of them can be skipped.
+    // The same, for the ROM editor's messages.
     private void SendRomMessageToPages(RomMessage message)
     {
         try
         {
-            Broadcast(Serialize(message), canSkip: false);
+            Broadcast(Serialize(message), CanSkip(message));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
         }
+    }
+
+    /// <summary>
+    /// Whether a page that has fallen behind can miss this message: a row of live values, or
+    /// the trace that goes with it. The next one comes straight after. Everything else must
+    /// arrive.
+    /// </summary>
+    internal static bool CanSkip(object message)
+    {
+        return message is RowMessage || message is RomTraceMessage;
     }
 
     private static async Task SendLoopAsync(WebSocket socket, ChannelReader<string> outbox, CancellationTokenSource stop)

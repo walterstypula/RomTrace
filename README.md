@@ -116,6 +116,11 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    never overwrites a file, so the one you opened stays as it was. After saving, Undo starts
    again from the saved file.
 
+While live values are coming in (from the Logger tab), the open table shows where the car is:
+a ring around the nearest cell, and a line through where it's been, which fades over half a
+minute. **Heat map** tints each cell by how often the car has been in it, from opening the
+table until **Reset heat map**. The latest values are below the table, the axes' first.
+
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
@@ -210,8 +215,10 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
 | `SsmLogger.Core`  | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
-| `SsmLogger.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core and Profiles. |
-| `SsmLogger.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core. |
+| `SsmLogger.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
+| `SsmLogger.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
+| `SsmLogger.Trace` | Follows the car across a ROM table from live values: where it is, and the heat map. Also whether two ways of writing units match. Uses nothing else. |
+| `SsmLogger.Trace.Tests` | Tests for the trace. |
 | `SsmLogger.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
 | `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session and RomEditor. |
 | `SsmLogger.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
@@ -260,9 +267,18 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
-| `HeatMap.cs`                | The colours of a table's values, blue (lowest) to red (highest).     |
+| `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |
+
+## Where to look in SsmLogger.Trace
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
+| `TableTrace.cs`             | Where a row of live values puts the car in a table, and the heat map. |
+| `AxisPosition.cs`           | Where a value falls along an axis, between two of its labels.        |
+| `UnitsMatch.cs`             | Whether a logged value's units are the ones a table uses.          |
+| `LiveValue.cs`              | One live value: its parameter, units, and value.                     |
 
 ## How the page and SsmLogger talk
 
@@ -274,7 +290,9 @@ whatever SsmLogger sends back:
 - a **state** message with everything on screen, whenever any of it changes,
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
-- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`).
+- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`),
+- a **romTrace** message for each row of live values, showing where the car is in the open
+  table (`romTrace.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead. `ClientHub` passes messages between them and every open page, so
@@ -286,7 +304,7 @@ only the answers use the wire. Even so:
 
 - `LiveDataReader.RunAsync` runs the read loop on a background thread with `Task.Run`.
 - Each row goes to `LoggerSession` on that thread. It writes the row to the CSV file, if
-  logging is on, and sends it to the page. The log file has a lock, because commands can
+  logging is on, and sends it to the page and to `RomSession` for the trace. The log file has a lock, because commands can
   switch logging on and off while rows arrive.
 - SsmLogger reads whenever something is connected and ticked. When the ticks change, or the
   connection it reads from is closed, the session cancels a `CancellationToken`. The loop

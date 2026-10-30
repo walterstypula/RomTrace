@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using SsmLogger.Core;
 using SsmLogger.Session;
 using SsmLogger.PluginApi;
+using SsmLogger.Trace;
 
 namespace SsmLogger.Tests;
 
@@ -1413,6 +1414,41 @@ public sealed class LoggerSessionTests : IDisposable
 
         Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
         Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task RowShown_HandsOnEachRow_WithTheParametersIds()
+    {
+        using LoggerSession session = CreateSession();
+        var rows = new ConcurrentQueue<IReadOnlyList<LiveValue>>();
+        session.RowShown += rows.Enqueue;
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: true));
+        DateTime giveUp = DateTime.UtcNow.AddSeconds(5);
+        while (rows.IsEmpty && DateTime.UtcNow < giveUp)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(rows.TryPeek(out IReadOnlyList<LiveValue>? row));
+        LiveValue speed = Assert.Single(row);
+        Assert.Equal("P103", speed.Id);
+        Assert.Equal("rpm", speed.Units);
+        Assert.NotNull(speed.Number);
+    }
+
+    [Fact]
+    public async Task RowShown_AHandlerThatThrows_DoesntStopTheLiveValues()
+    {
+        using LoggerSession session = CreateSession();
+        session.RowShown += _ => throw new InvalidOperationException("Broken.");
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: true));
+        // Rows keep coming after the first.
+        await WaitForAsync<RowMessage>(_ => _messages.OfType<RowMessage>().Count() >= 3);
+        Assert.True(LastState().Reading);
     }
 
     [Fact]

@@ -112,6 +112,11 @@
       </div>
       <p id="valuesCaption" class="muted"></p>
       <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
+      <div id="traceTools" class="toolbar" hidden>
+        <label class="switch" title="Tint each cell by how often the car has been in it"><input id="heatMap" type="checkbox" checked> Heat map</label>
+        <button id="resetHeatMap" type="button">Reset heat map</button>
+      </div>
+      <div id="traceValues"></div>
       <p id="gridHelp" class="muted" hidden>
         Click or drag to pick cells (Shift+arrows to stretch). Type a number and press Enter to set them,
         or + and − to step them (Ctrl with the number pad's keys for bigger steps). Double-click or F2 to change one;

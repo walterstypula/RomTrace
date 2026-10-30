@@ -16,6 +16,7 @@
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
+import { startTrace, drawTrace } from "./romTrace.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -65,6 +66,8 @@ export function renderRomTable(message) {
   // the car is.
   if (!sameTable) {
     send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: valuesToFollow() });
+    // A switch has no cells for the car to be in.
+    startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX);
   }
 
   // Keep what was selected when the same table comes back after a change.
@@ -76,6 +79,7 @@ export function renderRomTable(message) {
     drawSwitch();
   } else {
     drawGrid();
+    drawTrace();
   }
   showSelectionInfo();
 }
@@ -96,6 +100,7 @@ export function clearRomTable() {
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
   setGridTabStop(false);
+  startTrace("", 0);
 }
 
 function describeTable() {

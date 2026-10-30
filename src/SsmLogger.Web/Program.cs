@@ -51,6 +51,9 @@ var romSession = new RomSession(
     fileDialogs,
     loggerFactory);
 
+// Every row of live values also goes to the ROM tab, to show where the car is in the open table.
+session.RowShown += romSession.ShowLiveValues;
+
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {

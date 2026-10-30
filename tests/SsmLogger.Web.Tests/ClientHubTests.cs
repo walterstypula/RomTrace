@@ -225,6 +225,15 @@ public sealed class ClientHubTests : IAsyncLifetime
         Hub.RemoveOutbox(outbox);
     }
 
+    [Fact]
+    public void OnlyRows_AndTheTraceThatGoesWithThem_CanBeSkipped()
+    {
+        Assert.True(ClientHub.CanSkip(new RowMessage([], [], 10)));
+        Assert.True(ClientHub.CanSkip(new RomTraceMessage(1, "Timing", null, [], [])));
+        Assert.False(ClientHub.CanSkip(new ErrorMessage("Title", "Text")));
+        Assert.False(ClientHub.CanSkip(new RomErrorMessage("Title", "Text")));
+    }
+
     private async Task<WebSocket> ConnectAsync(string origin)
     {
         WebSocketClient client = _app.GetTestServer().CreateWebSocketClient();

@@ -1,3 +1,5 @@
+using SsmLogger.Trace;
+
 namespace SsmLogger.RomEditor;
 
 /// <summary>
@@ -18,6 +20,7 @@ namespace SsmLogger.RomEditor;
 /// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>
 /// <item>rom.undo, rom.redo: undo or redo the last change.</item>
 /// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
+/// <item>rom.resetHeatMap: start counting the open table's heat map again.</item>
 /// </list>
 /// File is a full path. With no File, SsmLogger shows the computer's own Open or Save As window
 /// (only where <see cref="RomStateMessage.CanPickFiles"/> says it can).
@@ -112,6 +115,16 @@ public sealed record RomTableMessage(
 /// <param name="LogParam">the logger parameter the axis follows, e.g. "P8" for engine speed, or null</param>
 /// <param name="Editable">false for an axis with fixed labels, or one whose definition can't turn values back into stored numbers</param>
 public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, IReadOnlyList<string> Colours, bool Editable, string? LogParam);
+
+/// <summary>
+/// Where the latest row of live values puts the car in the table being shown. Sent for every row.
+/// </summary>
+/// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
+/// <param name="Position">null when the row doesn't say (an axis's value isn't being read)</param>
+/// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
+/// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
+public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values)
+    : RomMessage("romTrace");
 
 /// <summary>
 /// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".

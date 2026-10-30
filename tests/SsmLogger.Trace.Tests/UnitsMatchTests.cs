@@ -1,6 +1,6 @@
-using SsmLogger.Session;
+using SsmLogger.Trace;
 
-namespace SsmLogger.Tests;
+namespace SsmLogger.Trace.Tests;
 
 public sealed class UnitsMatchTests
 {

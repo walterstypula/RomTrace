@@ -1,4 +1,4 @@
-namespace SsmLogger.Session;
+namespace SsmLogger.Trace;
 
 /// <summary>
 /// Whether a logged value's units are the units a ROM table uses for it. The two kinds of

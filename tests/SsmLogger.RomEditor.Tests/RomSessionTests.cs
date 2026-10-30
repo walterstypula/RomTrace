@@ -1,3 +1,5 @@
+using SsmLogger.Trace;
+
 namespace SsmLogger.RomEditor.Tests;
 
 public sealed class RomSessionTests : IDisposable
@@ -516,6 +518,80 @@ public sealed class RomSessionTests : IDisposable
 
         Assert.Equal("Another ROM was opened after this was sent, so it wasn't done.", LastError?.Text);
         Assert.Equal(["test.bin"], Directory.GetFiles(_testRom.Folder).Select(Path.GetFileName));
+    }
+
+    // Made-up live values: load and engine speed in the units the sample timing table uses.
+    private static List<LiveValue> LiveRow(double load, double speed)
+    {
+        return
+        [
+            new LiveValue("P9", "Coolant", "C", "80", 80),
+            new LiveValue("P2", "Engine Speed", "rpm", $"{speed}", speed),
+            new LiveValue("P1", "Engine Load", "g/rev", $"{load}", load),
+        ];
+    }
+
+    private RomTraceMessage LastTrace => _sent.OfType<RomTraceMessage>().Last();
+
+    [Fact]
+    public async Task ShowLiveValues_SaysWhereTheCarIsInTheOpenTable()
+    {
+        await OpenTimingAsync();
+
+        _session.ShowLiveValues(LiveRow(load: 1.25, speed: 1750));
+
+        RomTraceMessage trace = LastTrace;
+        Assert.Equal("Sample Timing", trace.Table);
+        Assert.Equal(LastTable.RomNumber, trace.RomNumber);
+        Assert.Equal(new TracePoint(1.5, 0.75, 2, 1), trace.Position);
+        Assert.Equal([0, 0, 0, 0, 0, 1], trace.Hits);
+        // The axes' values first, then the rest.
+        Assert.Equal(["P1", "P2", "P9"], trace.Values.Select(value => value.Id));
+    }
+
+    [Fact]
+    public async Task ShowLiveValues_WithNoTableOpen_OrASwitch_SendsNothing()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        _session.ShowLiveValues(LiveRow(1, 1000));
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Switch"));
+        _session.ShowLiveValues(LiveRow(1, 1000));
+
+        Assert.Empty(_sent.OfType<RomTraceMessage>());
+    }
+
+    [Fact]
+    public async Task TheHeatMap_IsKeptAfterAChange_AndStartsAgainOnReset_OrAnotherTable()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "y", Indexes: [0], Rows: [["1500"], ["2500"]]));
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal([2, 0, 0, 0, 0, 0], LastTrace.Hits);
+
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal([1, 0, 0, 0, 0, 0], LastTrace.Hits);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Row"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal([1, 0, 0, 0, 0, 0], LastTrace.Hits);
+    }
+
+    [Fact]
+    public async Task TheHeatMap_StartsAgain_WhenTheSameRomIsOpenedAgain()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+
+        await OpenTimingAsync();
+        _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
+
+        Assert.Equal([1, 0, 0, 0, 0, 0], LastTrace.Hits);
+        Assert.Equal(LastTable.RomNumber, LastTrace.RomNumber);
     }
 
     [Fact]

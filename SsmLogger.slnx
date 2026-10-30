@@ -6,6 +6,7 @@
     <Project Path="src/SsmLogger.Profiles/SsmLogger.Profiles.csproj" />
     <Project Path="src/SsmLogger.RomEditor/SsmLogger.RomEditor.csproj" />
     <Project Path="src/SsmLogger.Session/SsmLogger.Session.csproj" />
+    <Project Path="src/SsmLogger.Trace/SsmLogger.Trace.csproj" />
     <Project Path="src/SsmLogger.Web/SsmLogger.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -14,6 +15,7 @@
     <Project Path="tests/SsmLogger.RomEditor.Tests/SsmLogger.RomEditor.Tests.csproj" />
     <Project Path="tests/SsmLogger.TestPlugin/SsmLogger.TestPlugin.csproj" />
     <Project Path="tests/SsmLogger.Tests/SsmLogger.Tests.csproj" />
+    <Project Path="tests/SsmLogger.Trace.Tests/SsmLogger.Trace.Tests.csproj" />
     <Project Path="tests/SsmLogger.Web.Tests/SsmLogger.Web.Tests.csproj" />
   </Folder>
 </Solution>

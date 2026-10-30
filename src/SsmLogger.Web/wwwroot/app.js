@@ -7,7 +7,8 @@
 //   { type: "row", values, numbers, rowsPerSecond }  one row of live values, in the order of
 //       state.shown: as text to show, and as numbers (null for no value) for min/max and gauges.
 //   { type: "error", title, text }  something the user should see straight away.
-//   { type: "romState", ... } and { type: "romTable", ... }  the ROM tab; see rom.js and romTable.js.
+//   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
+//       tab; see rom.js, romTable.js and romTrace.js.
 // To SsmLogger: { type: "connect", cable: "COM3" } and so on; see the send() calls.
 
 import { $ } from "./dom.js";
@@ -20,6 +21,7 @@ import { openSettings, setUpSettingsDialog } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
+import { showTrace, setUpTrace } from "./romTrace.js";
 
 let state = null;                // the last state message
 
@@ -42,6 +44,9 @@ function receive(message) {
       break;
     case "romTable":
       renderRomTable(message);
+      break;
+    case "romTrace":
+      showTrace(message);
       break;
   }
 }
@@ -149,5 +154,6 @@ setUpSettingsDialog();
 setUpErrorDialog();
 setUpRomButtons();
 setUpRomGrid();
+setUpTrace();
 setUpTabButtons();
 connect(receive);

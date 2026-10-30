@@ -10,7 +10,7 @@ namespace SsmLogger.RomEditor;
 /// The definitions don't say how low or high a table's values can go, so the colours run from
 /// the lowest value in the table to the highest.
 /// </remarks>
-public static class HeatMap
+public static class ValueColours
 {
     // The colours, lowest value first, as red, green and blue from 0 to 255. A value between
     // two of them gets a blend of the two. The numbers are drawn in these colours on a dark page,

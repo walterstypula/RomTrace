@@ -700,6 +700,13 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 /* Each number is drawn in its own colour, which the page puts in --value-colour. */
 .rom-grid .coloured { color: var(--value-colour); }
 
+/* The heat map: a cell is tinted by how often the car has been in it, which the page puts in
+   --heat (1 for the most visited cell). */
+.rom-grid .heat { background: rgb(248 113 113 / calc(var(--heat) * 0.4)); }
+
+/* A light ring around the cell the car is nearest to now. */
+.rom-grid .trace-cell { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
+
 /* Picked cells have plain text, so it can be read on the blue. This rule comes after the
    ones above so it wins. */
 .rom-grid .selected { background: var(--selected); color: var(--text); }
@@ -721,6 +728,34 @@ input.cell-editor {
   border: 2px solid var(--accent);
   border-radius: 0;
 }
+
+/* The line where the car has been, over the values but under the axes that stay in view
+   (it comes after the values, so the same z-index puts it above them). Clicks go through it
+   to the cells. */
+.trace-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.trace-line line { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+
+/* The line would cross the text box while a value is typed in, so it's hidden till then. */
+#romGrid:has(.cell-editor) .trace-line { display: none; }
+
+#traceTools { margin-top: 8px; }
+
+/* The latest live values, below the table. */
+#traceValues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#traceValues .muted { margin-right: 4px; }
 
 /* The small box for Ctrl+F, Ctrl+U and Ctrl+M, just below the active cell. Above everything
    in the grid, the axes that stay in view among them. */

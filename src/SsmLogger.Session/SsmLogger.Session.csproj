@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SsmLogger.Core\SsmLogger.Core.csproj" />
     <ProjectReference Include="..\SsmLogger.Profiles\SsmLogger.Profiles.csproj" />
+    <ProjectReference Include="..\SsmLogger.Trace\SsmLogger.Trace.csproj" />
   </ItemGroup>
 
   <ItemGroup>
