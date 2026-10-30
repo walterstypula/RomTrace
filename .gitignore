@@ -5,3 +5,10 @@ obj/
 
 # The parameter definitions hold RomRaider's data and aren't part of this repo. See README.md.
 logger.json
+
+# So do the ECU definitions the ROM editor uses, as XML or converted to JSON.
+ecu_defs.xml
+ecu_defs.json
+
+# A temporary folder for test runs, when TEMP is pointed inside the repo.
+.tmp/

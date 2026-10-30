@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using SsmLogger.RomEditor;
 using SsmLogger.Session;
 
 namespace SsmLogger.Web.Tests;
@@ -18,6 +19,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     private const string GoodOrigin = "http://localhost:5280";
 
     private readonly string _folder = Directory.CreateTempSubdirectory("SsmLoggerWeb").FullName;
+    private readonly WaitingFileDialogs _dialogs = new();
     private LoggerSession _session = null!;
     private WebApplication _app = null!;
 
@@ -27,11 +29,13 @@ public sealed class ClientHubTests : IAsyncLifetime
         string settingsPath = Path.Combine(_folder, "settings.json");
         new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [] }.Save(settingsPath);
         _session = new LoggerSession(settingsPath);
+        var romSession = new RomSession(() => _folder, _dialogs);
 
         // The same setup as Program.cs, but in memory.
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(_session);
+        builder.Services.AddSingleton(romSession);
         builder.Services.AddSingleton<ClientHub>();
         _app = builder.Build();
         _app.UseWebSockets();
@@ -41,6 +45,7 @@ public sealed class ClientHubTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        _dialogs.UserCancels.Set(); // closes any window a test left open
         await _app.StopAsync();
         await _app.DisposeAsync();
         _session.Dispose();
@@ -63,20 +68,69 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task APageFromSsmLogger_GetsTheStateFirst()
+    public async Task APageFromSsmLogger_GetsTheStateFirst_ThenTheRomState()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
 
-        string first = await ReceiveAsync(socket);
+        Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+    }
 
-        Assert.Equal("state", TypeOf(first));
+    [Fact]
+    public async Task ANewPage_DoesntSendTheRomStateToThePagesAlreadyOpen()
+    {
+        using WebSocket first = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(first);
+
+        using WebSocket second = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(second);
+
+        // The first page gets the logger's state again (harmless), but no ROM state: that
+        // would close a value it was typing into a table. Then the reply to its own command.
+        Assert.Equal("state", TypeOf(await ReceiveAsync(first)));
+        await SendAsync(first, "{\"type\":\"rom.undo\"}");
+        Assert.Equal("error", TypeOf(await ReceiveAsync(first)));
+    }
+
+    [Fact]
+    public async Task ARomCommand_ReachesTheRomEditor()
+    {
+        string romPath = Path.Combine(_folder, "test.bin");
+        File.WriteAllBytes(romPath, new byte[16]);
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // No definition in the folder has this ROM, so it can't be opened, but the ROM editor says so.
+        await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.open", file = romPath }));
+
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, opening
+        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
+        string state = await ReceiveAsync(socket);
+        using JsonDocument json = JsonDocument.Parse(state);
+        Assert.Equal("Couldn't open the ROM.", json.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task ABadRomCommand_IsIgnored()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // indexes should be a list of numbers.
+        await SendAsync(socket, "{\"type\":\"rom.set\",\"indexes\":\"all\"}");
+        // Then a good one. With no ROM open it can't undo, and says so.
+        await SendAsync(socket, "{\"type\":\"rom.undo\"}");
+
+        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal(WebSocketState.Open, socket.State);
     }
 
     [Fact]
     public async Task ACommand_ReachesTheSession_AndTheNewStateComesBack()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveAsync(socket); // the state every page gets first
+        await ReceiveFirstMessagesAsync(socket);
 
         await SendAsync(socket, "{\"type\":\"refreshCables\"}");
 
@@ -84,12 +138,31 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhileTheOpenWindowIsShowing_ThePagesOtherCommandsStillRun()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, "{\"type\":\"rom.open\"}");
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, waiting for the window
+        Assert.True(_dialogs.OpenWindowShowing.Wait(TimeSpan.FromSeconds(5)));
+
+        await SendAsync(socket, "{\"type\":\"refreshCables\"}");
+        Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
+
+        // Once the user cancels, the ROM editor says it's finished.
+        _dialogs.UserCancels.Set();
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
     public async Task BadMessages_AreIgnored_AndThePageStaysConnected()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveAsync(socket);
+        await ReceiveFirstMessagesAsync(socket);
 
         await SendAsync(socket, "not json");
+        await SendAsync(socket, "{}");
         // A list that's missing (null) is refused, not taken as empty. Settings must stay as they are.
         await SendAsync(socket, "{\"type\":\"saveSettings\",\"settings\":{\"logFolder\":\"x\",\"definitionFolders\":null,\"pluginFolders\":[]}}");
         await SendAsync(socket, "{\"type\":\"refreshCables\"}");
@@ -113,7 +186,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     public async Task APageThatCloses_IsForgotten_AndGetsAnAnswer()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveAsync(socket);
+        await ReceiveFirstMessagesAsync(socket);
         Assert.Equal(1, Hub.PageCount);
 
         // CloseAsync waits for the hub to answer the close.
@@ -147,12 +220,19 @@ public sealed class ClientHubTests : IAsyncLifetime
         return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
     }
 
+    // Every page gets the logger's state and the ROM editor's state first.
+    private static async Task ReceiveFirstMessagesAsync(WebSocket socket)
+    {
+        await ReceiveAsync(socket);
+        await ReceiveAsync(socket);
+    }
+
     private static async Task SendAsync(WebSocket socket, string text)
     {
         await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
     }
 
-    // Every message from SsmLogger has a "type": state, row or error.
+    // Every message from SsmLogger has a "type", like state, row, romState or error.
     private static string? TypeOf(string message)
     {
         using JsonDocument json = JsonDocument.Parse(message);

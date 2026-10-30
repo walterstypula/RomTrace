@@ -20,6 +20,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal([AppSettings.ConfigFolder], settings.DefinitionFolders);
         Assert.Equal([Path.Combine(AppSettings.ConfigFolder, "plugins")], settings.PluginFolders);
         Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
+        Assert.Equal(Path.Combine(AppSettings.ConfigFolder, "ecu"), settings.RomDefinitionFolder);
         Assert.True(settings.FastPolling);
         Assert.False(settings.LogRawPackets);
     }
@@ -42,6 +43,7 @@ public sealed class AppSettingsTests : IDisposable
             LogFolder = @"D:\Logs",
             DefinitionFolders = [@"D:\Mine", @"~\.ssmlogger"],
             PluginFolders = [@"D:\Plugins", @"E:\More plugins"],
+            RomDefinitionFolder = @"~\.ssmlogger\ecu",
             FastPolling = false,
             ShowSimulator = false,
             LogRawPackets = true,
@@ -53,6 +55,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(saved.LogFolder, loaded.LogFolder);
         Assert.Equal(saved.DefinitionFolders, loaded.DefinitionFolders);
         Assert.Equal(saved.PluginFolders, loaded.PluginFolders);
+        Assert.Equal(saved.RomDefinitionFolder, loaded.RomDefinitionFolder);
         Assert.False(loaded.FastPolling);
         Assert.False(loaded.ShowSimulator);
         Assert.True(loaded.LogRawPackets);

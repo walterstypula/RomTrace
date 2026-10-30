@@ -120,6 +120,13 @@ public sealed class LoggerSession : IDisposable
     public event Action? QuitRequested;
 
     /// <summary>
+    /// The settings in use now, for other parts of SsmLogger to read, from any thread. Saving
+    /// settings swaps in a whole new object, so the folders read from it are all old or all new,
+    /// never a mix.
+    /// </summary>
+    public AppSettings Settings => _settings;
+
+    /// <summary>
     /// Sends everything the UI shows right now through <see cref="Send"/>, for a UI that has
     /// just connected. (Every UI gets it, which does no harm: it's the same as what they show.)
     /// </summary>
@@ -955,6 +962,11 @@ public sealed class LoggerSession : IDisposable
         if (settings is null || string.IsNullOrWhiteSpace(settings.LogFolder))
         {
             SendError("No log folder", "Pick a folder to save log files in.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(settings.RomDefinitionFolder))
+        {
+            SendError("No ECU definitions folder", "Pick the folder the ROM editor's definitions are in.");
             return;
         }
 

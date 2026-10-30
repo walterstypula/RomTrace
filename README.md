@@ -73,6 +73,43 @@ again:
 They're JSON files in `.ssmlogger/profiles` in your home folder, one per profile, and
 `last-used.txt`, which names the profile SsmLogger starts with.
 
+## ROM editor
+
+The **ROM** tab in the top bar opens a ROM file, changes its tables, and saves it as a new
+file. It doesn't flash the car. Live values keep coming in while it's showing.
+
+It needs the ECU definitions, which aren't included here. Convert RomRaider's ECU definitions
+(see [Credits](#credits)) to JSON with the RomDefsXmlToJson tool
+([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)), into the ECU
+definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#settings)).
+
+1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere. On Windows it shows the
+   usual Open window; on macOS and Linux you type the file's full path. SsmLogger finds its
+   definition by the ID in the ROM, and shows the car and whether its checksums are good.
+2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
+   by name, and **Modified only** shows only the ones you've changed (they have a dot).
+3. Change values in the grid:
+   - Click or drag to pick cells (Shift+click or Shift+arrows to stretch the selection). The
+     axes can be picked and changed the same way, when the definition allows it.
+   - Type a number and press Enter to set them all. Double-click, Enter or F2 changes the
+     one you're on. Escape leaves it as it was.
+   - The number pad's **+** and **-** step them by the definition's small step, Ctrl with them
+     by the big one. (The other - key starts a negative number.)
+   - **Set**, **Add** and **× %** use the number in the box: × % with 105 makes them 5% bigger.
+   - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
+   - Ctrl+Z and Ctrl+Y undo and redo.
+
+   A value is stored as a whole number of steps, so it becomes the nearest one the ROM can
+   hold, and never goes beyond what it can store. Changed values are in colour; hover over
+   one to see what it was. A switch (on or off, or a few choices) is a set of buttons.
+4. **Save as...** saves it as a new file, with its checksums fixed: in the Save As window on
+   Windows, or by its full path elsewhere. It suggests a name next to the ROM you opened. It
+   never overwrites a file, so the one you opened stays as it was. After saving, Undo starts
+   again from the saved file.
+
+Opening another ROM or quitting asks first if there are changes that aren't saved.
+
+
 ## Settings
 
 **Settings...** says where SsmLogger finds things. It saves them in `.ssmlogger/settings.json`
@@ -84,6 +121,7 @@ edit by hand.
 | Log folder              | `Documents\SsmLogger`                 | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.ssmlogger`           | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.ssmlogger\plugins`   | The plugins in all of them are loaded, when SsmLogger starts. If two folders have a plugin with the same name, the earlier folder's is used. |
+| ECU definitions folder  | `C:\Users\<you>\.ssmlogger\ecu`       | The ECU definitions, as JSON. Its subfolders are looked in too, after it. |
 | Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
@@ -94,6 +132,7 @@ variables like `%USERPROFILE%`:
   "logFolder": "D:\\Logs",
   "definitionFolders": [ "~\\.ssmlogger", "D:\\Definitions" ],
   "pluginFolders": [ "~\\.ssmlogger\\plugins" ],
+  "romDefinitionFolder": "~\\.ssmlogger\\ecu",
   "fastPolling": true,
   "showSimulator": false,
   "logRawPackets": false
@@ -163,7 +202,9 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-------------------|------------------------------------------------------------------------|
 | `SsmLogger.Core`  | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
 | `SsmLogger.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core and Profiles. |
-| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session. |
+| `SsmLogger.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core. |
+| `SsmLogger.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
+| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session and RomEditor. |
 | `SsmLogger.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
@@ -196,8 +237,22 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-----------------------------|----------------------------------------------------------------------|
 | `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
-| `AppSettings.cs`            | The settings: where logger.json, plugins and log files are.          |
+| `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are. |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
+
+## Where to look in SsmLogger.RomEditor
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
+| `RomSession.cs`             | Everything the ROM tab does, without the UI. **Read this one first.** |
+| `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |
+| `RomDefinitionFinder.cs`    | Finds the definition whose ID is in the ROM, and the ones it's based on. |
+| `TableResolver.cs`          | Joins a ROM's tables with the ones they're based on.                 |
+| `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
+| `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
+| `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
+| `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
+| `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |
 
 ## How the page and SsmLogger talk
 
@@ -208,10 +263,12 @@ whatever SsmLogger sends back:
 
 - a **state** message with everything on screen, whenever any of it changes,
 - a **row** message for each row of live values,
-- an **error** message when something goes wrong.
+- an **error** message when something goes wrong,
+- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`).
 
-`LoggerSession` handles the commands, one at a time. `ClientHub` passes messages between it
-and every open page, so two tabs show the same thing.
+`LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
+go to `RomSession` instead. `ClientHub` passes messages between them and every open page, so
+two tabs show the same thing.
 
 Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. Fast polling (on by
 default) sends the request once, and then the ECU keeps sending fresh answers by itself, so
@@ -262,6 +319,12 @@ maintained by the community in [Merp/SubaruDefs](https://github.com/Merp/SubaruD
 None of that data is in this repo. You convert the definitions to `logger.json` yourself with
 the LoggerXmlToJson tool, and the tests use `tests\SsmLogger.Tests\TestData\sample-logger.json`, a
 tiny hand-written file in the same format.
+
+The ROM editor uses RomRaider's ECU definitions (`ecu_defs.xml` and the like) the same way:
+you convert them with the RomDefsXmlToJson tool, and the tests use a made-up ROM and
+`tests\SsmLogger.RomEditor.Tests\TestData\sample-rom-defs.json`. How the checksums work, and
+how the definitions are read, was checked against RomRaider's source; none of its code is
+copied here.
 
 Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering
 that made the SSM protocol and these definitions public.

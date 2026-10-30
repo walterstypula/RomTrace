@@ -1,0 +1,121 @@
+namespace SsmLogger.RomEditor;
+
+/// <summary>
+/// Something the user did on the ROM tab, for the ROM editor to do. <see cref="Type"/> says
+/// what; the other fields are filled in only for the commands that use them.
+/// </summary>
+/// <remarks>
+/// The commands:
+/// <list type="bullet">
+/// <item>rom.open (File): open a ROM file. Unsaved changes to the ROM that
+/// was open are lost, so the page asks the user first.</item>
+/// <item>rom.openTable (Table): show a table.</item>
+/// <item>rom.set (Table, Part, Indexes, Value): set the cells to a value.</item>
+/// <item>rom.add (Table, Part, Indexes, Amount): add to the cells.</item>
+/// <item>rom.multiply (Table, Part, Indexes, Amount): multiply the cells by a percentage (105 is 5% more).</item>
+/// <item>rom.step (Table, Part, Indexes, Amount, Coarse): move the cells up or down Amount steps.</item>
+/// <item>rom.paste (Table, Part, Indexes, Rows): paste rows of text with their top left at the first index.</item>
+/// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>
+/// <item>rom.undo, rom.redo: undo or redo the last change.</item>
+/// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
+/// </list>
+/// File is a full path. With no File, SsmLogger shows the computer's own Open or Save As window
+/// (only where <see cref="RomStateMessage.CanPickFiles"/> says it can).
+/// RomNumber is the <see cref="RomStateMessage.RomNumber"/> of the ROM a change is meant for.
+/// If another ROM has been opened since, the change is refused rather than made to that one.
+/// The page sends it with every change, undo, redo and save.
+/// Part is "cells", "x" (the axis across the top) or "y" (the axis down the side). Indexes
+/// count along the part row by row: cell (x, y) of a table is y * width + x.
+/// </remarks>
+public sealed record RomCommand(
+    string Type,
+    string? File = null,
+    string? Table = null,
+    string? Part = null,
+    List<int>? Indexes = null,
+    string? Value = null,
+    double? Amount = null,
+    bool Coarse = false,
+    List<List<string>>? Rows = null,
+    string? State = null,
+    int? RomNumber = null);
+
+/// <summary>
+/// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
+/// </summary>
+public abstract record RomMessage(string Type);
+
+/// <summary>
+/// Everything the ROM tab shows, apart from the open table. Sent whenever any of it changes.
+/// </summary>
+public sealed record RomStateMessage(
+    bool CanPickFiles,                      // SsmLogger shows the computer's Open and Save As windows itself
+    int RomNumber,                          // goes up by one each time a ROM is opened (0 before the first)
+    OpenRomInfo? Rom,                      // null until a ROM is opened
+    IReadOnlyList<RomTableInfo> Tables,     // the open ROM's tables
+    string? OpenTable,                      // the table being shown, if any
+    bool CanUndo,
+    bool CanRedo,
+    bool Busy,                              // opening a ROM, or waiting in an Open or Save As window; wait before sending more
+    string Status)                          // a line of text about what's going on
+    : RomMessage("romState");
+
+/// <summary>
+/// The open ROM.
+/// </summary>
+/// <param name="Car">e.g. "2005 USDM Subaru Forester XT MT"</param>
+/// <param name="DefinitionFile">the definition file used, e.g. "metric\ecu_defs.json"</param>
+/// <param name="Checksums">what its checksums were like when it was opened or last saved</param>
+/// <param name="Unsaved">it has changes that aren't saved yet</param>
+/// <param name="SuggestedSavePath">the full path Save As suggests: "&lt;name&gt;-changed.bin", next to it</param>
+public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved);
+
+/// <summary>
+/// One table in the list. Kind is "3D", "2D" or "Switch".
+/// </summary>
+public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified);
+
+/// <summary>
+/// The table being shown, with its values as text to show. Sent when it's opened, and after
+/// every change.
+/// </summary>
+/// <remarks>
+/// <see cref="Cells"/> go row by row, <see cref="SizeX"/> to a row. A switch has no cells; it
+/// has <see cref="States"/>, and the one it's in is <see cref="State"/> (null if its bytes
+/// match none of them).
+/// </remarks>
+public sealed record RomTableMessage(
+    int RomNumber,                          // the ROM this table is in, as in RomStateMessage
+    string Name,
+    string Kind,
+    string Category,
+    string Description,
+    string Units,
+    bool Editable,
+    int SizeX,
+    int SizeY,
+    RomAxisInfo? X,
+    RomAxisInfo? Y,
+    IReadOnlyList<string> Cells,
+    IReadOnlyList<ChangedValue> Changed,    // values that differ from the file, and what they were
+    IReadOnlyList<string> States,
+    string? State,
+    double FineIncrement,
+    double CoarseIncrement)
+    : RomMessage("romTable");
+
+/// <summary>
+/// An axis: its labels as text, one per row or column.
+/// </summary>
+/// <param name="Editable">false for an axis with fixed labels, or one whose definition can't turn values back into stored numbers</param>
+public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, bool Editable);
+
+/// <summary>
+/// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".
+/// </summary>
+public sealed record ChangedValue(string Part, int Index, string Original);
+
+/// <summary>
+/// Something went wrong that the user should see straight away.
+/// </summary>
+public sealed record RomErrorMessage(string Title, string Text) : RomMessage("error");

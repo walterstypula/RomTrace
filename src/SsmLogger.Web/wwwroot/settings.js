@@ -1,5 +1,5 @@
-// The settings dialog: where log files go, where to find logger.json and device plugins, and
-// fast polling. SsmLogger saves them when the user clicks OK.
+// The settings dialog: where log files go, where to find logger.json, device plugins and the
+// ECU definitions, and fast polling. SsmLogger saves them when the user clicks OK.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -9,6 +9,7 @@ export function openSettings(state) {
   $("logFolder").value = settings.logFolder;
   fillFolderList($("definitionFolders"), settings.definitionFolders);
   fillFolderList($("pluginFolders"), settings.pluginFolders);
+  $("romDefinitionFolder").value = settings.romDefinitionFolder;
   $("fastPolling").checked = settings.fastPolling;
   $("settingsPath").textContent = state.settingsPath;
   // Closing with Esc leaves returnValue as it was, so clear the last "save" or it would save again.
@@ -24,6 +25,7 @@ export function setUpSettingsDialog() {
         logFolder: $("logFolder").value.trim(),
         definitionFolders: folderListValues($("definitionFolders")),
         pluginFolders: folderListValues($("pluginFolders")),
+        romDefinitionFolder: $("romDefinitionFolder").value.trim(),
         fastPolling: $("fastPolling").checked,
       },
     });

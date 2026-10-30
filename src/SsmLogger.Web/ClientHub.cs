@@ -2,18 +2,22 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using SsmLogger.RomEditor;
 using SsmLogger.Session;
 
 namespace SsmLogger.Web;
 
 /// <summary>
-/// Connects web pages to the <see cref="LoggerSession"/>: commands come in over each page's
-/// WebSocket, and every message from the session goes out to every open page.
+/// Connects web pages to the <see cref="LoggerSession"/> and the <see cref="RomSession"/>:
+/// commands come in over each page's WebSocket, and every message from either session goes out
+/// to every open page.
 /// </summary>
 /// <remarks>
 /// Messages are JSON text. Each page has an outbox and a loop that sends from it, because a
-/// WebSocket can only send one message at a time while the session sends from several
+/// WebSocket can only send one message at a time while the sessions send from several
 /// threads (rows come from the reader's thread).
+///
+/// Commands whose type starts with "rom." are for the ROM editor; the rest are for the logger.
 /// </remarks>
 public sealed class ClientHub
 {
@@ -28,17 +32,20 @@ public sealed class ClientHub
     internal const int MaxWaitingMessages = 100;
 
     private readonly LoggerSession _session;
+    private readonly RomSession _romSession;
     private readonly CancellationToken _stopping;   // SsmLogger is shutting down
     private readonly ILogger<ClientHub> _logger;
     private readonly Lock _lock = new();
     private readonly List<Channel<string>> _outboxes = [];
 
-    public ClientHub(LoggerSession session, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
+    public ClientHub(LoggerSession session, RomSession romSession, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
     {
         _session = session;
+        _romSession = romSession;
         _stopping = lifetime.ApplicationStopping;
         _logger = logger;
         _session.Send += SendToPages;
+        _romSession.Send += SendRomMessageToPages;
     }
 
     /// <summary>
@@ -86,10 +93,15 @@ public sealed class ClientHub
         // Join the broadcasts first, then ask the session to send its state to everyone. The
         // session sends states in the order it makes them, so this page's first state can't be
         // overtaken by an older one. (A few rows may arrive before it; the page skips those.)
+        // The ROM editor's last state goes to this page only: sent to every page, it would
+        // close a value half typed into a table in another tab.
         Channel<string> outbox = AddOutbox();
         await _session.SendStateAsync();
+        _romSession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
 
         Task sending = SendLoopAsync(socket, outbox.Reader, stop);
+        Channel<RomCommand> romCommands = Channel.CreateUnbounded<RomCommand>();
+        _ = RunRomCommandsAsync(romCommands.Reader);
         try
         {
             while (true)
@@ -100,20 +112,7 @@ public sealed class ClientHub
                     break; // the page closed the socket
                 }
 
-                Command? command;
-                try
-                {
-                    command = JsonSerializer.Deserialize<Command>(json, IncomingJson);
-                }
-                catch (JsonException)
-                {
-                    continue; // not something our page sends; ignore it
-                }
-
-                if (command is not null)
-                {
-                    await _session.RunAsync(command);
-                }
+                await RunCommandAsync(json, romCommands.Writer);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
@@ -122,6 +121,9 @@ public sealed class ClientHub
         }
         finally
         {
+            // Not waited for: an Open window left showing mustn't stop the page closing, or
+            // SsmLogger quitting. The loop ends once the command it's running finishes.
+            romCommands.Writer.TryComplete();
             RemoveOutbox(outbox);
             await sending;
         }
@@ -137,6 +139,81 @@ public sealed class ClientHub
             {
                 // It went away first. Nothing to do.
             }
+        }
+    }
+
+    /// <summary>
+    /// Hands a command from a page to the session it's for. Anything that isn't a command our
+    /// page sends is ignored.
+    /// </summary>
+    private async Task RunCommandAsync(string json, ChannelWriter<RomCommand> romCommands)
+    {
+        try
+        {
+            string? type = CommandType(json);
+            if (type is null)
+            {
+                return;
+            }
+
+            if (type.StartsWith("rom.", StringComparison.Ordinal))
+            {
+                RomCommand? romCommand = JsonSerializer.Deserialize<RomCommand>(json, IncomingJson);
+                if (romCommand is not null)
+                {
+                    romCommands.TryWrite(romCommand);
+                }
+            }
+            else
+            {
+                Command? command = JsonSerializer.Deserialize<Command>(json, IncomingJson);
+                if (command is not null)
+                {
+                    await _session.RunAsync(command);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Not something our page sends; ignore it.
+        }
+    }
+
+    /// <summary>
+    /// The command's "type", or null if it has none (like {}).
+    /// </summary>
+    /// <remarks>
+    /// Only the type is read here, so each command is then read once, as the kind it is.
+    /// </remarks>
+    private static string? CommandType(string json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (!root.TryGetProperty("type", out JsonElement type) || type.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return type.GetString();
+    }
+
+    /// <summary>
+    /// Runs one page's ROM commands, one after another in the order they came.
+    /// </summary>
+    /// <remarks>
+    /// A loop of its own, because a ROM command can take a long time: the Open and Save As
+    /// windows wait for the user. The page's other commands, like Quit, mustn't wait behind it.
+    /// </remarks>
+    private async Task RunRomCommandsAsync(ChannelReader<RomCommand> romCommands)
+    {
+        await foreach (RomCommand command in romCommands.ReadAllAsync())
+        {
+            await _romSession.RunAsync(command);
         }
     }
 
@@ -198,6 +275,19 @@ public sealed class ClientHub
         }
     }
 
+    // The same, for the ROM editor's messages. None of them can be skipped.
+    private void SendRomMessageToPages(RomMessage message)
+    {
+        try
+        {
+            Broadcast(Serialize(message), canSkip: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
+        }
+    }
+
     private static async Task SendLoopAsync(WebSocket socket, ChannelReader<string> outbox, CancellationTokenSource stop)
     {
         try
@@ -238,5 +328,6 @@ public sealed class ClientHub
         }
     }
 
-    private static string Serialize(UiMessage message) => JsonSerializer.Serialize(message, message.GetType(), OutgoingJson);
+    // By the message's own type, so all of its fields are written, not just the base record's.
+    private static string Serialize(object message) => JsonSerializer.Serialize(message, message.GetType(), OutgoingJson);
 }

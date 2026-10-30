@@ -1,0 +1,99 @@
+namespace SsmLogger.RomEditor.Tests;
+
+public sealed class RomImageTests : IDisposable
+{
+    private readonly TestRom _testRom = new();
+    private readonly RomImage _rom;
+    private readonly TableDefinition _timing;
+
+    public RomImageTests()
+    {
+        _rom = _testRom.Open();
+        _timing = _rom.FindTable("Sample Timing")!;
+    }
+
+    public void Dispose() => _testRom.Dispose();
+
+    private double Cell(int index) => _rom.ReadValue(_timing.Cells!, index);
+
+    [Fact]
+    public void ANewlyOpenedRom_HasNothingChanged()
+    {
+        Assert.False(_rom.HasUnsavedChanges);
+        Assert.False(_rom.CanUndo);
+        Assert.False(_rom.CanRedo);
+        Assert.False(_rom.IsModified(_timing));
+    }
+
+    [Fact]
+    public void AChange_MarksTheCellAndTheTable_AndKeepsTheOriginalValue()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [2], 12);
+
+        Assert.True(_rom.HasUnsavedChanges);
+        Assert.True(_rom.IsModified(_timing));
+        Assert.False(_rom.IsModified(_rom.FindTable("Sample Limit")!));
+        Assert.True(_rom.IsChanged(_timing.Cells!, 2));
+        Assert.False(_rom.IsChanged(_timing.Cells!, 1));
+        Assert.Equal(12, Cell(2));
+        Assert.Equal(10, _rom.ReadOriginalValue(_timing.Cells!, 2));
+    }
+
+    [Fact]
+    public void AChangeToAnAxis_MarksTheTableToo()
+    {
+        ValueEditor.Set(_rom, _timing.XAxis!.Values!, [0], 0.75);
+
+        Assert.True(_rom.IsModified(_timing));
+    }
+
+    [Fact]
+    public void UndoAndRedo_GoBackAndForwardAWholeEditAtATime()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [0, 1], 1);
+        ValueEditor.Add(_rom, _timing.Cells!, [1], 2);
+
+        _rom.Undo();
+        Assert.Equal([1, 1], [Cell(0), Cell(1)]);
+        Assert.True(_rom.CanRedo);
+
+        _rom.Undo();
+        Assert.Equal([0, 5], [Cell(0), Cell(1)]);
+        Assert.False(_rom.CanUndo);
+        Assert.False(_rom.HasUnsavedChanges);
+        Assert.False(_rom.IsModified(_timing));
+
+        _rom.Redo();
+        _rom.Redo();
+        Assert.Equal([1, 3], [Cell(0), Cell(1)]);
+        Assert.False(_rom.CanRedo);
+    }
+
+    [Fact]
+    public void ANewEditAfterUndo_CantBeRedoneOver()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 1);
+        _rom.Undo();
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 2);
+
+        Assert.False(_rom.CanRedo);
+    }
+
+    [Fact]
+    public void AnEditThatChangesNothing_IsntAnUndoStep()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [1], 5);
+
+        Assert.False(_rom.CanUndo);
+    }
+
+    [Fact]
+    public void ChangingAValueBack_LeavesNothingUnsaved()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [1], 6);
+        ValueEditor.Set(_rom, _timing.Cells!, [1], 5);
+
+        Assert.False(_rom.HasUnsavedChanges);
+        Assert.True(_rom.CanUndo);
+    }
+}

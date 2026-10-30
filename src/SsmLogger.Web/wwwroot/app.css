@@ -24,6 +24,8 @@
   --error-text: #8a1c1c;
   --notice-bg: #fff4d6;
   --notice-text: #6b4e00;
+  --selected: #dbe7fe;         /* picked cells in the ROM grid */
+  --changed: #b45309;          /* the text of a ROM value that isn't saved yet */
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
 }
 
@@ -49,6 +51,8 @@
     --error-text: #fecaca;
     --notice-bg: #3d3214;
     --notice-text: #fde68a;
+    --selected: #1e3a6e;
+    --changed: #fbbf24;
     --shadow: 0 1px 3px rgb(0 0 0 / 40%);
   }
 }
@@ -74,6 +78,8 @@
   --error-text: #fecaca;
   --notice-bg: #3d3214;
   --notice-text: #fde68a;
+  --selected: #1e3a6e;
+  --changed: #fbbf24;
   --shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
@@ -558,6 +564,133 @@ fieldset > label:not(.switch) { display: block; margin-bottom: 6px; }
 .folders .folder input { flex: 1; }
 
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+
+/* ---- Logger and ROM tabs ---- */
+
+.tabs { display: inline-flex; gap: 4px; }
+
+.tabs button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--panel-alt);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* ---- ROM tab ---- */
+
+main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
+
+/* The tables are buttons, but look like rows of a list. */
+#romTables .table-item {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#romTables .table-item.open {
+  background: var(--selected);
+  font-weight: 600;
+}
+
+#romInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; } /* a long path wraps */
+
+#tableFilter { flex: 1; min-width: 8em; }
+
+#romTables {
+  flex: 1;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+#romTables summary {
+  padding: 5px 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#romTables .table-item { padding-left: 22px; }
+
+/* A dot on tables, and their category, that have changes not saved yet. */
+#romTables .table-item.modified::before,
+#romTables details.modified > summary::after {
+  content: "●";
+  color: var(--changed);
+  margin: 0 6px;
+}
+
+#romTablePane { min-width: 0; }
+#tableDescription { margin: 0 0 8px; white-space: pre-wrap; }
+#axisCaption { margin: 0 0 6px; font-size: 12px; }
+#editValue { width: 8em; }
+#gridHelp { margin: 8px 0 0; font-size: 12px; }
+
+#romGrid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.rom-grid {
+  width: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.rom-grid td, .rom-grid th {
+  position: relative; /* for the text box that opens over a cell */
+  min-width: 4.5em;
+  padding: 3px 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: cell;
+}
+
+.rom-grid tbody tr:nth-child(even) { background: none; }
+
+/* The axes stay in view while the values scroll: the top one by the generic th rule, and the
+   side one here. The corner stays above both. */
+.rom-grid th { background: var(--panel-alt); color: var(--text); font-weight: 600; }
+.rom-grid tbody th { position: sticky; left: 0; z-index: 1; }
+.rom-grid thead th:first-child:not([data-part]) { left: 0; z-index: 2; }
+
+.rom-grid .selected { background: var(--selected); }
+.rom-grid .active { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rom-grid .changed { color: var(--changed); font-weight: 700; }
+
+input.cell-editor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 0 6px;
+  text-align: right;
+  border: 2px solid var(--accent);
+  border-radius: 0;
+}
+
+.switch-states { padding: 12px; }
+.switch-states label { display: block; padding: 4px 0; cursor: pointer; }
 
 /* ---- Narrow windows: the panes go one above the other ---- */
 

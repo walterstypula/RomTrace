@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SAMPLE ECU DEFINITION FILE. Written by hand for RomDefsXmlToJson's tests. Not real ECU data. -->
+<roms>
+  <rom base="TESTBASE">
+    <romid>
+      <xmlid>TEST0001</xmlid>
+      <internalidaddress>2000</internalidaddress>
+      <internalidstring>TEST0001</internalidstring>
+      <ecuid>1234567890</ecuid>
+      <year>99</year>
+      <market>XDM</market>
+      <make>Sample</make>
+      <model>Testcar</model>
+      <submodel>GT</submodel>
+      <transmission>MT</transmission>
+      <memmodel>SH7055</memmodel>
+      <flashmethod>sample</flashmethod>
+      <filesize>1kb</filesize>
+      <checksummodule>subarudbw</checksummodule>
+    </romid>
+    <table name="Sample Timing" storageaddress="100" sizex="3" sizey="2">
+      <table type="X Axis" storageaddress="0xe0" elements="3" />
+      <table type="Y Axis" storageaddress="F0" />
+    </table>
+    <table name="Sample Timing " storageaddress="140" />
+    DONE
+    <table name="Sample Switch" storageaddress="1A0" />
+    <table name="Checksum Fix" storageaddress="300" />
+    <table name="Sample Limit" address="1B0" level="4" />
+  </rom>
+  <rom>
+    <romid>
+      <xmlid>TESTBASE</xmlid>
+    </romid>
+    <table type="3D" name="Sample Timing" category="Ignition Timing" storagetype="uint8" endian="big" sizex="3" sizey="2" userlevel="1" logparam="E1">
+      <scaling units="degrees" expression="(x*.3515625)-20" to_byte="(x+20)/.3515625" format="0.00" fineincrement=".35" coarseincrement="1" />
+      <table type="X Axis" name="Engine Load" storagetype="float" endian="little" logparam="P1">
+        <scaling units="g/rev" expression="x" to_byte="x" format="0.00" fineincrement=".01" coarseincrement=".1" />
+      </table>
+      <table type="Y Axis" name="Engine Speed" storagetype="uint16" endian="big" logparam="P2" units="">
+        <scalin name="Metric" units="RPM" expression="x*.1953125" to_byte="x/.1953125" format="#" fineincrement="50" coarseincrement="100" />
+        <scaling name="Standard" units="RPM" expression="x*.1953125" to_byte="x/.1953125" format="#" fineincrement="50" coarseincrement="100" />
+      </table>
+      <description>Made-up timing, with "quotes" &amp; ° in it.</description>
+    </table>
+    <table type="2D" name="Sample Limit" category="Limits" storagetype="int16" endian="little" sizey="2" userlevel="4" beforeram="true">
+      <scaling units="kPa" expression="x/10" to_byte="x*10" format="0.0" fineincrement=".1" coarseincrement="1" />
+      <table type="Static Y Axis" name="Limit" sizey="2">
+        <data>Low</data>
+        <data> High </data>
+      </table>
+    </table>
+    <table type="Static X Axis" name="Static Speeds" sizex="2" logparam="P2">
+      <data>100</data>
+      <data>200</data>
+    </table>
+    <table type="Switch" name="Sample Switch" category="Switches" sizey="2">
+      <description>Turns the made-up thing on.</description>
+      <state name="on" data="00 01" />
+      <state name="off" data="00 00" />
+    </table>
+    <table type="2D" name="Checksum Fix" category="Checksum Fix" storagetype="uint32" endian="big" sizey="24" userlevel="5" />
+  </rom>
+</roms>

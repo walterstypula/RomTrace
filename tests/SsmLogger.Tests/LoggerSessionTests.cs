@@ -635,6 +635,18 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveSettings_WithoutAnEcuDefinitionsFolder_IsRefused()
+    {
+        using LoggerSession session = CreateSession();
+        string folderBefore = AppSettings.Load(SettingsPath).RomDefinitionFolder;
+
+        await session.RunAsync(new Command("saveSettings", Settings: new AppSettings { LogFolder = _folder, RomDefinitionFolder = " " }));
+
+        Assert.Equal("No ECU definitions folder", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
+        Assert.Equal(folderBefore, AppSettings.Load(SettingsPath).RomDefinitionFolder);
+    }
+
+    [Fact]
     public async Task LogFolderThatCantBeUsed_SaysSo_AndReadingCarriesOn()
     {
         // A log folder inside a file can't be made, like one on a drive that isn't there.

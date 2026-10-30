@@ -1,0 +1,483 @@
+// The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it.
+//
+// From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
+// editable, sizeX, sizeY, x, y, cells, changed, states, state, fineIncrement, coarseIncrement }.
+//
+// Every change sends the table's romNumber, so SsmLogger can refuse it if another ROM has
+// been opened since.
+//
+// The grid has three parts: "cells", "x" (the axis across the top) and "y" (the axis down the
+// side). A selection is a rectangle inside one part. Each value in a part has an index,
+// counting row by row: in the cells, (col, row) is row * sizeX + col. That's how SsmLogger
+// counts them too.
+
+import { $ } from "./dom.js";
+import { send } from "./connection.js";
+
+let table = null;        // the last romTable message, or null when no table is shown
+let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
+let dragging = false;    // the mouse button is down, picking cells
+let editor = null;       // the text box for typing a value into a cell, while it's open
+let busy = false;        // SsmLogger is opening a ROM, or waiting in an Open or Save As window
+
+// While SsmLogger is busy, the table stays on show but can't be changed: a change would only
+// be made after the busy command, which may have opened another ROM.
+export function setRomTableBusy(isBusy) {
+  busy = isBusy;
+  if (busy) closeEditor();
+}
+
+// Sends a command that changes the ROM, unless SsmLogger is busy.
+function sendChange(type, fields) {
+  if (busy) {
+    $("romStatus").textContent = "Wait until SsmLogger has finished, then try again.";
+    return;
+  }
+  send(type, { romNumber: table.romNumber, ...fields });
+}
+
+export function renderRomTable(message) {
+  const sameTable = table?.name === message.name;
+  table = message;
+  closeEditor();
+
+  $("tableTitle").textContent = table.name;
+  $("tableInfo").textContent = describeTable();
+  $("tableDescription").textContent = table.description;
+  $("tableDescription").hidden = table.description === "";
+
+  const isSwitch = table.kind === "Switch";
+  $("editTools").hidden = isSwitch || !table.editable;
+  $("gridHelp").hidden = isSwitch || !table.editable;
+  $("axisCaption").textContent = isSwitch ? "" : describeAxes();
+
+  // Keep what was selected when the same table comes back after a change.
+  if (!sameTable || !selectionFits()) {
+    selection = isSwitch ? null : { part: "cells", startCol: 0, startRow: 0, endCol: 0, endRow: 0 };
+  }
+
+  if (isSwitch) {
+    drawSwitch();
+  } else {
+    drawGrid();
+  }
+  showSelectionInfo();
+}
+
+export function clearRomTable() {
+  table = null;
+  selection = null;
+  closeEditor();
+  $("tableTitle").textContent = "No table open";
+  $("tableInfo").textContent = "";
+  $("tableDescription").textContent = "";
+  $("axisCaption").textContent = "";
+  $("editTools").hidden = true;
+  $("gridHelp").hidden = true;
+  $("selectionInfo").textContent = "";
+  $("romGrid").replaceChildren();
+}
+
+function describeTable() {
+  let text = table.kind === "Switch" ? "Switch" : `${table.kind} · ${table.sizeX} × ${table.sizeY}`;
+  if (table.category) text += ` · ${table.category}`;
+  if (!table.editable) text += " · can't be changed";
+  return text;
+}
+
+// e.g. "Across: Engine Speed (rpm). Down: Engine Load (g/rev). Values: degrees."
+function describeAxes() {
+  const parts = [];
+  if (table.x) parts.push(`Across: ${nameWithUnits(table.x.name, table.x.units)}.`);
+  if (table.y) parts.push(`Down: ${nameWithUnits(table.y.name, table.y.units)}.`);
+  if (table.units) parts.push(`Values: ${table.units}.`);
+  return parts.join(" ");
+}
+
+function nameWithUnits(name, units) {
+  return units ? `${name} (${units})` : name;
+}
+
+// ---- Drawing ----
+
+function drawGrid() {
+  const changed = new Map();
+  for (const value of table.changed) {
+    changed.set(`${value.part}:${value.index}`, value.original);
+  }
+
+  const grid = document.createElement("table");
+  grid.className = "rom-grid";
+
+  if (table.x) {
+    const head = document.createElement("thead");
+    const row = document.createElement("tr");
+    if (table.y) row.append(document.createElement("th")); // the corner above the side axis
+    table.x.labels.forEach((label, col) => {
+      row.append(makeCell("th", "x", col, 0, label, changed));
+    });
+    head.append(row);
+    grid.append(head);
+  }
+
+  const body = document.createElement("tbody");
+  for (let row = 0; row < table.sizeY; row++) {
+    const tr = document.createElement("tr");
+    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], changed));
+    for (let col = 0; col < table.sizeX; col++) {
+      tr.append(makeCell("td", "cells", col, row, table.cells[row * table.sizeX + col], changed));
+    }
+    body.append(tr);
+  }
+  grid.append(body);
+
+  $("romGrid").replaceChildren(grid);
+  markSelection();
+}
+
+function makeCell(tag, part, col, row, text, changed) {
+  const cell = document.createElement(tag);
+  cell.textContent = text;
+  cell.dataset.part = part;
+  cell.dataset.col = col;
+  cell.dataset.row = row;
+  if (part !== "cells") cell.classList.add("axis");
+
+  const original = changed.get(`${part}:${indexOf(part, col, row)}`);
+  if (original !== undefined) {
+    cell.classList.add("changed");
+    cell.title = `Was ${original}`;
+  }
+  return cell;
+}
+
+// A switch is on or off (or one of a few states): one radio button for each.
+function drawSwitch() {
+  const list = document.createElement("div");
+  list.className = "switch-states";
+  for (const state of table.states) {
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "switchState";
+    input.checked = state === table.state;
+    input.disabled = !table.editable;
+    input.onchange = () => sendChange("rom.setSwitch", { table: table.name, state });
+    const label = document.createElement("label");
+    label.append(input, " ", state);
+    list.append(label);
+  }
+  if (table.state === null) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Its bytes in this ROM match none of these.";
+    list.append(note);
+  }
+  $("romGrid").replaceChildren(list);
+}
+
+function markSelection() {
+  for (const cell of $("romGrid").querySelectorAll("[data-part]")) {
+    const col = Number(cell.dataset.col);
+    const row = Number(cell.dataset.row);
+    cell.classList.toggle("selected", isSelected(cell.dataset.part, col, row));
+    cell.classList.toggle("active", isActive(cell.dataset.part, col, row));
+  }
+  showSelectionInfo();
+}
+
+function showSelectionInfo() {
+  if (!selection) {
+    $("selectionInfo").textContent = "";
+    return;
+  }
+  const indexes = selectedIndexes();
+  if (indexes.length === 1) {
+    $("selectionInfo").textContent = `Selected: ${valueOf(selection.part, indexes[0])}`;
+  } else {
+    $("selectionInfo").textContent = `${indexes.length} selected`;
+  }
+}
+
+// ---- The selection ----
+
+// How many columns and rows a part has.
+function sizeOf(part) {
+  if (part === "x") return { cols: table.sizeX, rows: 1 };
+  if (part === "y") return { cols: 1, rows: table.sizeY };
+  return { cols: table.sizeX, rows: table.sizeY };
+}
+
+function indexOf(part, col, row) {
+  return row * sizeOf(part).cols + col;
+}
+
+function valueOf(part, index) {
+  if (part === "x") return table.x.labels[index];
+  if (part === "y") return table.y.labels[index];
+  return table.cells[index];
+}
+
+function canChange(part) {
+  if (!table.editable) return false;
+  if (part === "x") return table.x?.editable === true;
+  if (part === "y") return table.y?.editable === true;
+  return true;
+}
+
+function bounds() {
+  return {
+    left: Math.min(selection.startCol, selection.endCol),
+    right: Math.max(selection.startCol, selection.endCol),
+    top: Math.min(selection.startRow, selection.endRow),
+    bottom: Math.max(selection.startRow, selection.endRow),
+  };
+}
+
+function isSelected(part, col, row) {
+  if (!selection || selection.part !== part) return false;
+  const b = bounds();
+  return col >= b.left && col <= b.right && row >= b.top && row <= b.bottom;
+}
+
+// The cell the keyboard is on: the corner of the selection that moves.
+function isActive(part, col, row) {
+  return selection?.part === part && selection.endCol === col && selection.endRow === row;
+}
+
+function selectionFits() {
+  if (!selection) return false;
+  if (selection.part === "x" && !table.x) return false;
+  if (selection.part === "y" && !table.y) return false;
+  const size = sizeOf(selection.part);
+  return Math.max(selection.startCol, selection.endCol) < size.cols
+    && Math.max(selection.startRow, selection.endRow) < size.rows;
+}
+
+function selectedIndexes() {
+  const b = bounds();
+  const indexes = [];
+  for (let row = b.top; row <= b.bottom; row++) {
+    for (let col = b.left; col <= b.right; col++) {
+      indexes.push(indexOf(selection.part, col, row));
+    }
+  }
+  return indexes;
+}
+
+function select(part, col, row, extend) {
+  if (extend && selection?.part === part) {
+    selection.endCol = col;
+    selection.endRow = row;
+  } else {
+    selection = { part, startCol: col, startRow: row, endCol: col, endRow: row };
+  }
+  markSelection();
+}
+
+function moveBy(cols, rows, extend) {
+  const size = sizeOf(selection.part);
+  const col = Math.min(Math.max(selection.endCol + cols, 0), size.cols - 1);
+  const row = Math.min(Math.max(selection.endRow + rows, 0), size.rows - 1);
+  select(selection.part, col, row, extend);
+  activeCell()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function selectAll() {
+  const size = sizeOf(selection.part);
+  selection = { part: selection.part, startCol: 0, startRow: 0, endCol: size.cols - 1, endRow: size.rows - 1 };
+  markSelection();
+}
+
+function activeCell() {
+  return $("romGrid").querySelector(".active");
+}
+
+// ---- Changing values ----
+
+// Sends a change for the selected values. Says so on the page, instead of sending, when the
+// selection can't be changed.
+function sendEdit(type, fields) {
+  if (!table || !selection) return;
+  if (!canChange(selection.part)) {
+    $("romStatus").textContent = selection.part === "cells"
+      ? "This table can't be changed."
+      : "This axis can't be changed.";
+    return;
+  }
+  sendChange(type, { table: table.name, part: selection.part, indexes: selectedIndexes(), ...fields });
+}
+
+function step(amount, coarse) {
+  sendEdit("rom.step", { amount, coarse });
+}
+
+// The number in the toolbar's box, or null (and a message) if it isn't one.
+function toolbarNumber() {
+  const text = $("editValue").value.trim();
+  const number = Number(text);
+  if (text === "" || Number.isNaN(number)) {
+    $("romStatus").textContent = "Type a number in the box first.";
+    $("editValue").focus();
+    return null;
+  }
+  return number;
+}
+
+// A text box over the active cell. Enter sets every selected value to what's typed; Escape,
+// or clicking away, leaves them as they were.
+function openEditor(startText) {
+  closeEditor(); // only ever one
+  const cell = activeCell();
+  if (busy || !cell || !canChange(selection.part)) return;
+
+  editor = document.createElement("input");
+  editor.type = "text";
+  editor.inputMode = "decimal";
+  editor.className = "cell-editor";
+  editor.value = startText;
+  editor.setAttribute("aria-label", "New value");
+  editor.onkeydown = event => {
+    event.stopPropagation(); // these keys are for the text box, not the grid
+    if (event.key === "Enter") {
+      const text = editor.value.trim();
+      closeEditor();
+      if (text !== "") sendEdit("rom.set", { value: text });
+      $("romGrid").focus();
+    } else if (event.key === "Escape") {
+      closeEditor();
+      $("romGrid").focus();
+    }
+  };
+  editor.onblur = () => closeEditor();
+  cell.append(editor);
+  editor.focus();
+  editor.setSelectionRange(editor.value.length, editor.value.length);
+}
+
+function closeEditor() {
+  if (!editor) return;
+  const closing = editor;
+  editor = null; // first, because removing it fires blur, which comes back here
+  closing.remove();
+}
+
+// ---- Copy and paste, as tab-separated text like Excel's ----
+
+function selectionAsText() {
+  const b = bounds();
+  const lines = [];
+  for (let row = b.top; row <= b.bottom; row++) {
+    const values = [];
+    for (let col = b.left; col <= b.right; col++) {
+      values.push(valueOf(selection.part, indexOf(selection.part, col, row)));
+    }
+    lines.push(values.join("\t"));
+  }
+  return lines.join("\r\n");
+}
+
+// Text from Excel is rows on lines, with tabs between the values, and usually a line break at the end.
+function textAsRows(text) {
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines.map(line => line.split("\t"));
+}
+
+function gridHasFocus() {
+  return table !== null && selection !== null && document.activeElement === $("romGrid");
+}
+
+// ---- Mouse and keyboard ----
+
+function onMouseDown(event) {
+  // A click in the text box moves the caret there. Selecting the cell would close the box,
+  // losing what was typed.
+  if (editor && event.target === editor) return;
+  const cell = event.target.closest("[data-part]");
+  if (!cell || !selection || event.button !== 0) return;
+  event.preventDefault(); // no text selection while dragging
+  $("romGrid").focus();
+  select(cell.dataset.part, Number(cell.dataset.col), Number(cell.dataset.row), event.shiftKey);
+  dragging = true;
+}
+
+function onMouseOver(event) {
+  if (!dragging) return;
+  const cell = event.target.closest("[data-part]");
+  if (cell && cell.dataset.part === selection.part) {
+    select(selection.part, Number(cell.dataset.col), Number(cell.dataset.row), true);
+  }
+}
+
+function onKeyDown(event) {
+  if (!table || !selection) return;
+  const ctrl = event.ctrlKey || event.metaKey;
+  const key = event.key;
+
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (arrows[key]) {
+    moveBy(arrows[key][0], arrows[key][1], event.shiftKey);
+  } else if (ctrl && key.toLowerCase() === "z") {
+    sendChange("rom.undo", {});
+  } else if (ctrl && key.toLowerCase() === "y") {
+    sendChange("rom.redo", {});
+  } else if (ctrl && key.toLowerCase() === "a") {
+    selectAll();
+  } else if (event.code === "NumpadAdd") {
+    // Only the number pad's + and - step, so the other - key can start a negative number.
+    step(1, ctrl);
+  } else if (event.code === "NumpadSubtract") {
+    step(-1, ctrl);
+  } else if (key === "Enter" || key === "F2") {
+    openEditor(valueOf(selection.part, indexOf(selection.part, selection.endCol, selection.endRow)));
+  } else if (!ctrl && /^[0-9.-]$/.test(key)) {
+    openEditor(key); // typing a number starts a new value
+  } else {
+    return; // not one of ours: let the browser have it (Ctrl+C and Ctrl+V among them)
+  }
+  event.preventDefault();
+}
+
+export function setUpRomGrid() {
+  const grid = $("romGrid");
+  grid.addEventListener("mousedown", onMouseDown);
+  grid.addEventListener("mouseover", onMouseOver);
+  grid.addEventListener("dblclick", event => {
+    // A double-click in the text box picks a word in it, as usual.
+    if (editor && event.target === editor) return;
+    if (event.target.closest("[data-part]") && selection) {
+      openEditor(valueOf(selection.part, indexOf(selection.part, selection.endCol, selection.endRow)));
+    }
+  });
+  grid.addEventListener("keydown", onKeyDown);
+  document.addEventListener("mouseup", () => { dragging = false; });
+
+  // Copy and paste come to the whole page, so only take them while the grid has the focus.
+  document.addEventListener("copy", event => {
+    if (!gridHasFocus()) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", selectionAsText());
+  });
+  document.addEventListener("paste", event => {
+    if (!gridHasFocus()) return;
+    event.preventDefault();
+    const rows = textAsRows(event.clipboardData.getData("text/plain"));
+    if (rows.length === 0) return;
+    // The pasted values go with their top left at the selection's top left.
+    const b = bounds();
+    sendEdit("rom.paste", { rows, indexes: [indexOf(selection.part, b.left, b.top)] });
+  });
+
+  $("setCells").onclick = () => {
+    const number = toolbarNumber();
+    if (number !== null) sendEdit("rom.set", { value: String(number) });
+  };
+  $("addCells").onclick = () => {
+    const number = toolbarNumber();
+    if (number !== null) sendEdit("rom.add", { amount: number });
+  };
+  $("multiplyCells").onclick = () => {
+    const number = toolbarNumber();
+    if (number !== null) sendEdit("rom.multiply", { amount: number });
+  };
+}

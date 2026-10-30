@@ -7,16 +7,19 @@
 //   { type: "row", values, numbers, rowsPerSecond }  one row of live values, in the order of
 //       state.shown: as text to show, and as numbers (null for no value) for min/max and gauges.
 //   { type: "error", title, text }  something the user should see straight away.
+//   { type: "romState", ... } and { type: "romTable", ... }  the ROM tab; see rom.js and romTable.js.
 // To SsmLogger: { type: "connect", cable: "COM3" } and so on; see the send() calls.
 
 import { $ } from "./dom.js";
 import { connect, send, quit } from "./connection.js";
-import { setUpThemeButtons, setUpViewButtons } from "./choices.js";
+import { setUpThemeButtons, setUpViewButtons, setUpTabButtons } from "./choices.js";
 import { renderParameters, applyFilter } from "./parameters.js";
 import { renderLive, useLiveView, resetMinMax, showRow } from "./live.js";
 import { renderProfiles, setUpProfileButtons } from "./profiles.js";
 import { openSettings, setUpSettingsDialog } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
+import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
+import { renderRomTable, setUpRomGrid } from "./romTable.js";
 
 let state = null;                // the last state message
 
@@ -33,6 +36,12 @@ function receive(message) {
       break;
     case "error":
       showError(message.title, message.text);
+      break;
+    case "romState":
+      renderRomState(message);
+      break;
+    case "romTable":
+      renderRomTable(message);
       break;
   }
 }
@@ -126,7 +135,9 @@ $("filter").oninput = applyFilter;
 $("tickedOnly").onchange = applyFilter;
 $("resetMinMax").onclick = resetMinMax;
 $("quit").onclick = () => {
-  if (!confirm("Stop SsmLogger? This closes any log file and disconnects everything.")) return;
+  let question = "Stop SsmLogger? This closes any log file and disconnects everything.";
+  if (romHasUnsavedChanges()) question += " The ROM's changes that aren't saved will be lost.";
+  if (!confirm(question)) return;
   quit();
 };
 
@@ -137,4 +148,7 @@ setUpViewButtons(useLiveView);
 setUpProfileButtons();
 setUpSettingsDialog();
 setUpErrorDialog();
+setUpRomButtons();
+setUpRomGrid();
+setUpTabButtons();
 connect(receive);

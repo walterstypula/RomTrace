@@ -1,0 +1,95 @@
+{
+  "formatVersion": 1,
+  "roms": [
+    {
+      "base": "TESTMID",
+      "romId": { "xmlId": "TEST0001", "internalIdAddress": "10", "internalIdString": "TEST0001", "year": "99", "market": "XDM", "make": "Sample", "model": "Testcar", "subModel": "GT", "transmission": "MT", "fileSize": "1kb" },
+      "tables": [
+        {
+          "name": "Sample Timing",
+          "storageAddress": "100",
+          "tables": [
+            { "type": "X Axis", "storageAddress": "0xE0" },
+            { "type": "Y Axis", "storageAddress": "f0" }
+          ]
+        },
+        { "name": "sample switch", "storageAddress": "1A0" },
+        { "name": "Sample Limit", "storageAddress": "0x1B0" },
+        {
+          "name": "Sample Row",
+          "storageAddress": "1C0",
+          "tables": [{ "type": "X Axis", "storageAddress": "1C8" }]
+        },
+        { "name": "Bad Table", "storageAddress": "1D0" },
+        { "name": "Bad Formula", "storageAddress": "1D8" },
+        { "name": "Sample Scalar", "storageAddress": "1E0" },
+        { "name": "Sample Read Only", "storageAddress": "1F0" },
+        { "name": "Checksum Fix", "storageAddress": "300" },
+        { "name": "Past The End", "storageAddress": "3FF" }
+      ]
+    },
+    {
+      "base": "TESTBASE",
+      "romId": { "xmlId": "TESTMID" },
+      "tables": [
+        { "name": "Sample Limit", "description": "Changed in the middle." },
+        { "type": "2D", "name": "Sample Scalar", "category": "Scalars", "storageType": "float", "endian": "big", "sizeY": 1,
+          "scalings": [{ "units": "ratio", "expression": "x", "toByte": "x", "format": "0.00", "fineIncrement": 0.25, "coarseIncrement": 1 }] }
+      ]
+    },
+    {
+      "romId": { "xmlId": "TESTBASE" },
+      "tables": [
+        {
+          "type": "3D",
+          "name": "Sample Timing",
+          "category": "Timing",
+          "storageType": "uint8",
+          "endian": "big",
+          "sizeX": 3,
+          "sizeY": 2,
+          "logParam": "E1",
+          "scalings": [{ "units": "degrees", "expression": "(x*.5)-10", "toByte": "(x+10)/.5", "format": "0.0", "fineIncrement": 0.2, "coarseIncrement": 2 }],
+          "description": "Made-up timing.",
+          "tables": [
+            { "type": "X Axis", "name": "Engine Load", "storageType": "float", "endian": "little", "logParam": "P1",
+              "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00", "fineIncrement": 0.01, "coarseIncrement": 0.1 }] },
+            { "type": "Y Axis", "name": "Engine Speed", "storageType": "uint16", "endian": "big", "logParam": "P2",
+              "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "#", "fineIncrement": 50, "coarseIncrement": 100 }] }
+          ]
+        },
+        {
+          "type": "2D",
+          "name": "Sample Limit",
+          "category": "Limits",
+          "storageType": "int16",
+          "endian": "little",
+          "sizeY": 2,
+          "scalings": [{ "units": "kPa", "expression": "x/10", "toByte": "x*10", "format": "0.0", "fineIncrement": 0.1, "coarseIncrement": 1 }],
+          "tables": [{ "type": "Static Y Axis", "name": "Limit", "data": ["Low", "High"] }]
+        },
+        {
+          "type": "2D",
+          "name": "Sample Row",
+          "storageType": "uint8",
+          "sizeY": 3,
+          "tables": [
+            { "type": "X Axis", "name": "Gear", "storageType": "uint8",
+              "scalings": [{ "units": "gear", "expression": "x/10", "toByte": "x*10", "format": "0" }] }
+          ]
+        },
+        { "type": "Switch", "name": "Sample Switch", "category": "Switches", "sizeY": 2,
+          "states": [{ "name": "on", "data": "00 01" }, { "name": "off", "data": "00 00" }] },
+        { "type": "1D", "name": "Bad Table" },
+        { "type": "2D", "name": "Bad Formula", "sizeY": 1,
+          "scalings": [{ "units": "count", "expression": "x*y", "toByte": "x", "format": "0" }] },
+        { "type": "2D", "name": "Sample Read Only", "sizeY": 1,
+          "scalings": [{ "units": "count", "expression": "x", "format": "0" }] },
+        { "type": "Switch", "name": "Checksum Fix", "category": "Checksum Fix", "sizeY": 24,
+          "states": [{ "name": "on", "data": "00 00 00 00 00 00 00 00 5A A5 A5 5A 00 00 00 00 00 00 00 00 5A A5 A5 5A" }] },
+        { "type": "2D", "name": "Past The End", "storageType": "uint16", "sizeY": 1 },
+        { "type": "2D", "name": "Not In This Rom", "sizeY": 4 }
+      ]
+    }
+  ]
+}

@@ -3,8 +3,8 @@ using System.Globalization;
 namespace SsmLogger.Core;
 
 /// <summary>
-/// Works out the simple formulas in logger.json, like "32+9*(x-40)/5".
-/// Supports numbers, x, + - * /, brackets, and a leading minus sign.
+/// Works out simple formulas, like "32+9*(x-40)/5".
+/// Supports numbers (7.8125e-3 and 1.0E+2 too), x, + - * /, brackets, and a leading minus sign.
 /// </summary>
 /// <remarks>
 /// This is a tiny "recursive descent" parser. Each method handles one level of
@@ -115,7 +115,28 @@ public sealed class ExpressionEvaluator
             throw new FormatException($"Expected a number at position {start} in \"{_text}\".");
         }
 
-        return double.Parse(_text.AsSpan(start, _position - start), CultureInfo.InvariantCulture);
+        // ROM definitions often write numbers with an exponent: 7.8125e-3 is 0.0078125.
+        // Some write it as 1.0E-4 or 1e+2, which mean the same.
+        if (TryRead('e') || TryRead('E'))
+        {
+            // The exponent's own sign, if it has one.
+            if (!TryRead('-'))
+            {
+                TryRead('+');
+            }
+            int exponentStart = _position;
+            while (_position < _text.Length && char.IsDigit(_text[_position]))
+            {
+                _position++;
+            }
+
+            if (exponentStart == _position)
+            {
+                throw new FormatException($"Expected the exponent's digits at position {exponentStart} in \"{_text}\".");
+            }
+        }
+
+        return double.Parse(_text.AsSpan(start, _position - start), NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     private bool TryRead(char c)

@@ -26,6 +26,12 @@
   <header class="topbar">
     <div class="brand">SSM Logger</div>
 
+    <!-- Which page shows: the logger, or the ROM editor. Live values keep coming in on both. -->
+    <div class="tabs" role="tablist" aria-label="Show">
+      <button type="button" role="tab" data-tab-choice="logger" aria-controls="loggerTab">Logger</button>
+      <button type="button" role="tab" data-tab-choice="rom" aria-controls="romTab">ROM</button>
+    </div>
+
     <div class="group">
       <label class="group-title" for="cable">ECU</label>
       <select id="cable" aria-label="Cable" disabled></select>
@@ -52,7 +58,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="loggerTab" role="tabpanel">
     <section id="parametersPane">
       <div class="pane-head">
         <h2>Parameters</h2>
@@ -86,6 +92,51 @@
     </section>
   </main>
 
+  <main id="romTab" class="rom" role="tabpanel" hidden>
+    <section id="romListPane">
+      <div class="pane-head">
+        <h2>ROM</h2>
+        <span id="romBadge" class="badge">No ROM open</span>
+      </div>
+      <p id="romInfo" class="muted"></p>
+      <div class="toolbar">
+        <button id="romOpen" type="button">Open ROM...</button>
+        <button id="romUndo" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
+        <button id="romRedo" type="button" title="Redo (Ctrl+Y)" disabled>Redo</button>
+        <span class="spacer"></span>
+        <button id="romSaveAs" type="button" class="primary" disabled>Save as...</button>
+      </div>
+      <div class="toolbar">
+        <input id="tableFilter" type="search" placeholder="Search tables" aria-label="Search tables">
+        <label class="switch"><input id="modifiedOnly" type="checkbox"> Modified only</label>
+      </div>
+      <div id="romTables"></div>
+    </section>
+
+    <section id="romTablePane">
+      <div class="pane-head">
+        <h2 id="tableTitle">No table open</h2>
+        <span id="tableInfo" class="muted"></span>
+      </div>
+      <p id="tableDescription" class="muted"></p>
+      <div id="editTools" class="toolbar" hidden>
+        <input id="editValue" type="text" inputmode="decimal" placeholder="Value" aria-label="Value for the selected cells">
+        <button id="setCells" type="button" title="Set the selected cells to this value">Set</button>
+        <button id="addCells" type="button" title="Add this to the selected cells (a minus number takes it off)">Add</button>
+        <button id="multiplyCells" type="button" title="Multiply the selected cells by this percentage: 105 makes them 5% bigger, 90 makes them 10% smaller">× %</button>
+        <span id="selectionInfo" class="muted"></span>
+      </div>
+      <p id="axisCaption" class="muted"></p>
+      <div id="romGrid" tabindex="0" aria-label="Table values"></div>
+      <p id="gridHelp" class="muted" hidden>
+        Click or drag to pick cells (Shift+arrows to stretch). Type a number and press Enter to set them,
+        or the number pad's + and − to step them (Ctrl for bigger steps). Double-click or F2 to change one.
+        Ctrl+C and Ctrl+V copy and paste, with Excel too.
+      </p>
+      <div id="romStatus" class="status"></div>
+    </section>
+  </main>
+
   <footer class="statusbar">
     <div class="toolbar">
       <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
@@ -115,6 +166,11 @@
         <legend>Device plugins</legend>
         <p>Load the device plugins in all of these folders (from the next time SsmLogger starts):</p>
         <div id="pluginFolders" class="folders"></div>
+      </fieldset>
+      <fieldset>
+        <legend>ROMs</legend>
+        <label for="romDefinitionFolder">ECU definitions (JSON, made with the RomDefsXmlToJson tool) are in:</label>
+        <input id="romDefinitionFolder" type="text" required>
       </fieldset>
       <fieldset>
         <legend>Reading</legend>

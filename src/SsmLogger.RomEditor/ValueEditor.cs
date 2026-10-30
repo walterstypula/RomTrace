@@ -1,0 +1,187 @@
+using System.Globalization;
+
+namespace SsmLogger.RomEditor;
+
+/// <summary>
+/// What an edit did.
+/// </summary>
+/// <param name="Changed">cells whose value changed</param>
+/// <param name="Clamped">cells set to the smallest or largest value they can hold, because the value wanted didn't fit</param>
+/// <param name="LeftOut">pasted values that were past the table's edge</param>
+public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0);
+
+/// <summary>
+/// The ways the user can change a table's values. Each one is a single step for Undo.
+/// </summary>
+/// <remarks>
+/// A value is turned back into a stored number with the scaling's to_byte formula, then
+/// rounded to what the storage type holds. So the value that ends up in the table can differ a
+/// little from the one typed: it's the nearest one the ROM can store.
+/// </remarks>
+public static class ValueEditor
+{
+    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value) =>
+        Change(rom, values, indexes, (index, current) => value);
+
+    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount) =>
+        Change(rom, values, indexes, (index, current) => current + amount);
+
+    /// <summary>
+    /// Multiplies by a percentage: 105 makes values 5% bigger, 90 makes them 10% smaller.
+    /// </summary>
+    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent) =>
+        Change(rom, values, indexes, (index, current) => current * percent / 100);
+
+    /// <summary>
+    /// Moves values up (positive <paramref name="steps"/>) or down by the scaling's fine
+    /// increment, or its coarse one.
+    /// </summary>
+    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse)
+    {
+        double increment = coarse ? values.Scaling.CoarseIncrement : values.Scaling.FineIncrement;
+        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps));
+    }
+
+    /// <summary>
+    /// Pastes rows of text (like cells copied from Excel) with their top left at
+    /// <paramref name="firstIndex"/>. Values past the right or bottom edge are left out; empty
+    /// ones leave the cell as it is. If any of them isn't a number, nothing is pasted.
+    /// </summary>
+    /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
+    public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        CheckIndex(values, firstIndex);
+        int height = values.Count / width;
+        int left = firstIndex % width;
+        int top = firstIndex / width;
+
+        // Read all of it first, so a bad value stops the paste before anything changes.
+        var pasted = new Dictionary<int, double>();
+        int leftOut = 0;
+        for (int row = 0; row < rows.Count; row++)
+        {
+            for (int column = 0; column < rows[row].Count; column++)
+            {
+                string text = rows[row][column].Trim();
+                if (text.Length == 0)
+                {
+                    continue;
+                }
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                {
+                    throw new FormatException($"\"{text}\" isn't a number, so nothing was pasted.");
+                }
+
+                int x = left + column;
+                int y = top + row;
+                if (x >= width || y >= height)
+                {
+                    leftOut++;
+                    continue;
+                }
+                pasted[y * width + x] = value;
+            }
+        }
+
+        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index]);
+        return result with { LeftOut = leftOut };
+    }
+
+    /// <summary>
+    /// Puts a switch in one of its states.
+    /// </summary>
+    public static EditResult SetSwitch(RomImage rom, TableDefinition table, string stateName)
+    {
+        if (table.IsChecksum)
+        {
+            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't changed by hand.");
+        }
+
+        SwitchState state = table.States.FirstOrDefault(s => s.Name == stateName)
+            ?? throw new ArgumentException($"\"{table.Name}\" has no state called \"{stateName}\".");
+
+        byte[] before = rom.ReadBytes(table.SwitchAddress, state.Data.Length);
+        if (before.AsSpan().SequenceEqual(state.Data))
+        {
+            return new EditResult(Changed: 0);
+        }
+
+        rom.Apply([new ByteEdit(table.SwitchAddress, before, (byte[])state.Data.Clone())]);
+        return new EditResult(Changed: 1);
+    }
+
+    /// <summary>
+    /// Gives each cell the value <paramref name="newValue"/> works out from its index and current value.
+    /// </summary>
+    /// <param name="nudge">
+    /// For stepping: +1 or -1 to make sure each value moves that way. A small increment can be
+    /// less than the difference between two stored numbers, and would otherwise round back to
+    /// where it was, so the step would do nothing.
+    /// </param>
+    private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, int nudge = 0)
+    {
+        if (!values.Scaling.CanConvertBack)
+        {
+            throw new InvalidOperationException("The definition doesn't say how to turn these values back into stored numbers, so they can't be changed.");
+        }
+
+        var edits = new List<ByteEdit>();
+        int clamped = 0;
+        foreach (int index in indexes.Distinct())
+        {
+            CheckIndex(values, index);
+            double current = rom.ReadValue(values, index);
+            double storedNow = rom.ReadStored(values, index);
+
+            double stored = values.Scaling.ToStored(newValue(index, current));
+            if (!double.IsFinite(stored))
+            {
+                throw new ArgumentException("That value can't be stored in this table.");
+            }
+            stored = values.Storage.Fit(stored, out bool wasClamped);
+
+            if (nudge != 0 && stored == storedNow && !values.Storage.IsFloat)
+            {
+                // Move the stored number by one, whichever way moves the value the way it was
+                // asked to go. A bigger stored number usually means a bigger value, but for
+                // some scalings (like 100-x) it means a smaller one.
+                bool upRaisesValue = values.Scaling.ToValue(storedNow + 1) > current;
+                bool wantHigherValue = nudge > 0;
+                double next;
+                if (wantHigherValue == upRaisesValue)
+                {
+                    next = storedNow + 1;
+                }
+                else
+                {
+                    next = storedNow - 1;
+                }
+                stored = values.Storage.Fit(next, out wasClamped);
+            }
+
+            if (wasClamped)
+            {
+                clamped++;
+            }
+
+            int address = values.AddressOf(index);
+            byte[] before = rom.ReadBytes(address, values.Storage.Size);
+            byte[] after = values.Storage.ToBytes(stored);
+            if (!before.AsSpan().SequenceEqual(after))
+            {
+                edits.Add(new ByteEdit(address, before, after));
+            }
+        }
+
+        rom.Apply(edits);
+        return new EditResult(edits.Count, clamped);
+    }
+
+    private static void CheckIndex(StoredValues values, int index)
+    {
+        if (index < 0 || index >= values.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index), $"There's no cell {index} in the table.");
+        }
+    }
+}

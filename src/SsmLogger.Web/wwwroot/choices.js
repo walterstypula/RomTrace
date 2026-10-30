@@ -1,5 +1,7 @@
-// Light or dark, and table, tiles or gauges. These are remembered by the browser, not
-// SsmLogger: they're only about how this page looks.
+// Light or dark, table, tiles or gauges, and the Logger or ROM tab. These are remembered by the
+// browser, not SsmLogger: they're only about how this page looks.
+
+import { $ } from "./dom.js";
 
 // Some browsers refuse storage (a private window, say); then the page works the same, it just
 // doesn't remember.
@@ -45,6 +47,29 @@ export function setUpThemeButtons() {
     button.onclick = () => {
       useTheme(button.dataset.themeChoice);
       saveSetting("theme", button.dataset.themeChoice);
+    };
+  }
+}
+
+// Shows the tab last picked ("logger" or "rom"), and the one clicked from then on.
+export function setUpTabButtons() {
+  let tab = loadSetting("tab");
+  if (tab !== "rom") tab = "logger";
+
+  const buttons = document.querySelectorAll("[data-tab-choice]");
+  const show = picked => {
+    for (const button of buttons) {
+      button.setAttribute("aria-selected", button.dataset.tabChoice === picked);
+    }
+    $("loggerTab").hidden = picked !== "logger";
+    $("romTab").hidden = picked !== "rom";
+  };
+
+  show(tab);
+  for (const button of buttons) {
+    button.onclick = () => {
+      saveSetting("tab", button.dataset.tabChoice);
+      show(button.dataset.tabChoice);
     };
   }
 }

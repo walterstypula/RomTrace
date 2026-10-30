@@ -1,0 +1,510 @@
+namespace SsmLogger.RomEditor.Tests;
+
+public sealed class RomSessionTests : IDisposable
+{
+    private readonly TestRom _testRom = new();
+    private readonly RomSession _session;
+    private readonly List<RomMessage> _sent = [];
+    private readonly FakeFileDialogs _dialogs = new();
+
+    public RomSessionTests()
+    {
+        _testRom.Write("test.bin");
+        _session = new RomSession(() => _testRom.DefinitionFolder, _dialogs);
+        _session.Send += _sent.Add;
+    }
+
+    public void Dispose() => _testRom.Dispose();
+
+    // The full path of a file in the test's own folder.
+    private string RomPath(string name) => Path.Combine(_testRom.Folder, name);
+
+    private RomStateMessage LastState => _sent.OfType<RomStateMessage>().Last();
+
+    private RomTableMessage LastTable => _sent.OfType<RomTableMessage>().Last();
+
+    private RomErrorMessage? LastError => _sent.OfType<RomErrorMessage>().LastOrDefault();
+
+    private async Task OpenTimingAsync()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+    }
+
+    [Fact]
+    public void TheState_SaysWhetherSsmLoggerCanShowTheOpenWindow()
+    {
+        _session.SendLastState(_sent.Add);
+        Assert.True(LastState.CanPickFiles);
+        Assert.Null(LastState.Rom);
+        Assert.Empty(LastState.Tables);
+
+        var withoutWindows = new RomSession(() => _testRom.DefinitionFolder);
+        var sent = new List<RomMessage>();
+        withoutWindows.SendLastState(sent.Add);
+        Assert.False(sent.OfType<RomStateMessage>().Last().CanPickFiles);
+    }
+
+    [Fact]
+    public async Task Open_WithNoPath_OpensTheRomPickedInTheOpenWindow()
+    {
+        _dialogs.RomToOpen = RomPath("test.bin");
+
+        await _session.RunAsync(new RomCommand("rom.open"));
+
+        Assert.Equal(RomPath("test.bin"), LastState.Rom!.Path);
+        Assert.Null(_dialogs.OpenStartFolder); // nothing was open, so the computer's usual folder
+        Assert.Contains(_sent.OfType<RomStateMessage>(), s => s.Busy && s.Status == "Pick a ROM in the Open window.");
+
+        // The next time, it starts in the open ROM's folder.
+        await _session.RunAsync(new RomCommand("rom.open"));
+        Assert.Equal(_testRom.Folder, _dialogs.OpenStartFolder);
+    }
+
+    [Fact]
+    public async Task Open_CancellingTheOpenWindow_ChangesNothing()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        string status = LastState.Status;
+        _dialogs.RomToOpen = null;
+
+        await _session.RunAsync(new RomCommand("rom.open"));
+
+        Assert.Equal("test.bin", LastState.Rom!.File);
+        Assert.Equal(status, LastState.Status);
+        Assert.False(LastState.Busy);
+        Assert.Null(LastError);
+    }
+
+    [Fact]
+    public async Task Open_APathInQuotes_Works()
+    {
+        // As Windows' "Copy as path" gives it.
+        await _session.RunAsync(new RomCommand("rom.open", File: $" \"{RomPath("test.bin")}\" "));
+
+        Assert.Equal(RomPath("test.bin"), LastState.Rom!.Path);
+    }
+
+    [Fact]
+    public async Task Open_ShowsTheRomAndItsTables()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        RomStateMessage state = LastState;
+        Assert.Equal(new OpenRomInfo("test.bin", RomPath("test.bin"), RomPath("test-changed.bin"), "TEST0001", "99 XDM Sample Testcar GT MT", "sample.json", "Checksums are good.", Unsaved: false), state.Rom);
+        Assert.Contains(new RomTableInfo("Sample Timing", "Timing", "3D", Modified: false), state.Tables);
+        Assert.Contains(new RomTableInfo("sample switch", "Switches", "Switch", Modified: false), state.Tables);
+        Assert.False(state.Busy);
+        Assert.StartsWith("Opened test.bin: 99 XDM Sample Testcar GT MT, 7 tables. 3 tables in the definition couldn't be used", state.Status);
+        Assert.Null(LastError);
+
+        // It said it was busy while it opened.
+        Assert.Contains(_sent.OfType<RomStateMessage>(), s => s.Busy && s.Status == "Opening test.bin...");
+    }
+
+    [Fact]
+    public async Task Open_AFileOfTheWrongSize_SaysSo()
+    {
+        _testRom.Write("short.bin", TestRom.Bytes()[..900]);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("short.bin")));
+
+        Assert.EndsWith("This file is 900 bytes, but the definition says 1kb, so it may not be the ROM the definition is for.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_AFileTooBigToBeARom_IsRefused()
+    {
+        using (FileStream big = File.Create(RomPath("big.bin")))
+        {
+            big.SetLength(RomSession.MaxRomFileLength + 1);
+        }
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("big.bin")));
+
+        Assert.Equal("big.bin is 8 MB, which is too big to be a ROM.", LastError?.Text);
+        Assert.Null(LastState.Rom);
+    }
+
+    [Theory]
+    [InlineData(512 * 1024, "512kb", "")]
+    [InlineData(1024 * 1024, "1mb", "")]
+    [InlineData(1024 * 1024, "1024KB", "")]
+    [InlineData(512 * 1024, "1mb", " This file is 512 KB, but the definition says 1mb, so it may not be the ROM the definition is for.")]
+    [InlineData(512 * 1024, "", "")]
+    [InlineData(512 * 1024, "big", "")]
+    public void SizeWarning_ReadsKilobytesAndMegabytes(int length, string fileSize, string expected)
+    {
+        Assert.Equal(expected, RomSession.SizeWarning(length, fileSize));
+    }
+
+    [Fact]
+    public async Task OpenTable_SendsItsValues()
+    {
+        await OpenTimingAsync();
+
+        RomTableMessage table = LastTable;
+        Assert.Equal("Sample Timing", LastState.OpenTable);
+        Assert.Equal(("3D", 3, 2, "degrees", true), (table.Kind, table.SizeX, table.SizeY, table.Units, table.Editable));
+        Assert.Equal(["0.0", "5.0", "10.0", "15.0", "20.0", "25.0"], table.Cells);
+        Assert.Equal(("Engine Speed", "rpm", true), (table.Y!.Name, table.Y.Units, table.Y.Editable));
+        Assert.Equal(["1000", "2000"], table.Y.Labels);
+        Assert.Equal(["0.50", "1.00", "1.50"], table.X!.Labels);
+        Assert.Equal((0.2, 2.0), (table.FineIncrement, table.CoarseIncrement));
+        Assert.Empty(table.Changed);
+    }
+
+    [Fact]
+    public async Task OpenTable_AStaticAxis_IsntEditable_AndASwitchHasItsStates()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Limit"));
+        Assert.Equal(["Low", "High"], LastTable.Y!.Labels);
+        Assert.False(LastTable.Y.Editable);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "sample switch"));
+        Assert.Equal(["on", "off"], LastTable.States);
+        Assert.Equal("on", LastTable.State);
+        Assert.Empty(LastTable.Cells);
+        Assert.True(LastTable.Editable);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Checksum Fix"));
+        Assert.False(LastTable.Editable);
+    }
+
+    [Fact]
+    public async Task EachEditCommand_ChangesTheCells_AndMarksThemChanged()
+    {
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "2"));
+        await _session.RunAsync(new RomCommand("rom.add", Table: "Sample Timing", Part: "cells", Indexes: [1], Amount: 1));
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Timing", Part: "cells", Indexes: [2], Amount: 150));
+        await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Timing", Part: "cells", Indexes: [3], Amount: -1, Coarse: true));
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "cells", Indexes: [4], Rows: [["21", "22"]]));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "y", Indexes: [1], Value: "2500"));
+
+        Assert.Null(LastError);
+        Assert.Equal(["2.0", "6.0", "15.0", "13.0", "21.0", "22.0"], LastTable.Cells);
+        Assert.Equal(["1000", "2500"], LastTable.Y!.Labels);
+        Assert.Contains(new ChangedValue("cells", 0, "0.0"), LastTable.Changed);
+        Assert.Contains(new ChangedValue("y", 1, "2000"), LastTable.Changed);
+        Assert.Equal(7, LastTable.Changed.Count);
+        Assert.True(LastState.Rom!.Unsaved);
+        Assert.True(LastState.Tables.Single(t => t.Name == "Sample Timing").Modified);
+        Assert.Equal("Changed 1 value.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task UndoAndRedo()
+    {
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0, 1], Value: "2"));
+        Assert.True(LastState.CanUndo);
+
+        await _session.RunAsync(new RomCommand("rom.undo"));
+        Assert.Equal("0.0", LastTable.Cells[0]);
+        Assert.False(LastState.CanUndo);
+        Assert.True(LastState.CanRedo);
+        Assert.False(LastState.Rom!.Unsaved);
+
+        await _session.RunAsync(new RomCommand("rom.redo"));
+        Assert.Equal("2.0", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task SetSwitch()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "sample switch"));
+
+        await _session.RunAsync(new RomCommand("rom.setSwitch", Table: "sample switch", State: "off"));
+
+        Assert.Equal("off", LastTable.State);
+        Assert.True(LastState.Tables.Single(t => t.Name == "sample switch").Modified);
+    }
+
+    [Fact]
+    public async Task SaveAs_WritesANewFile_AddingBin_AndThatsTheFileFromThenOn()
+    {
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "2"));
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned")));
+
+        Assert.Null(LastError);
+        Assert.True(File.Exists(RomPath("tuned.bin")));
+        Assert.Equal("Saved tuned.bin. Checksums are good.", LastState.Status);
+        Assert.Equal("tuned.bin", LastState.Rom!.File);
+        Assert.Equal(RomPath("tuned.bin"), LastState.Rom.Path);
+        Assert.False(LastState.Rom.Unsaved);
+        Assert.Empty(LastTable.Changed);
+    }
+
+    [Fact]
+    public async Task SaveAs_WithNoPath_SavesWhereTheSaveAsWindowSays()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        _dialogs.WhereToSave = RomPath("picked.bin");
+
+        await _session.RunAsync(new RomCommand("rom.saveAs"));
+
+        Assert.Equal(_testRom.Folder, _dialogs.SaveStartFolder);
+        Assert.Equal("test-changed.bin", _dialogs.SaveSuggestedName);
+        Assert.True(File.Exists(RomPath("picked.bin")));
+        Assert.Equal("picked.bin", LastState.Rom!.File);
+    }
+
+    [Fact]
+    public async Task SaveAs_CancellingTheSaveAsWindow_WritesNothing()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        string status = LastState.Status;
+        _dialogs.WhereToSave = null;
+
+        await _session.RunAsync(new RomCommand("rom.saveAs"));
+
+        Assert.Null(LastError);
+        Assert.Equal(["test.bin"], Directory.GetFiles(_testRom.Folder).Select(Path.GetFileName));
+        Assert.Equal(status, LastState.Status);
+        Assert.False(LastState.Busy);
+    }
+
+    [Fact]
+    public async Task SaveAs_AFileThatsAlreadyThere_IsRefused()
+    {
+        await SaveAsAndExpectRefusal(RomPath("test.bin"), "There's already a file called test.bin there.");
+    }
+
+    [Fact]
+    public async Task SaveAs_ANameWithNoFolder_IsRefused()
+    {
+        await SaveAsAndExpectRefusal("tuned.bin", "isn't a whole path.");
+    }
+
+    [Fact]
+    public async Task SaveAs_AFolderWithNoFileName_IsRefused()
+    {
+        await SaveAsAndExpectRefusal(_testRom.Folder + Path.DirectorySeparatorChar, "Type a name for the new file.");
+    }
+
+    private async Task SaveAsAndExpectRefusal(string path, string expected)
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: path));
+
+        Assert.Equal("Couldn't save the ROM", LastError?.Title);
+        Assert.Contains(expected, LastError!.Text);
+        Assert.Equal(["test.bin"], Directory.GetFiles(_testRom.Folder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Open_ANameWithNoFolder_IsRefused()
+    {
+        await OpenAndExpectRefusal("test.bin", "isn't a whole path.");
+    }
+
+    [Fact]
+    public async Task Open_AMissingFile_IsRefused()
+    {
+        await OpenAndExpectRefusal(RomPath("missing.bin"), "There's no file");
+    }
+
+    private async Task OpenAndExpectRefusal(string path, string expected)
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: path));
+
+        Assert.Equal("Couldn't open the ROM", LastError?.Title);
+        Assert.Contains(expected, LastError!.Text);
+        Assert.Null(LastState.Rom);
+        Assert.Equal("Couldn't open the ROM.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_WithNoPath_WhereThereIsNoOpenWindow_SaysSo()
+    {
+        var session = new RomSession(() => _testRom.DefinitionFolder);
+        var sent = new List<RomMessage>();
+        session.Send += sent.Add;
+
+        await session.RunAsync(new RomCommand("rom.open"));
+
+        Assert.Equal("The command has no file.", sent.OfType<RomErrorMessage>().Single().Text);
+    }
+
+    [Fact]
+    public async Task Open_ARomWithNoDefinition_SaysSo_AndKeepsTheOneThatWasOpen()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        byte[] other = TestRom.Bytes();
+        other[0x10] = (byte)'X';
+        _testRom.Write("unknown.bin", other);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("unknown.bin")));
+
+        Assert.Contains("None of the definitions", LastError!.Text);
+        Assert.Equal("test.bin", LastState.Rom!.File);
+    }
+
+    [Fact]
+    public async Task EditCommands_ThatCantWork_GiveAnError()
+    {
+        await _session.RunAsync(new RomCommand("rom.add", Table: "Sample Timing", Part: "cells", Indexes: [0], Amount: 1));
+        Assert.Equal("Open a ROM first.", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "lots"));
+        Assert.Equal("\"lots\" isn't a number.", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Limit", Part: "y", Indexes: [0], Value: "1"));
+        Assert.Equal("That axis has fixed labels, so it can't be changed.", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [], Value: "1"));
+        Assert.Equal("Pick the cells to change first.", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Nope", Part: "cells", Indexes: [0], Value: "1"));
+        Assert.Equal("This ROM has no table called \"Nope\".", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.nonsense"));
+        Assert.Equal("There's no command called \"rom.nonsense\".", LastError!.Text);
+    }
+
+    [Fact]
+    public async Task AWindowThatCantBeShown_GivesAnError_AndLaterCommandsStillRun()
+    {
+        _dialogs.Failure = new InvalidOperationException("No windows today.");
+
+        await _session.RunAsync(new RomCommand("rom.open"));
+        Assert.Equal("No windows today.", LastError!.Text);
+        Assert.False(LastState.Busy);
+
+        // If the first command had kept hold of the session, this one would never finish.
+        _dialogs.Failure = null;
+        _dialogs.RomToOpen = RomPath("test.bin");
+        Task next = _session.RunAsync(new RomCommand("rom.open"));
+        Assert.Same(next, await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(5))));
+        Assert.Equal("test.bin", LastState.Rom!.File);
+    }
+
+    [Fact]
+    public async Task ANewPage_GetsTheStateStraightAway_WhileTheOpenWindowIsShowing()
+    {
+        using var userPicks = new ManualResetEventSlim();
+        _dialogs.UserPicks = userPicks;
+        _dialogs.RomToOpen = RomPath("test.bin");
+        Task opening = Task.Run(() => _session.RunAsync(new RomCommand("rom.open")));
+        Assert.True(_dialogs.OpenWindowShowing.Wait(TimeSpan.FromSeconds(5)));
+        _sent.Clear();
+
+        // The open command is still running, waiting for the user, but this doesn't wait for it.
+        _session.SendLastState(_sent.Add);
+
+        RomStateMessage state = Assert.IsType<RomStateMessage>(Assert.Single(_sent));
+        Assert.True(state.Busy);
+        Assert.Equal("Pick a ROM in the Open window.", state.Status);
+
+        userPicks.Set();
+        await opening;
+        Assert.Equal("test.bin", LastState.Rom!.File);
+    }
+
+    [Fact]
+    public async Task ANewPage_GetsTheOpenTableToo()
+    {
+        await OpenTimingAsync();
+        _sent.Clear();
+
+        _session.SendLastState(_sent.Add);
+
+        Assert.IsType<RomStateMessage>(_sent[0]);
+        Assert.Equal("Sample Timing", Assert.IsType<RomTableMessage>(_sent[1]).Name);
+    }
+
+    [Fact]
+    public async Task ANewPage_GetsTheLastState_WithoutTheOtherPagesGettingItAgain()
+    {
+        await OpenTimingAsync();
+        _sent.Clear(); // what every page gets, through Send
+        var newPage = new List<RomMessage>();
+
+        _session.SendLastState(newPage.Add);
+
+        Assert.Equal(2, newPage.Count);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public async Task EachRomOpened_GetsTheNextNumber()
+    {
+        _session.SendLastState(_sent.Add);
+        Assert.Equal(0, LastState.RomNumber); // nothing opened yet
+
+        await OpenTimingAsync();
+        Assert.Equal(1, LastState.RomNumber);
+        Assert.Equal(1, LastTable.RomNumber);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        Assert.Equal(2, LastState.RomNumber);
+    }
+
+    [Fact]
+    public async Task AChangeMeantForTheRomThatWasOpenBefore_IsRefused()
+    {
+        await OpenTimingAsync();
+        int firstRom = LastState.RomNumber;
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        string refused = "Another ROM was opened after this was sent, so it wasn't done.";
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "2", RomNumber: firstRom));
+        Assert.Equal(refused, LastError?.Text);
+        Assert.False(LastState.Rom!.Unsaved);
+
+        // With the open ROM's number, it's made.
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "2", RomNumber: LastState.RomNumber));
+        Assert.True(LastState.Rom!.Unsaved);
+        _sent.Clear();
+
+        // An undo meant for the first ROM leaves that change alone.
+        await _session.RunAsync(new RomCommand("rom.undo", RomNumber: firstRom));
+        Assert.Equal(refused, LastError?.Text);
+        Assert.True(LastState.Rom!.Unsaved);
+    }
+
+    [Fact]
+    public async Task ASaveMeantForTheRomThatWasOpenBefore_WritesNothing()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        int firstRom = LastState.RomNumber;
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: firstRom));
+
+        Assert.Equal("Another ROM was opened after this was sent, so it wasn't done.", LastError?.Text);
+        Assert.Equal(["test.bin"], Directory.GetFiles(_testRom.Folder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Paste_IntoTheAxisDownTheSide_GoesOneValueAPerRow()
+    {
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "y", Indexes: [0], Rows: [["1500"], ["2500"]]));
+
+        Assert.Null(LastError);
+        Assert.Equal(["1500", "2500"], LastTable.Y!.Labels);
+    }
+
+    [Fact]
+    public async Task Paste_IntoTheAxisAcrossTheTop_GoesAlongTheRow()
+    {
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "x", Indexes: [1], Rows: [["1.25", "1.75"]]));
+
+        Assert.Null(LastError);
+        Assert.Equal(["0.50", "1.25", "1.75"], LastTable.X!.Labels);
+    }
+}

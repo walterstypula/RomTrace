@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="RomDefsXmlToJson.Tests/RomDefsXmlToJson.Tests.csproj" />
+  <Project Path="RomDefsXmlToJson/RomDefsXmlToJson.csproj" />
+</Solution>

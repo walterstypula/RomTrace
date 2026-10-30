@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace SsmLogger.Session;
 
 /// <summary>
-/// Where SsmLogger finds logger.json and device plugins, and where it saves log files.
+/// Where SsmLogger finds logger.json, device plugins and the ECU definitions, and where it
+/// saves log files.
 /// Kept in settings.json in <see cref="ConfigFolder"/>.
 /// </summary>
 /// <remarks>
@@ -56,6 +57,12 @@ public sealed class AppSettings
     /// Folders of device plugins. The plugins in all of them are loaded.
     /// </summary>
     public List<string> PluginFolders { get; set; } = [Path.Combine(ConfigFolder, "plugins")];
+
+    /// <summary>
+    /// Where the ROM tab finds the ECU definitions (JSON files) that say where each table is in
+    /// a ROM.
+    /// </summary>
+    public string RomDefinitionFolder { get; set; } = Path.Combine(ConfigFolder, "ecu");
 
     /// <summary>
     /// Read the ECU with fast polling: one request, then the ECU keeps sending fresh values by

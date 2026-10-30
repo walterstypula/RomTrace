@@ -3,6 +3,7 @@ using System.Net;
 using Serilog;
 using Serilog.Events;
 using Serilog.Extensions.Logging;
+using SsmLogger.RomEditor;
 using SsmLogger.Session;
 using SsmLogger.Web;
 
@@ -40,6 +41,16 @@ Log.Information("SsmLogger starting");
 using var loggerFactory = new SerilogLoggerFactory(Log.Logger);
 var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 
+// The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
+// so a change in the Settings window counts straight away. Windows has its own Open and Save As
+// windows built in; elsewhere, the page asks for the file's path instead, so nothing extra
+// has to be installed.
+IFileDialogs? fileDialogs = OperatingSystem.IsWindows() ? new WindowsFileDialogs() : null;
+var romSession = new RomSession(
+    () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
+    fileDialogs,
+    loggerFactory);
+
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -49,6 +60,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationO
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, SiteAddress.Port));
 builder.Services.AddSerilog(); // ASP.NET Core's own log goes to the same place
 builder.Services.AddSingleton(session);
+builder.Services.AddSingleton(romSession);
 builder.Services.AddSingleton<ClientHub>();
 
 WebApplication app = builder.Build();
