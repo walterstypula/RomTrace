@@ -742,6 +742,9 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 }
 .rom-grid .graph svg { display: block; }
 .rom-grid .graph polyline { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+/* The lines through the picked values stand out: thicker, with the others faded. */
+.rom-grid .graph svg.has-picked polyline { opacity: 0.25; }
+.rom-grid .graph svg.has-picked polyline.picked { opacity: 1; stroke-width: 3; }
 
 /* A table with no side axis is moved in by that column's width, so it lines up with one that
    has it. */

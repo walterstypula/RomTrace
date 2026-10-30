@@ -25,7 +25,7 @@ import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace } from "./romTrace.js";
 import { showCompare, askHowToCopy, compareRomNumber } from "./romCompare.js";
-import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
+import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
 
@@ -167,7 +167,25 @@ function markSelection() {
     cell.classList.toggle("selected", isSelected(cell.dataset.part, col, row));
     cell.classList.toggle("active", isActive(cell.dataset.part, col, row));
   }
+  markGraphLines();
   showSelectionInfo();
+}
+
+// Marks the graph lines the selection is on. Picked cells are on their rows' lines and their
+// columns' lines. A value on the axis across the top is on its column's line, and one on the
+// axis down the side on its row's line.
+function markGraphLines() {
+  if (!selection) return;
+  const b = bounds();
+  const rows = [];
+  const columns = [];
+  if (selection.part !== "x") {
+    for (let row = b.top; row <= b.bottom; row++) rows.push(row);
+  }
+  if (selection.part !== "y") {
+    for (let col = b.left; col <= b.right; col++) columns.push(col);
+  }
+  pickGraphLines($("romGrid"), rows, columns);
 }
 
 function showSelectionInfo() {

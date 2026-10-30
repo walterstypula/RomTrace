@@ -13,6 +13,9 @@ const graphSize = 90;   // pixels: the height of the graph above, and the width 
 const margin = 6;       // pixels kept clear at each edge, so a line at the top or bottom shows whole
 
 let watcher = null;     // watches the grid's size, to draw the lines again when it changes
+// The rows and columns of the picked values, whose lines are marked: { rows: [...], columns: [...] }.
+// Kept here so the marks come back when the lines are drawn again.
+let picked = { rows: [], columns: [] };
 
 // The cell a graph is drawn in: "rows" for the one above the grid, "columns" for the one to its
 // left. span is how many columns (or rows) it covers.
@@ -118,6 +121,7 @@ function drawGraphs(grid, table) {
       addLine(columnsSvg, points, col, table.sizeX);
     }
   }
+  markPickedLines(grid);
 }
 
 // Clears the drawing, makes it as long as the cell it's in, and says where it is on the page.
@@ -138,5 +142,41 @@ function addLine(svg, points, lineIndex, lineCount) {
   const line = document.createElementNS(svgNamespace, "polyline");
   line.setAttribute("points", points.join(" "));
   line.setAttribute("stroke", `hsl(${hue} 70% 60%)`);
+  line.dataset.line = lineIndex;
   svg.append(line);
+}
+
+// Marks the lines going through the picked values: the graph above has a line for each row,
+// and the one to the left a line for each column. For a value on an axis, that's the line of
+// its column or row. As the selection moves round the grid, the lines it's on stand out.
+export function pickGraphLines(grid, rows, columns) {
+  picked = { rows, columns };
+  markPickedLines(grid);
+}
+
+function markPickedLines(grid) {
+  markLines(grid.querySelector(".graph.rows svg"), picked.rows);
+  markLines(grid.querySelector(".graph.columns svg"), picked.columns);
+}
+
+// The picked lines are drawn thicker and the others faded. When every line is picked (or none),
+// none stands out, so they're all drawn as usual.
+function markLines(svg, indexes) {
+  if (!svg) return;
+  // In order, first line first, so putting them back below keeps that order.
+  const lines = [...svg.querySelectorAll("polyline")];
+  lines.sort((a, b) => Number(a.dataset.line) - Number(b.dataset.line));
+  const pickedLines = lines.filter(line => indexes.includes(Number(line.dataset.line)));
+  const otherLines = lines.filter(line => !pickedLines.includes(line));
+  const marking = pickedLines.length > 0 && otherLines.length > 0;
+
+  svg.classList.toggle("has-picked", marking);
+  for (const line of lines) {
+    line.classList.toggle("picked", marking && pickedLines.includes(line));
+  }
+
+  // The picked lines go last, so they're drawn over the others. Every line is put back, so the
+  // order never depends on what was picked before.
+  for (const line of otherLines) svg.append(line);
+  for (const line of pickedLines) svg.append(line);
 }

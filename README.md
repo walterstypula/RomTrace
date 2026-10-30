@@ -115,7 +115,8 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    **Graphs**, below the table next to **Heat map**, draws a line for each row above the
    table, and one for each column to its left, each point next to its cell, in a colour of
    its own (red for the first row or column, through to blue for the last). A bump in a line
-   points at the cell that makes it.
+   points at the cell that makes it. The lines through the selection are drawn thicker, and
+   the others faded: for a value on an axis, the line of its column or row.
 4. **Save as...** saves it as a new file, with its checksums fixed: in the Save As window on
    Windows, or by its full path elsewhere. It suggests a name next to the ROM you opened. It
    never overwrites a file, so the one you opened stays as it was. After saving, Undo starts
