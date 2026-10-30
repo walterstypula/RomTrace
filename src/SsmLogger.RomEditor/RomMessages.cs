@@ -21,12 +21,21 @@ namespace SsmLogger.RomEditor;
 /// <item>rom.undo, rom.redo: undo or redo the last change.</item>
 /// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
 /// <item>rom.resetHeatMap: start counting the open table's heat map again.</item>
+/// <item>rom.openCompare (File): open a second ROM to compare with, and copy from. It's never changed.</item>
+/// <item>rom.closeCompare: stop comparing.</item>
+/// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
+/// same table in the ROM being compared with.</item>
+/// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
 /// </list>
+/// Interpolate copies cells onto the open table's own axes, rather than each value to the same
+/// place, so they still line up when the axes differ. The axes themselves are left as they are.
 /// File is a full path. With no File, SsmLogger shows the computer's own Open or Save As window
 /// (only where <see cref="RomStateMessage.CanPickFiles"/> says it can).
 /// RomNumber is the <see cref="RomStateMessage.RomNumber"/> of the ROM a change is meant for.
 /// If another ROM has been opened since, the change is refused rather than made to that one.
 /// The page sends it with every change, undo, redo and save.
+/// CompareNumber does the same for the ROM being compared with (<see cref="CompareRomInfo.Number"/>),
+/// sent with every copy from it.
 /// Part is "cells", "x" (the axis across the top) or "y" (the axis down the side). Indexes
 /// count along the part row by row: cell (x, y) of a table is y * width + x.
 /// </remarks>
@@ -41,7 +50,9 @@ public sealed record RomCommand(
     bool Coarse = false,
     List<List<string>>? Rows = null,
     string? State = null,
-    int? RomNumber = null);
+    int? RomNumber = null,
+    bool Interpolate = false,
+    int? CompareNumber = null);
 
 /// <summary>
 /// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
@@ -55,6 +66,7 @@ public sealed record RomStateMessage(
     bool CanPickFiles,                      // SsmLogger shows the computer's Open and Save As windows itself
     int RomNumber,                          // goes up by one each time a ROM is opened (0 before the first)
     OpenRomInfo? Rom,                      // null until a ROM is opened
+    CompareRomInfo? Compare,                // the ROM being compared with, or null
     IReadOnlyList<RomTableInfo> Tables,     // the open ROM's tables
     string? OpenTable,                      // the table being shown, if any
     bool CanUndo,
@@ -74,9 +86,19 @@ public sealed record RomStateMessage(
 public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved);
 
 /// <summary>
+/// The ROM opened to compare with.
+/// </summary>
+/// <param name="Number">goes up by one each time a ROM is opened to compare with</param>
+public sealed record CompareRomInfo(string File, string Path, string XmlId, string Car, int Number);
+
+/// <summary>
 /// One table in the list. Kind is "3D", "2D" or "Switch".
 /// </summary>
-public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified);
+/// <param name="Compare">
+/// how it compares with the same table in the ROM being compared with: "same", "differs", or
+/// "missing" (that ROM hasn't got it). Null when nothing is being compared, and for the checksums.
+/// </param>
+public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified, string? Compare = null);
 
 /// <summary>
 /// The table being shown, with its values as text to show. Sent when it's opened, and after
@@ -105,8 +127,35 @@ public sealed record RomTableMessage(
     IReadOnlyList<string> States,
     string? State,
     double FineIncrement,
-    double CoarseIncrement)
+    double CoarseIncrement,
+    CompareTableInfo? Compare)              // the same table in the ROM being compared with; null if there's none
     : RomMessage("romTable");
+
+/// <summary>
+/// The same table in the ROM being compared with, to show beside the open one.
+/// </summary>
+/// <param name="XLabels">its axis labels across the top, or null if it has no axis there</param>
+/// <param name="State">for a switch, the state it's in there</param>
+/// <param name="SameShape">it has as many columns and rows as the open table, so values can be copied one for one</param>
+/// <param name="SameAxes">its axes read the same as the open table's</param>
+/// <param name="Different">the open table's values that differ from it (only when it's the same shape)</param>
+public sealed record CompareTableInfo(
+    string File,
+    int SizeX,
+    int SizeY,
+    IReadOnlyList<string>? XLabels,
+    IReadOnlyList<string>? YLabels,
+    IReadOnlyList<string> Cells,
+    string? State,
+    bool SameShape,
+    bool SameAxes,
+    IReadOnlyList<DifferentValue> Different);
+
+/// <summary>
+/// A value in the open table that differs from the ROM being compared with, and what that ROM
+/// has there, shown as the open table shows it. Part is "cells", "x" or "y".
+/// </summary>
+public sealed record DifferentValue(string Part, int Index, string Theirs);
 
 /// <summary>
 /// An axis: its labels as text, one per row or column.

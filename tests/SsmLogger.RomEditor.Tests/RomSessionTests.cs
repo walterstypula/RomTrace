@@ -654,4 +654,108 @@ public sealed class RomSessionTests : IDisposable
         Assert.Null(LastError);
         Assert.Equal(["0.50", "1.25", "1.75"], LastTable.X!.Labels);
     }
+
+    // Opens Sample Timing, and a copy of the ROM with its first cell at 1 degree to compare with.
+    private async Task CompareTimingAsync()
+    {
+        byte[] other = TestRom.Bytes();
+        other[0x100] = 22;
+        _testRom.Write("other.bin", other);
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+    }
+
+    [Fact]
+    public async Task OpenCompare_MarksTheTablesAndValuesThatDiffer()
+    {
+        await CompareTimingAsync();
+
+        Assert.Null(LastError);
+        Assert.Equal(new CompareRomInfo("other.bin", RomPath("other.bin"), "TEST0001", "99 XDM Sample Testcar GT MT", Number: 1), LastState.Compare);
+        Assert.Equal("Comparing with other.bin: 99 XDM Sample Testcar GT MT.", LastState.Status);
+        Assert.Equal("differs", LastState.Tables.Single(t => t.Name == "Sample Timing").Compare);
+        Assert.Equal("same", LastState.Tables.Single(t => t.Name == "Sample Row").Compare);
+        Assert.Equal([new DifferentValue("cells", 0, "1.0")], LastTable.Compare!.Different);
+        Assert.Equal("test.bin", LastState.Rom!.File); // the open ROM is still the one being edited
+    }
+
+    [Fact]
+    public async Task CopyFromCompare_CopiesTheSelection_AndCloseCompareStops()
+    {
+        await CompareTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Sample Timing", Part: "cells", Indexes: [0, 1]));
+
+        Assert.Null(LastError);
+        Assert.Equal("From other.bin: Changed 1 value.", LastState.Status);
+        Assert.Equal("1.0", LastTable.Cells[0]);
+        Assert.Equal("same", LastState.Tables.Single(t => t.Name == "Sample Timing").Compare);
+        Assert.Empty(LastTable.Compare!.Different);
+
+        await _session.RunAsync(new RomCommand("rom.closeCompare"));
+        Assert.Null(LastState.Compare);
+        Assert.Null(LastState.Tables.Single(t => t.Name == "Sample Timing").Compare);
+        Assert.Null(LastTable.Compare);
+    }
+
+    [Fact]
+    public async Task CopyTableFromCompare_IsOneStepForUndo()
+    {
+        await CompareTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Timing"));
+        Assert.Equal("1.0", LastTable.Cells[0]);
+
+        await _session.RunAsync(new RomCommand("rom.undo"));
+        Assert.Equal("0.0", LastTable.Cells[0]);
+        Assert.False(LastState.CanUndo);
+    }
+
+    [Fact]
+    public async Task CopyFromCompare_MeantForAnotherRom_IsRefused()
+    {
+        await CompareTimingAsync();
+        int romNumber = LastState.RomNumber;
+        int compareNumber = LastState.Compare!.Number;
+
+        // Another ROM opened to compare with, in another tab.
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Timing", RomNumber: romNumber, CompareNumber: compareNumber));
+        Assert.Equal("Another ROM was opened to compare with after this was sent, so nothing was copied.", LastError?.Text);
+
+        // Another ROM opened to edit.
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Timing", RomNumber: romNumber, CompareNumber: LastState.Compare!.Number));
+        Assert.Equal("Another ROM was opened after this was sent, so it wasn't done.", LastError?.Text);
+
+        Assert.Equal("0.0", (await TimingCellsAsync())[0]);
+    }
+
+    // The cells of Sample Timing as the open ROM has them now.
+    private async Task<IReadOnlyList<string>> TimingCellsAsync()
+    {
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        return LastTable.Cells;
+    }
+
+    [Fact]
+    public async Task CopyFromCompare_IntoTheChecksums_IsRefused()
+    {
+        await CompareTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Checksum Fix"));
+
+        Assert.Equal("The checksums are fixed when the ROM is saved. They aren't copied.", LastError?.Text);
+    }
+
+    [Fact]
+    public async Task CopyFromCompare_WithNothingToCompareWith_SaysSo()
+    {
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Timing"));
+
+        Assert.Equal("Couldn't copy from the other ROM", LastError?.Title);
+        Assert.Equal("Open a ROM to compare with first.", LastError?.Text);
+    }
 }

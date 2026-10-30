@@ -11,6 +11,11 @@ namespace SsmLogger.RomEditor;
 public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0);
 
 /// <summary>
+/// The byte edits a change would make, one per value that changes, and how many values didn't fit.
+/// </summary>
+internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped);
+
+/// <summary>
 /// The ways the user can change a table's values. Each one is a single step for Undo.
 /// </summary>
 /// <remarks>
@@ -156,6 +161,18 @@ public static class ValueEditor
     /// </param>
     private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, int nudge = 0)
     {
+        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge);
+        rom.Apply(planned.Edits);
+        return new EditResult(planned.Edits.Count, planned.Clamped);
+    }
+
+    /// <summary>
+    /// The byte edits that would give each cell the value <paramref name="newValue"/> works out,
+    /// without making them yet. A change to several parts of a table at once (its cells and its
+    /// axes, say) plans each part, then applies all the edits together, as one step for Undo.
+    /// </summary>
+    internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, int nudge = 0)
+    {
         if (!values.Scaling.CanConvertBack)
         {
             throw new InvalidOperationException("The definition doesn't say how to turn these values back into stored numbers, so they can't be changed.");
@@ -209,8 +226,7 @@ public static class ValueEditor
             }
         }
 
-        rom.Apply(edits);
-        return new EditResult(edits.Count, clamped);
+        return new PlannedChange(edits, clamped);
     }
 
     private static void CheckIndex(StoredValues values, int index)

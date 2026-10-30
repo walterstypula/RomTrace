@@ -24,6 +24,7 @@
   --notice-text: #fde68a;
   --selected: #1e3a6e;         /* picked cells in the ROM grid */
   --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
+  --differs: #c084fc;          /* values and tables that differ from the ROM being compared with */
   --shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
@@ -574,6 +575,18 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   margin: 0 6px;
 }
 
+/* Tables that differ from the ROM being compared with: a ≠ after the name (the dot for unsaved
+   changes is before it). One that ROM hasn't got is faded. */
+#romTables .table-item.differs::after {
+  content: "≠";
+  color: var(--differs);
+  margin-left: 6px;
+}
+#romTables .table-item.missing { color: var(--muted); font-style: italic; }
+
+#compareRomInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
+#compareRomInfo:empty { display: none; }
+
 /* The logs to replay, below the tables: a short list of its own, so the tables keep most of
    the room. */
 .replay-head { margin-top: 12px; }
@@ -596,14 +609,30 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #editValue { width: 8em; }
 #gridHelp { margin: 8px 0 0; font-size: 12px; }
 
-#romGrid {
-  position: relative; /* for the small box that opens below a cell */
+/* The open table's grid, and the other ROM's beside it when "Side by side" is on. They share
+   the room, and each scrolls on its own. */
+#grids {
+  display: flex;
+  gap: 8px;
   flex: 1;
   min-height: 0;
+}
+
+#romGrid, #compareGrid {
+  flex: 1;
+  min-width: 0;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+
+#romGrid { position: relative; } /* for the small box that opens below a cell */
+
+/* The other ROM's grid is only to look at. */
+#compareGrid .rom-grid td, #compareGrid .rom-grid th { cursor: default; }
+#compareGrid caption { padding: 4px 8px; text-align: left; color: var(--muted); font-size: 12px; }
+
+#compareTools { margin-bottom: 8px; }
 
 /* With an active cell, its blue outline shows the grid has the focus, so the usual outline
    around the whole grid isn't needed. Without one (no cells to pick) the usual one stays. */
@@ -711,6 +740,18 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   border-style: solid;
   border-width: 0 8px 8px 0;
   border-color: transparent var(--changed) transparent transparent;
+}
+
+/* A value that differs from the ROM being compared with: a mark in its top left corner, so it
+   can have the mark for unsaved changes too. */
+.rom-grid .differs::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-style: solid;
+  border-width: 8px 8px 0 0;
+  border-color: var(--differs) transparent transparent transparent;
 }
 
 /* Each number is drawn in its own colour, which the page puts in --value-colour. */

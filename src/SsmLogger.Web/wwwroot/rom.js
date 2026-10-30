@@ -1,17 +1,26 @@
 // The ROM tab's left side: the open ROM, Open, Undo, Redo and Save as, and the ROM's tables by
 // category. The table being shown is drawn by romTable.js.
 //
-// From SsmLogger: { type: "romState", canPickFiles, romNumber, rom, tables, openTable, canUndo,
-// canRedo, busy, status }.
+// From SsmLogger: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
+// canUndo, canRedo, busy, status }. compare is the ROM being compared with, or null. Each table
+// is { name, category, kind, modified, compare }, where compare is "same", "differs", "missing"
+// or null.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { clearRomTable, setRomTableBusy } from "./romTable.js";
+import { setCompareRom } from "./romCompare.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
 let tableItems = [];             // one per table in the list: { name, modified, button, group }
 let categoryGroups = [];         // one per category: { details, items }
+
+// What the mark on a table in the list means, when comparing.
+const compareNotes = {
+  differs: "differs from the ROM being compared with",
+  missing: "isn't in the ROM being compared with",
+};
 
 export function renderRomState(state) {
   romState = state;
@@ -30,6 +39,12 @@ export function renderRomState(state) {
   $("romSaveAs").disabled = !idle || !rom;
   setRomTableBusy(state.busy);
 
+  const compare = state.compare;
+  setCompareRom(compare);
+  $("compareOpen").disabled = !idle;
+  $("compareClose").hidden = compare === null;
+  $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${compare.car}.` : "";
+
   renderTableList(state.tables, state.openTable);
   if (state.openTable === null) clearRomTable();
 
@@ -46,14 +61,23 @@ export function romHasUnsavedChanges() {
 function openRom() {
   const rom = romState?.rom;
   if (rom?.unsaved && !confirm(`Open another ROM? The changes to ${rom.file} that aren't saved will be lost.`)) return;
+  sendOpen("rom.open", "The full path of the ROM file (.bin or .hex) to open:");
+}
 
+// The ROM to compare with is only read, so nothing can be lost by opening it.
+function openCompare() {
+  sendOpen("rom.openCompare", "The full path of the ROM file (.bin or .hex) to compare with:");
+}
+
+// Sends a command that opens a ROM file: in SsmLogger's Open window, or by the path typed here.
+function sendOpen(type, question) {
   if (romState?.canPickFiles) {
-    send("rom.open");
+    send(type);
     return;
   }
-  const typed = prompt("The full path of the ROM file (.bin or .hex) to open:", folderOf(rom?.path));
+  const typed = prompt(question, folderOf(romState?.rom?.path));
   if (typed === null || typed.trim() === "") return; // cancelled
-  send("rom.open", { file: typed.trim() });
+  send(type, { file: typed.trim() });
 }
 
 // The folder part of a path, with its last / or \ (or "" with no path), to start a typed path from.
@@ -72,12 +96,19 @@ function renderTableList(tables, openTable) {
     buildTableList(tables);
   }
 
-  const modifiedNames = new Set(tables.filter(t => t.modified).map(t => t.name));
+  const byName = new Map(tables.map(t => [t.name, t]));
   for (const item of tableItems) {
-    item.modified = modifiedNames.has(item.name);
+    const table = byName.get(item.name);
+    item.modified = table.modified;
     item.button.classList.toggle("modified", item.modified);
-    item.button.title = item.modified ? `${item.name} (has unsaved changes)` : item.name;
+    item.button.classList.toggle("differs", table.compare === "differs");
+    item.button.classList.toggle("missing", table.compare === "missing");
     item.button.classList.toggle("open", item.name === openTable);
+
+    const notes = [];
+    if (item.modified) notes.push("has unsaved changes");
+    if (compareNotes[table.compare]) notes.push(compareNotes[table.compare]);
+    item.button.title = notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
   }
   for (const group of categoryGroups) {
     group.details.classList.toggle("modified", group.items.some(item => item.modified));
@@ -151,6 +182,8 @@ export function setUpRomButtons() {
   $("romUndo").onclick = () => send("rom.undo", { romNumber: romState.romNumber });
   $("romRedo").onclick = () => send("rom.redo", { romNumber: romState.romNumber });
   $("romSaveAs").onclick = saveAs;
+  $("compareOpen").onclick = openCompare;
+  $("compareClose").onclick = () => send("rom.closeCompare");
   $("tableFilter").oninput = applyTableFilter;
   $("modifiedOnly").onchange = applyTableFilter;
 }

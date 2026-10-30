@@ -91,6 +91,11 @@
         <button id="romSaveAs" type="button" class="primary" disabled>Save as...</button>
       </div>
       <div class="toolbar">
+        <button id="compareOpen" type="button" title="Open another ROM to see what's different, and copy tables from it">Compare with...</button>
+        <button id="compareClose" type="button" hidden>Stop comparing</button>
+      </div>
+      <p id="compareRomInfo" class="muted"></p>
+      <div class="toolbar">
         <input id="tableFilter" type="search" placeholder="Search tables" aria-label="Search tables">
         <label class="switch"><input id="modifiedOnly" type="checkbox"> Modified only</label>
       </div>
@@ -121,8 +126,17 @@
         <button id="multiplyCells" type="button" title="Multiply the selected cells by this percentage: 105 makes them 5% bigger, 90 makes them 10% smaller">× %</button>
         <span id="selectionInfo" class="muted"></span>
       </div>
+      <div id="compareTools" class="toolbar" hidden>
+        <button id="copySelection" type="button" title="Copy the selected values from the ROM being compared with">Copy selection</button>
+        <button id="copyTable" type="button" title="Copy the whole table from the ROM being compared with">Copy whole table</button>
+        <label class="switch"><input id="sideBySide" type="checkbox"> Side by side</label>
+        <span id="compareInfo" class="muted"></span>
+      </div>
       <p id="valuesCaption" class="muted"></p>
-      <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
+      <div id="grids">
+        <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
+        <div id="compareGrid" aria-label="The same table in the ROM being compared with" hidden></div>
+      </div>
       <div id="replayBar" class="toolbar" hidden>
         <button id="replayPlay" type="button">Play</button>
         <select id="replaySpeed" aria-label="Replay speed">
@@ -195,6 +209,18 @@
       <div class="buttons">
         <button value="save" class="primary">OK</button>
         <button value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="copyDialog">
+    <form method="dialog">
+      <h2>The axes are different</h2>
+      <p id="copyDialogText"></p>
+      <div class="buttons">
+        <button value="interpolate" class="primary">Onto this table's axes</button>
+        <button id="copyExactly" value="exactly">Exactly</button>
+        <button value="cancel">Cancel</button>
       </div>
     </form>
   </dialog>

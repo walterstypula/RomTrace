@@ -49,6 +49,19 @@ public sealed class RomImage
 
     public double ReadValue(StoredValues values, int index) => values.Scaling.ToValue(ReadStored(values, index));
 
+    /// <summary>
+    /// Every value, in order.
+    /// </summary>
+    public List<double> ReadAllValues(StoredValues values)
+    {
+        var numbers = new List<double>();
+        for (int i = 0; i < values.Count; i++)
+        {
+            numbers.Add(ReadValue(values, i));
+        }
+        return numbers;
+    }
+
     public double ReadOriginalValue(StoredValues values, int index) =>
         values.Scaling.ToValue(values.Storage.Read(_original, values.AddressOf(index)));
 

@@ -129,6 +129,21 @@ SsmLogger finds each column's parameter by its name in logger.json. Up to 10 MB 
 (about 45 minutes) can be replayed at once. While replaying, the heat map is just the logs,
 so there's no **Reset heat map**.
 
+**Compare with...** opens a second ROM beside the open one. It's only read, never changed.
+Tables are matched by name. In the list, a table that differs has a ≠ after its name, and one
+the other ROM hasn't got is faded. In the grid, a value that differs has a purple mark in its
+top left corner; hover over it to see the other ROM's value. **Side by side** shows the other
+ROM's table next to this one. **Copy selection** and **Copy whole table** copy its values
+into the open ROM, as one step for Undo. A switch is put in the other ROM's state, and picked
+axis values are always copied as they are. When the axes differ, it asks how to copy cells:
+
+- **Onto this table's axes** works out each cell from the other table at this table's own
+  axis values (between the four cells around that place), so the values still go with the same
+  engine speed, load and so on. This table's axes stay as they are. Past the end of the other
+  table's axes, it takes the value at the end.
+- **Exactly** copies each value to the same place, and a whole table takes the other axes too.
+  Only for tables of the same size.
+
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
@@ -277,6 +292,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
+| `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
+| `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |
@@ -310,7 +327,8 @@ whatever SsmLogger sends back:
 - a **state** message with everything on screen, whenever any of it changes,
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
-- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`),
+- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
+  `romCompare.js` for comparing with another ROM),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
   in the open table (`romTrace.js`),
 - **replayState** messages for replaying logs (`replay.js`).

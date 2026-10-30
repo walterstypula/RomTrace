@@ -35,6 +35,8 @@ public sealed class RomSession
     private OpenedRom? _opened;             // what was found out about it when it was opened
     private string _checksums = "";         // what its checksums were like when opened or last saved
     private string? _openTable;
+    private ComparedRom? _compare;          // the ROM being compared with, or null
+    private int _compareNumber;             // goes up by one each time a ROM is opened to compare with
     private bool _busy;
     private string _status = "Pick a ROM to open.";
 
@@ -197,6 +199,23 @@ public sealed class RomSession
                 ResetHeatMap();
                 break;
 
+            case "rom.openCompare":
+                OpenCompare(command.File);
+                break;
+
+            case "rom.closeCompare":
+                _compare = null;
+                _status = "Stopped comparing.";
+                break;
+
+            case "rom.copyFromCompare":
+                CopyFromCompare(command, wholeTable: false);
+                break;
+
+            case "rom.copyTableFromCompare":
+                CopyFromCompare(command, wholeTable: true);
+                break;
+
             default:
                 throw new ArgumentException($"There's no command called \"{command.Type}\".");
         }
@@ -211,6 +230,42 @@ public sealed class RomSession
         {
             return; // cancelled
         }
+
+        LoadedRom loaded = LoadRom(path);
+        string file = loaded.Rom.FileName;
+        FoundDefinition found = loaded.Found;
+        ResolvedTables resolved = loaded.Resolved;
+
+        _rom = loaded.Rom;
+        _romNumber++;
+        _romPath = path;
+        _opened = new OpenedRom(found.RomId.XmlId ?? "", Car(found.RomId), found.File);
+        _checksums = _rom.CheckChecksums().Text;
+        _openTable = null;
+
+        _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables", file, _opened.XmlId, found.File, resolved.Tables.Count);
+        foreach (string problem in resolved.LeftOut)
+        {
+            _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
+        }
+
+        _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
+        if (resolved.LeftOut.Count > 0)
+        {
+            _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (SsmLogger's own log says which, and why).";
+        }
+        if (found.AlsoMatching.Count > 0)
+        {
+            _status += $" Other definitions have this ROM too, but {found.File} was used.";
+        }
+        _status += SizeWarning(loaded.Length, found.RomId.FileSize);
+    }
+
+    /// <summary>
+    /// Reads a ROM file and finds its definition and tables.
+    /// </summary>
+    private LoadedRom LoadRom(string path)
+    {
         if (!File.Exists(path))
         {
             throw new FileNotFoundException($"There's no file {path}.");
@@ -233,30 +288,63 @@ public sealed class RomSession
         byte[] bytes = File.ReadAllBytes(path);
         FoundDefinition found = _finder.Find(_definitionFolder(), bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
+        return new LoadedRom(new RomImage(file, bytes, resolved.Tables), bytes.Length, found, resolved);
+    }
 
-        _rom = new RomImage(file, bytes, resolved.Tables);
-        _romNumber++;
-        _romPath = path;
-        _opened = new OpenedRom(found.RomId.XmlId ?? "", Car(found.RomId), found.File);
-        _checksums = _rom.CheckChecksums().Text;
-        _openTable = null;
-
-        _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables", file, _opened.XmlId, found.File, resolved.Tables.Count);
-        foreach (string problem in resolved.LeftOut)
+    /// <param name="sentPath">The full path the page sent, or null to ask the user in the Open window.</param>
+    private void OpenCompare(string? sentPath)
+    {
+        string? path = PathFromUser(sentPath, "Pick the ROM to compare with, in the Open window.",
+            dialogs => dialogs.PickRomToOpen(OpenRomFolder()));
+        if (path is null)
         {
-            _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
+            return; // cancelled
         }
 
-        _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
-        if (resolved.LeftOut.Count > 0)
+        LoadedRom loaded = LoadRom(path);
+        DefinitionRomId romId = loaded.Found.RomId;
+        _compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", Car(romId));
+        _compareNumber++;
+        _status = $"Comparing with {loaded.Rom.FileName}: {Car(romId)}.";
+        _logger.LogInformation("Comparing with {File}: {XmlId} from {Definition}", loaded.Rom.FileName, romId.XmlId, loaded.Found.File);
+    }
+
+    private void CopyFromCompare(RomCommand command, bool wholeTable)
+    {
+        RomImage rom = OpenRom();
+        TableDefinition table = Table(command);
+        if (table.IsChecksum)
         {
-            _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (SsmLogger's own log says which, and why).";
+            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't copied.");
         }
-        if (found.AlsoMatching.Count > 0)
+
+        ComparedRom compare = _compare ?? throw new InvalidOperationException("Open a ROM to compare with first.");
+        // The page decided how to copy by the ROM it was comparing with. If another ROM has
+        // been opened to compare with since (in another tab), that decision may not fit it.
+        if (command.CompareNumber is not null && command.CompareNumber != _compareNumber)
         {
-            _status += $" Other definitions have this ROM too, but {found.File} was used.";
+            throw new InvalidOperationException("Another ROM was opened to compare with after this was sent, so nothing was copied.");
         }
-        _status += SizeWarning(bytes.Length, found.RomId.FileSize);
+
+        string otherFile = compare.Rom.FileName;
+        TableDefinition theirs = compare.FindTable(table.Name)
+            ?? throw new ArgumentException($"{otherFile} has no table called \"{table.Name}\".");
+
+        EditResult result;
+        if (wholeTable)
+        {
+            result = TableCopier.CopyTable(rom, table, compare, theirs, command.Interpolate);
+        }
+        else
+        {
+            List<int> indexes = Required(command.Indexes, "indexes");
+            if (indexes.Count == 0)
+            {
+                throw new ArgumentException("Pick the cells to copy first.");
+            }
+            result = TableCopier.CopySelection(rom, table, Required(command.Part, "part"), indexes, compare, theirs, command.Interpolate);
+        }
+        _status = $"From {otherFile}: {Describe(result)}";
     }
 
     /// <summary>
@@ -490,6 +578,8 @@ public sealed class RomSession
         "rom.saveAs" => "Couldn't save the ROM",
         "rom.undo" => "Couldn't undo",
         "rom.redo" => "Couldn't redo",
+        "rom.openCompare" => "Couldn't open the ROM to compare with",
+        "rom.copyFromCompare" or "rom.copyTableFromCompare" => "Couldn't copy from the other ROM",
         _ => "Couldn't change the table",
     };
 
@@ -503,7 +593,7 @@ public sealed class RomSession
                 _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges);
             foreach (TableDefinition table in _rom.Tables)
             {
-                tables.Add(new RomTableInfo(table.Name, table.Category, KindName(table.Kind), _rom.IsModified(table)));
+                tables.Add(new RomTableInfo(table.Name, table.Category, KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
             }
         }
 
@@ -511,6 +601,7 @@ public sealed class RomSession
             CanPickFiles: _dialogs is not null,
             RomNumber: _romNumber,
             Rom: info,
+            Compare: _compare is null ? null : new CompareRomInfo(_compare.Rom.FileName, _compare.Path, _compare.XmlId, _compare.Car, _compareNumber),
             Tables: tables,
             OpenTable: _openTable,
             CanUndo: _rom?.CanUndo ?? false,
@@ -544,7 +635,8 @@ public sealed class RomSession
             States: table.States.Select(state => state.Name).ToList(),
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
             FineIncrement: scaling.FineIncrement,
-            CoarseIncrement: scaling.CoarseIncrement);
+            CoarseIncrement: scaling.CoarseIncrement,
+            Compare: _compare?.Describe(rom, table));
     }
 
     private static RomAxisInfo? AxisInfo(RomImage rom, Axis? axis, int size, string part, List<ChangedValue> changed)
@@ -573,17 +665,11 @@ public sealed class RomSession
     // Every value, as a number (none for a part with no values, like a switch's cells).
     private static List<double> ReadAll(RomImage rom, StoredValues? values)
     {
-        var numbers = new List<double>();
         if (values is null)
         {
-            return numbers;
+            return [];
         }
-
-        for (int i = 0; i < values.Count; i++)
-        {
-            numbers.Add(rom.ReadValue(values, i));
-        }
-        return numbers;
+        return rom.ReadAllValues(values);
     }
 
     // Every value as text, and each one that's changed added to changed.
@@ -833,6 +919,12 @@ public sealed class RomSession
     /// What was found out about the open ROM when it was opened.
     /// </summary>
     private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile);
+
+    /// <summary>
+    /// A ROM file just read, with what its definition says about it.
+    /// </summary>
+    /// <param name="Length">the file's length in bytes</param>
+    private sealed record LoadedRom(RomImage Rom, int Length, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
     /// The table the car is being followed across, and which ROM it's in.

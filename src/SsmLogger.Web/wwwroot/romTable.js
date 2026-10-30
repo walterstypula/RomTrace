@@ -2,7 +2,8 @@
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellColours, changed, states, state, fineIncrement,
-// coarseIncrement }. An axis is { name, units, labels, colours, editable, logParam }.
+// coarseIncrement, compare }. An axis is { name, units, labels, colours, editable, logParam }.
+// compare is the same table in the ROM being compared with (see romCompare.js).
 //
 // Each number is drawn in its colour, from blue (the table's lowest) to red (its highest).
 //
@@ -17,6 +18,7 @@
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace } from "./romTrace.js";
+import { showCompare, askHowToCopy, compareRomNumber, valueKey } from "./romCompare.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -82,6 +84,7 @@ export function renderRomTable(message) {
     drawTrace();
   }
   showSelectionInfo();
+  showCompare(table);
 }
 
 export function clearRomTable() {
@@ -101,6 +104,7 @@ export function clearRomTable() {
   $("romGrid").replaceChildren();
   setGridTabStop(false);
   startTrace("", 0);
+  showCompare(null);
 }
 
 function describeTable() {
@@ -135,9 +139,13 @@ function setGridTabStop(hasCells) {
 
 function drawGrid() {
   setGridTabStop(true);
-  const changed = new Map();
+  // What each marked value was in the file, and what the ROM being compared with has there.
+  const marks = { changed: new Map(), differs: new Map() };
   for (const value of table.changed) {
-    changed.set(`${value.part}:${value.index}`, value.original);
+    marks.changed.set(valueKey(value.part, value.index), value.original);
+  }
+  for (const value of table.compare?.different ?? []) {
+    marks.differs.set(valueKey(value.part, value.index), value.theirs);
   }
 
   const grid = document.createElement("table");
@@ -171,7 +179,7 @@ function drawGrid() {
       labelRow.append(blank, corner);
     }
     table.x.labels.forEach((label, col) => {
-      labelRow.append(makeCell("th", "x", col, 0, label, table.x.colours[col], changed));
+      labelRow.append(makeCell("th", "x", col, 0, label, table.x.colours[col], marks));
     });
     head.append(labelRow);
     grid.append(head);
@@ -182,10 +190,10 @@ function drawGrid() {
     const tr = document.createElement("tr");
     // The side axis's name is one tall cell, next to all of its labels.
     if (table.y && row === 0) tr.append(makeAxisName(table.y, "side", table.sizeY));
-    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], changed));
+    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], marks));
     for (let col = 0; col < table.sizeX; col++) {
       const index = row * table.sizeX + col;
-      tr.append(makeCell("td", "cells", col, row, table.cells[index], table.cellColours[index], changed));
+      tr.append(makeCell("td", "cells", col, row, table.cells[index], table.cellColours[index], marks));
     }
     body.append(tr);
   }
@@ -215,7 +223,8 @@ function makeAxisName(axis, where, length) {
 }
 
 // colour is like "#60a5fa", or "" or undefined for none (an axis with fixed labels, say).
-function makeCell(tag, part, col, row, text, colour, changed) {
+// marks is what drawGrid made.
+function makeCell(tag, part, col, row, text, colour, marks) {
   const cell = document.createElement(tag);
   cell.textContent = text;
   cell.dataset.part = part;
@@ -231,11 +240,20 @@ function makeCell(tag, part, col, row, text, colour, changed) {
     cell.classList.add("coloured");
   }
 
-  const original = changed.get(`${part}:${indexOf(part, col, row)}`);
+  // Shown when the mouse is over the value.
+  const notes = [];
+  const key = valueKey(part, indexOf(part, col, row));
+  const original = marks.changed.get(key);
   if (original !== undefined) {
     cell.classList.add("changed");
-    cell.title = `Was ${original}`;
+    notes.push(`Was ${original}`);
   }
+  const theirs = marks.differs.get(key);
+  if (theirs !== undefined) {
+    cell.classList.add("differs");
+    notes.push(`${table.compare.file} has ${theirs}`);
+  }
+  if (notes.length > 0) cell.title = notes.join(". ");
   return cell;
 }
 
@@ -557,6 +575,50 @@ function closeQuickBox() {
   closing.remove();
 }
 
+// ---- Copying from the ROM being compared with ----
+
+// Copies the selected values, or the whole table, from the same table in the ROM being
+// compared with. When the axes differ, it asks how to copy the cells; axis values are always
+// copied exactly.
+async function copyFromCompare(wholeTable) {
+  const compare = table?.compare;
+  if (!compare) return;
+  if (!wholeTable && !selection) {
+    $("romStatus").textContent = "Pick the cells to copy first.";
+    return;
+  }
+  if (!wholeTable && !canChange(selection.part)) {
+    sayWhyItCantChange();
+    return;
+  }
+
+  // Kept now: while the question below waits for the user, another tab can open another
+  // table, or a change can draw this one again with another selection.
+  const asked = { romNumber: table.romNumber, table: table.name, compareNumber: compareRomNumber() };
+  const part = wholeTable ? null : selection.part;
+  const indexes = wholeTable ? null : selectedIndexes();
+
+  let interpolate = false;
+  const copiesCells = wholeTable || part === "cells";
+  if (copiesCells && table.kind !== "Switch" && (!compare.sameShape || !compare.sameAxes)) {
+    const how = await askHowToCopy(compare, wholeTable);
+    if (how === "cancel") return;
+    interpolate = how === "interpolate";
+    if (table?.name !== asked.table || table?.romNumber !== asked.romNumber) {
+      $("romStatus").textContent = "Another table was opened meanwhile, so nothing was copied.";
+      return;
+    }
+  }
+
+  // The same table of the same ROM as asked about, so sendChange's romNumber is the one kept.
+  const fields = { table: asked.table, compareNumber: asked.compareNumber, interpolate };
+  if (wholeTable) {
+    sendChange("rom.copyTableFromCompare", fields);
+  } else {
+    sendChange("rom.copyFromCompare", { ...fields, part, indexes });
+  }
+}
+
 // ---- Copy and paste, as tab-separated text like Excel's ----
 
 function selectionAsText() {
@@ -695,4 +757,8 @@ export function setUpRomGrid() {
     const number = toolbarNumber();
     if (number !== null) sendEdit("rom.multiply", { amount: number });
   };
+
+  $("copySelection").onclick = () => copyFromCompare(false);
+  $("copyTable").onclick = () => copyFromCompare(true);
+  $("sideBySide").onchange = () => showCompare(table);
 }
