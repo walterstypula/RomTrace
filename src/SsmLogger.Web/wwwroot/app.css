@@ -581,6 +581,7 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #gridHelp { margin: 8px 0 0; font-size: 12px; }
 
 #romGrid {
+  position: relative; /* for the small box that opens below a cell */
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -720,6 +721,21 @@ input.cell-editor {
   border: 2px solid var(--accent);
   border-radius: 0;
 }
+
+/* The small box for Ctrl+F, Ctrl+U and Ctrl+M, just below the active cell. Above everything
+   in the grid, the axes that stay in view among them. */
+.quick-box {
+  position: absolute;
+  z-index: 3;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.quick-box input { width: 7em; margin-left: 4px; }
 
 .switch-states { padding: 12px; }
 .switch-states label { display: block; padding: 4px 0; cursor: pointer; }

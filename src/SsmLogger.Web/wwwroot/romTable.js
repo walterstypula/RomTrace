@@ -21,19 +21,23 @@ let table = null;        // the last romTable message, or null when no table is 
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
 let dragging = false;    // the mouse button is down, picking cells
 let editor = null;       // the text box for typing a value into a cell, while it's open
+let quickBox = null;     // the small box for Ctrl+F, Ctrl+U or Ctrl+M, while it's open
 let busy = false;        // SsmLogger is opening a ROM, or waiting in an Open or Save As window
 
 // While SsmLogger is busy, the table stays on show but can't be changed: a change would only
 // be made after the busy command, which may have opened another ROM.
 export function setRomTableBusy(isBusy) {
   busy = isBusy;
-  if (busy) closeEditor();
+  if (busy) {
+    closeEditor();
+    closeQuickBox();
+  }
 }
 
 // Sends a command that changes the ROM, unless SsmLogger is busy.
 function sendChange(type, fields) {
   if (busy) {
-    $("romStatus").textContent = "Wait until SsmLogger has finished, then try again.";
+    sayWaitUntilFinished();
     return;
   }
   send(type, { romNumber: table.romNumber, ...fields });
@@ -43,6 +47,7 @@ export function renderRomTable(message) {
   const sameTable = table?.name === message.name;
   table = message;
   closeEditor();
+  closeQuickBox();
 
   $("tableTitle").textContent = table.name;
   $("tableInfo").textContent = describeTable();
@@ -72,6 +77,7 @@ export function clearRomTable() {
   table = null;
   selection = null;
   closeEditor();
+  closeQuickBox();
   $("tableTitle").textContent = "No table open";
   $("tableInfo").textContent = "";
   $("tableDescription").textContent = "";
@@ -359,27 +365,46 @@ function activeCell() {
 function sendEdit(type, fields) {
   if (!table || !selection) return;
   if (!canChange(selection.part)) {
-    $("romStatus").textContent = selection.part === "cells"
-      ? "This table can't be changed."
-      : "This axis can't be changed.";
+    sayWhyItCantChange();
     return;
   }
   sendChange(type, { table: table.name, part: selection.part, indexes: selectedIndexes(), ...fields });
+}
+
+function sayWaitUntilFinished() {
+  $("romStatus").textContent = "Wait until SsmLogger has finished, then try again.";
+}
+
+function sayWhyItCantChange() {
+  $("romStatus").textContent = selection.part === "cells"
+    ? "This table can't be changed."
+    : "This axis can't be changed.";
 }
 
 function step(amount, coarse) {
   sendEdit("rom.step", { amount, coarse });
 }
 
-// The number in the toolbar's box, or null (and a message) if it isn't one.
-function toolbarNumber() {
-  const text = $("editValue").value.trim();
-  const number = Number(text);
-  if (text === "" || Number.isNaN(number)) {
-    $("romStatus").textContent = "Type a number in the box first.";
-    $("editValue").focus();
+// The number in some text, or null (and a message on the page) if it isn't one. Infinity and
+// numbers too big to store count as not a number.
+function numberIn(text) {
+  const trimmed = text.trim();
+  const number = Number(trimmed);
+  if (trimmed === "") {
+    $("romStatus").textContent = "Type a number first.";
     return null;
   }
+  if (!Number.isFinite(number)) {
+    $("romStatus").textContent = `"${trimmed}" isn't a number.`;
+    return null;
+  }
+  return number;
+}
+
+// The number in the toolbar's box, or null (and a message) if it isn't one.
+function toolbarNumber() {
+  const number = numberIn($("editValue").value);
+  if (number === null) $("editValue").focus();
   return number;
 }
 
@@ -418,6 +443,94 @@ function closeEditor() {
   if (!editor) return;
   const closing = editor;
   editor = null; // first, because removing it fires blur, which comes back here
+  closing.remove();
+}
+
+// The small boxes that Ctrl+F, Ctrl+U and Ctrl+M open: what each asks for, and the command it
+// sends for the selected values.
+const quickBoxKinds = {
+  fill: { label: "Fill with:", type: "rom.set" },
+  add: { label: "Add (− to subtract):", type: "rom.add" },
+  multiply: { label: "Multiply by % (105 is 5% more):", type: "rom.multiply" },
+};
+
+// Sends a quick box's command. Setting takes the value as text; adding and multiplying take
+// it as an amount.
+function sendQuickBoxChange(type, number) {
+  if (type === "rom.set") {
+    sendEdit(type, { value: String(number) });
+  } else {
+    sendEdit(type, { amount: number });
+  }
+}
+
+// A small box just below the active cell, asking for a number. Enter does it to every selected
+// value; Escape, or clicking away, closes it without changing anything.
+function openQuickBox(kindName) {
+  closeEditor();
+  closeQuickBox(); // only ever one
+  const cell = activeCell();
+  if (!cell) return;
+  if (busy) {
+    sayWaitUntilFinished();
+    return;
+  }
+  if (!canChange(selection.part)) {
+    sayWhyItCantChange();
+    return;
+  }
+  const kind = quickBoxKinds[kindName];
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "decimal";
+  input.onkeydown = event => {
+    event.stopPropagation(); // these keys are for the box, not the grid
+    if (event.key === "Enter") {
+      const number = numberIn(input.value);
+      if (number === null) return; // the box stays open, to put it right
+      closeQuickBox();
+      sendQuickBoxChange(kind.type, number);
+      $("romGrid").focus();
+    } else if (event.key === "Escape") {
+      closeQuickBox();
+      $("romGrid").focus();
+    }
+  };
+  input.onblur = () => closeQuickBox();
+
+  // The label wraps the input, so it's what a screen reader says for it.
+  const label = document.createElement("label");
+  label.append(kind.label, " ", input);
+  quickBox = document.createElement("div");
+  quickBox.className = "quick-box";
+  quickBox.append(label);
+  // A click on the label or the box's edge would otherwise take the focus out of the input,
+  // and losing the focus closes the box.
+  quickBox.onmousedown = event => {
+    if (event.target !== input) event.preventDefault();
+  };
+
+  // Placed in the grid's scrolling area, below the active cell, so it scrolls with the values.
+  // Positions inside the grid are measured from inside its border, hence clientTop and clientLeft.
+  const grid = $("romGrid");
+  const gridEdge = grid.getBoundingClientRect();
+  const cellEdge = cell.getBoundingClientRect();
+  const top = cellEdge.bottom - gridEdge.top - grid.clientTop + grid.scrollTop;
+  let left = cellEdge.left - gridEdge.left - grid.clientLeft + grid.scrollLeft;
+  quickBox.style.top = `${top}px`;
+  grid.append(quickBox);
+  // Near the right edge, moved left so it doesn't stick out past the values.
+  const furthestLeft = grid.scrollWidth - quickBox.offsetWidth;
+  if (left > furthestLeft) left = Math.max(furthestLeft, 0);
+  quickBox.style.left = `${left}px`;
+  input.focus();
+}
+
+function closeQuickBox() {
+  if (!quickBox) return;
+  const closing = quickBox;
+  quickBox = null; // first, because removing it fires blur, which comes back here
   closing.remove();
 }
 
@@ -485,14 +598,26 @@ function onKeyDown(event) {
     sendChange("rom.redo", {});
   } else if (ctrl && key.toLowerCase() === "a") {
     selectAll();
+  } else if (ctrl && key.toLowerCase() === "f") {
+    openQuickBox("fill");
+  } else if (ctrl && key.toLowerCase() === "u") {
+    openQuickBox("add");
+  } else if (ctrl && key.toLowerCase() === "m") {
+    openQuickBox("multiply");
   } else if (event.code === "NumpadAdd") {
-    // Only the number pad's + and - step, so the other - key can start a negative number.
-    step(1, ctrl);
+    step(1, ctrl); // the number pad's + and -: Ctrl with them for the big step
   } else if (event.code === "NumpadSubtract") {
     step(-1, ctrl);
+  } else if (!ctrl && (key === "+" || key === "=")) {
+    // The other + and - keys, wherever the keyboard has them. Ctrl with them is left to the
+    // browser, which zooms. ("=" is the + key without Shift on many keyboards.)
+    step(1, false);
+  } else if (!ctrl && key === "-") {
+    // So - steps down rather than starting a negative number: type one with Ctrl+F or F2.
+    step(-1, false);
   } else if (key === "Enter" || key === "F2") {
     openEditor(valueOf(selection.part, indexOf(selection.part, selection.endCol, selection.endRow)));
-  } else if (!ctrl && /^[0-9.-]$/.test(key)) {
+  } else if (!ctrl && /^[0-9.]$/.test(key)) {
     openEditor(key); // typing a number starts a new value
   } else {
     return; // not one of ours: let the browser have it (Ctrl+C and Ctrl+V among them)

@@ -91,8 +91,12 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
      axes can be picked and changed the same way, when the definition allows it.
    - Type a number and press Enter to set them all. Double-click, Enter or F2 changes the
      one you're on. Escape leaves it as it was.
-   - The number pad's **+** and **-** step them by the definition's small step, Ctrl with them
-     by the big one. (The other - key starts a negative number.)
+   - **+** and **-** step them by the definition's small step. With Ctrl, the number
+     pad's keys step them by the big one (Ctrl with the other + and - zooms, as usual).
+     To type a minus number, press F2 or Ctrl+F first.
+   - Ctrl+F fills them with a number, Ctrl+U adds one (a minus number takes it off), and
+     Ctrl+M multiplies them by a percentage. Each opens a small box: type the number and
+     press Enter, or Escape to leave them as they were.
    - **Set**, **Add** and **× %** use the number in the box: × % with 105 makes them 5% bigger.
    - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
    - Ctrl+Z and Ctrl+Y undo and redo.
