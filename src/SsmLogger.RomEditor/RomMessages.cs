@@ -139,9 +139,13 @@ public sealed record RomTableMessage(
     : RomMessage("romTable");
 
 /// <summary>
-/// The same table in the ROM being compared with, to show beside the open one.
+/// The same table in the ROM being compared with, to show beside the open one or below it.
 /// </summary>
 /// <param name="XLabels">its axis labels across the top, or null if it has no axis there</param>
+/// <param name="CellValues">its values as numbers, for the graphs: null for one that isn't a number</param>
+/// <param name="CellColours">a colour for each value, as for the open table</param>
+/// <param name="XColours">a colour for each label across the top (none for fixed labels), or null with no axis there</param>
+/// <param name="YColours">the same for the labels down the side</param>
 /// <param name="State">for a switch, the state it's in there</param>
 /// <param name="SameShape">it has as many columns and rows as the open table, so values can be copied one for one</param>
 /// <param name="SameAxes">its axes read the same as the open table's</param>
@@ -153,6 +157,10 @@ public sealed record CompareTableInfo(
     IReadOnlyList<string>? XLabels,
     IReadOnlyList<string>? YLabels,
     IReadOnlyList<string> Cells,
+    IReadOnlyList<double?> CellValues,
+    IReadOnlyList<string> CellColours,
+    IReadOnlyList<string>? XColours,
+    IReadOnlyList<string>? YColours,
     string? State,
     bool SameShape,
     bool SameAxes,

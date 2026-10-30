@@ -101,7 +101,7 @@ internal static class TableMessages
 
     // The values for the graphs. One that isn't a number (a formula dividing by zero, say)
     // can't be sent as JSON, so it goes as null.
-    private static List<double?> GraphValues(List<double> numbers)
+    public static List<double?> GraphValues(List<double> numbers)
     {
         var values = new List<double?>();
         foreach (double number in numbers)

@@ -135,7 +135,12 @@
       <div id="compareTools" class="toolbar" hidden>
         <button id="copySelection" type="button" title="Copy the selected values from the ROM being compared with">Copy selection</button>
         <button id="copyTable" type="button" title="Copy the whole table from the ROM being compared with">Copy whole table</button>
-        <label class="switch"><input id="sideBySide" type="checkbox"> Side by side</label>
+        <label for="compareView">Their table</label>
+        <select id="compareView" title="Show the same table in the ROM being compared with">
+          <option value="hidden">Not shown</option>
+          <option value="beside">Beside</option>
+          <option value="below">Below</option>
+        </select>
         <span id="compareInfo" class="muted"></span>
       </div>
       <p id="valuesCaption" class="muted"></p>

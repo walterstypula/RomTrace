@@ -1,6 +1,7 @@
-// Drawing the open table: the grid of its values with its axes and graphs, or a switch's
-// buttons. Each function makes the elements from a romTable message and returns them; it
-// doesn't put them on the page, and knows nothing of what's selected.
+// Drawing a table: the grid of its values with its axes and graphs, or a switch's buttons. The
+// open table is drawn this way, and so is the same table in the ROM being compared with. Each
+// function makes the elements from a romTable message and returns them; it doesn't put them on
+// the page, and knows nothing of what's selected.
 //
 // Every value in the grid has data-part ("cells", "x" or "y"), data-col and data-row, so the
 // code that picks and changes values can find it.

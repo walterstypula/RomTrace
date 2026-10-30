@@ -1,9 +1,11 @@
-// Graphs of the open table, as in a timing editor: above the grid, a line for each row of
+// Graphs of a table, as in a timing editor: above the grid, a line for each row of
 // values, going across the columns; to the left of it, a line for each column, going down the
 // rows. Each point sits right above (or beside) its cell, so a bump in a line points at the
 // cell that makes it.
 //
-// The graphs are drawn in two cells of the grid itself, so they scroll with the values.
+// The graphs are drawn in two cells of the grid itself, so they scroll with the values. Two
+// grids can have graphs at once: the open table's, and the same table in the ROM being compared
+// with. Then both are drawn to one scale, so their lines can be compared by eye.
 // The values come from the table message's cellValues: numbers, or null for one that isn't.
 
 import { cellAt } from "./gridGeometry.js";
@@ -12,7 +14,10 @@ const svgNamespace = "http://www.w3.org/2000/svg";
 const graphSize = 90;   // pixels: the height of the graph above, and the width of the one to the left
 const margin = 6;       // pixels kept clear at each edge, so a line at the top or bottom shows whole
 
-let watcher = null;     // watches the grid's size, to draw the lines again when it changes
+// The grids with graphs on show, by which they are: "open" or "compare". Each is
+// { grid, table, watcher }, where watcher watches the grid's size, to draw the lines again
+// when it changes.
+const shownGrids = new Map();
 // The rows and columns of the picked values, whose lines are marked: { rows: [...], columns: [...] }.
 // Kept here so the marks come back when the lines are drawn again.
 let picked = { rows: [], columns: [] };
@@ -45,18 +50,41 @@ export function makeGraphCell(tag, which, span) {
 // Draws the lines for a grid just put on the page, and again whenever it changes size. The
 // lines are placed by measuring the cells on the page, and while the ROM tab is hidden there's
 // nothing to measure: then they're drawn when it's shown, which changes the grid's size.
-export function watchGraphs(grid, table) {
-  stopWatchingGraphs(); // the grid before this one is gone
-  watcher = new ResizeObserver(() => drawGraphs(grid, table));
+// which is "open" or "compare".
+export function watchGraphs(which, grid, table) {
+  shownGrids.get(which)?.watcher.disconnect(); // the grid before this one is gone
+  const watcher = new ResizeObserver(() => drawGraphs(grid, table));
+  shownGrids.set(which, { grid, table, watcher });
   // It calls drawGraphs once soon after this, and again whenever the grid's size changes,
   // including when its tab is hidden or shown.
   watcher.observe(grid);
+  drawOtherGraphs(which); // the scale they share may have changed
 }
 
-// For when no grid is shown: no table, or a switch.
-export function stopWatchingGraphs() {
-  watcher?.disconnect();
-  watcher = null;
+// For when that grid has no graphs: no table, a switch, or the other ROM's table not shown.
+export function stopWatchingGraphs(which) {
+  const shown = shownGrids.get(which);
+  if (!shown) return;
+  shown.watcher.disconnect();
+  shownGrids.delete(which);
+  drawOtherGraphs(which); // the scale they share may have changed
+}
+
+function drawOtherGraphs(which) {
+  for (const [other, shown] of shownGrids) {
+    if (other !== which) drawGraphs(shown.grid, shown.table);
+  }
+}
+
+// The lowest and highest value in all the tables with graphs on show, so they share one scale.
+function valueRange() {
+  const numbers = [];
+  for (const shown of shownGrids.values()) {
+    for (const value of shown.table.cellValues) {
+      if (value !== null) numbers.push(value);
+    }
+  }
+  return { lowest: Math.min(...numbers), highest: Math.max(...numbers) };
 }
 
 function drawGraphs(grid, table) {
@@ -68,12 +96,10 @@ function drawGraphs(grid, table) {
   if (!rowsSvg && !columnsSvg) return;
 
   const values = table.cellValues;
-  const numbers = values.filter(value => value !== null);
-  if (numbers.length === 0) return;
-  const lowest = Math.min(...numbers);
-  const highest = Math.max(...numbers);
+  if (values.every(value => value === null)) return;
+  const { lowest, highest } = valueRange();
 
-  // 0 for the table's lowest value, 1 for its highest. A table with every value the same is
+  // 0 for the lowest value, 1 for the highest. When every value is the same, the lines are
   // drawn in the middle.
   function share(value) {
     return highest === lowest ? 0.5 : (value - lowest) / (highest - lowest);
@@ -149,9 +175,9 @@ function addLine(svg, points, lineIndex, lineCount) {
 // Marks the lines going through the picked values: the graph above has a line for each row,
 // and the one to the left a line for each column. For a value on an axis, that's the line of
 // its column or row. As the selection moves round the grid, the lines it's on stand out.
-export function pickGraphLines(grid, rows, columns) {
+export function pickGraphLines(rows, columns) {
   picked = { rows, columns };
-  markPickedLines(grid);
+  for (const shown of shownGrids.values()) markPickedLines(shown.grid);
 }
 
 function markPickedLines(grid) {

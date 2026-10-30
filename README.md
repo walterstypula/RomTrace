@@ -140,10 +140,14 @@ Tables are matched by name. In the list, a table that differs has a purple dot a
 and so does its category; one the other ROM hasn't got is faded. The ROM's details say how many
 tables differ, and **Different only** shows just those. In the grid, a value that differs has
 a purple mark in its top left corner; hover over it to see the other ROM's value.
-**Side by side** shows the other ROM's table next to this one. **Copy selection** and
-**Copy whole table** copy its values into the open ROM, as one step for Undo. A switch is put
-in the other ROM's state, and picked axis values are always copied as they are. When the axes
-differ, it asks how to copy cells:
+**Their table** shows the other ROM's table **Beside** this one (the rows line up) or
+**Below** it, with its colours and graphs. The two scroll together, and their graphs share one
+scale, so the lines can be compared by eye. (The colours are each table's own: blue for its
+lowest value, red for its highest.)
+
+**Copy selection** and **Copy whole table** copy its values into the open ROM, as one step for
+Undo. A switch is put in the other ROM's state, and picked axis values are always copied as
+they are. When the axes differ, it asks how to copy cells:
 
 - **Onto this table's axes** works out each cell from the other table at this table's own
   axis values (between the four cells around that place), so the values still go with the same

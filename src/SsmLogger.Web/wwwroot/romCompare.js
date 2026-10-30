@@ -1,14 +1,16 @@
 // Comparing the open table with the same table in another ROM: a line saying what's different,
-// the other ROM's grid beside this one ("Side by side"), and asking how to copy when the axes
+// the other ROM's table beside this one or below it, and asking how to copy when the axes
 // differ.
 //
 // From SsmLogger, in each romTable message: compare is null (nothing being compared, or the
-// other ROM hasn't got the table), or { file, sizeX, sizeY, xLabels, yLabels, cells, state,
-// sameShape, sameAxes, different }. different lists the open table's values that differ:
-// { part, index, theirs }, counted as the open table counts them.
+// other ROM hasn't got the table), or { file, sizeX, sizeY, xLabels, yLabels, cells,
+// cellValues, cellColours, xColours, yColours, state, sameShape, sameAxes, different }.
+// different lists the open table's values that differ: { part, index, theirs }, counted as the
+// open table counts them.
 
 import { $ } from "./dom.js";
-import { valueKey } from "./romGridDrawing.js";
+import { makeGrid } from "./romGridDrawing.js";
+import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
 
 let compareFile = null;     // the ROM being compared with, or null when there's none
 let compareNumber = null;   // its number, sent with each copy so SsmLogger can refuse one meant for another
@@ -23,14 +25,15 @@ export function compareRomNumber() {
   return compareNumber;
 }
 
-// Says how the open table (null for none) compares, and draws the other ROM's beside it if asked.
+// Says how the open table (null for none) compares, and draws the other ROM's beside it or
+// below it if asked.
 export function showCompare(table) {
   // A combined table is worked out, not stored, so there's nothing in the other ROM to compare
   // it with.
   const nothingToCompare = compareFile === null || table === null || table.combined;
   $("compareTools").hidden = nothingToCompare;
   if (nothingToCompare) {
-    drawSideBySide(null);
+    drawOtherTable(null, null);
     return;
   }
 
@@ -39,7 +42,7 @@ export function showCompare(table) {
   $("copySelection").hidden = table.kind === "Switch";
   $("copySelection").disabled = !compare || !table.editable;
   $("copyTable").disabled = !compare || !table.editable;
-  drawSideBySide(table.kind === "Switch" ? null : compare);
+  drawOtherTable(table, table.kind === "Switch" ? null : compare);
 }
 
 function describe(table, compare) {
@@ -62,58 +65,64 @@ function describe(table, compare) {
   return text;
 }
 
-// The other ROM's table as a plain grid, only to look at. Its values that differ are marked,
-// as they are in the open table. It's drawn here on purpose, apart from the open table's grid:
-// it has no selection, graphs, colours or trace, so it needs none of that drawing code.
-function drawSideBySide(compare) {
-  const show = compare !== null && $("sideBySide").checked;
+// The other ROM's table, drawn as the open one is, with its colours and graphs, but only to
+// look at: it has no selection or trace. "Beside" puts it to the right of the open table, so
+// their rows line up; "Below" puts it underneath, so their columns sit one above the other.
+function drawOtherTable(table, compare) {
+  const view = $("compareView").value; // "hidden", "beside" or "below"
+  const show = compare !== null && view !== "hidden";
   $("compareGrid").hidden = !show;
+  $("grids").classList.toggle("below", show && view === "below");
   if (!show) {
     $("compareGrid").replaceChildren();
+    stopWatchingGraphs("compare");
     return;
   }
 
-  const differs = new Set(compare.different.map(value => valueKey(value.part, value.index)));
-  const grid = document.createElement("table");
-  grid.className = "rom-grid";
-  const caption = document.createElement("caption");
-  caption.textContent = compare.file;
-  grid.append(caption);
-
-  if (compare.xLabels) {
-    const head = document.createElement("thead");
-    const labelRow = document.createElement("tr");
-    if (compare.yLabels) {
-      const corner = document.createElement("th");
-      corner.className = "corner";
-      labelRow.append(corner);
-    }
-    compare.xLabels.forEach((label, col) => {
-      labelRow.append(makeCell("th", label, differs.has(valueKey("x", col))));
-    });
-    head.append(labelRow);
-    grid.append(head);
-  }
-
-  const body = document.createElement("tbody");
-  for (let row = 0; row < compare.sizeY; row++) {
-    const tr = document.createElement("tr");
-    if (compare.yLabels) tr.append(makeCell("th", compare.yLabels[row], differs.has(valueKey("y", row))));
-    for (let col = 0; col < compare.sizeX; col++) {
-      const index = row * compare.sizeX + col;
-      tr.append(makeCell("td", compare.cells[index], differs.has(valueKey("cells", index))));
-    }
-    body.append(tr);
-  }
-  grid.append(body);
+  // Drawing new content can move this grid's scroll by itself (to fit a shorter table), and
+  // that scroll mustn't pull the open grid along. Scroll events come before the next frame's
+  // callbacks, so they're ignored until then. Clearing following then too means a scroll that
+  // sent no echo can't swallow the user's next real scroll.
+  drawingOtherTable = true;
+  requestAnimationFrame(() => {
+    drawingOtherTable = false;
+    following = null;
+  });
+  const other = asTableMessage(table, compare);
+  const grid = makeGrid(other, $("showGraphs").checked);
   $("compareGrid").replaceChildren(grid);
+  watchGraphs("compare", grid, other);
+  // A grid just drawn starts at the top left, so it's moved to line up with the open one.
+  matchScroll($("romGrid"), $("compareGrid"));
 }
 
-function makeCell(tag, text, differs) {
-  const cell = document.createElement(tag);
-  cell.textContent = text;
-  if (differs) cell.classList.add("differs");
-  return cell;
+// The other ROM's table in the shape of a romTable message, so it's drawn by the same code as
+// the open table. It's the same table, so its axes have the open table's names and units. Its
+// values that differ are marked, and say what the open ROM has there.
+function asTableMessage(table, compare) {
+  const different = [];
+  for (const value of compare.different) {
+    different.push({ part: value.part, index: value.index, theirs: openValue(table, value.part, value.index) });
+  }
+  return {
+    sizeX: compare.sizeX,
+    sizeY: compare.sizeY,
+    x: compare.xLabels ? { name: table.x?.name ?? "", units: table.x?.units ?? "", labels: compare.xLabels, colours: compare.xColours } : null,
+    y: compare.yLabels ? { name: table.y?.name ?? "", units: table.y?.units ?? "", labels: compare.yLabels, colours: compare.yColours } : null,
+    cells: compare.cells,
+    cellValues: compare.cellValues,
+    cellColours: compare.cellColours,
+    changed: [],
+    // Where a value differs, the mouse over it shows "The open ROM has ...".
+    compare: { file: "The open ROM", different },
+  };
+}
+
+// One of the open table's values, as it's shown.
+function openValue(table, part, index) {
+  if (part === "x") return table.x.labels[index];
+  if (part === "y") return table.y.labels[index];
+  return table.cells[index];
 }
 
 // When the axes differ, a value copied to the same column and row no longer goes with the same
@@ -136,4 +145,43 @@ export function askHowToCopy(compare, wholeTable) {
   return new Promise(resolve => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue || "cancel"), { once: true });
   });
+}
+
+// The two grids scroll together: up and down when the other ROM's table is beside the open one,
+// across when it's below. So the rows (or columns) that line up stay lined up.
+export function setUpCompareScrolling() {
+  $("romGrid").addEventListener("scroll", () => followScroll($("romGrid"), $("compareGrid")));
+  $("compareGrid").addEventListener("scroll", () => followScroll($("compareGrid"), $("romGrid")));
+}
+
+// The grid whose scroll was just set to follow the other, or null. Setting it makes it send a
+// scroll of its own, which mustn't be sent back: if it couldn't scroll as far as the other
+// (it's shorter, say), that would pull the other one back, and it could never reach its end.
+let following = null;
+
+// True while the other grid has just been drawn, and its own scrolls are ignored.
+let drawingOtherTable = false;
+
+function followScroll(from, to) {
+  if (from === following) {
+    following = null;
+    return;
+  }
+  if (drawingOtherTable && from === $("compareGrid")) return;
+  if ($("compareGrid").hidden) return;
+  matchScroll(from, to);
+}
+
+// Scrolls one grid to where the other is: down when they're beside each other, across when
+// one is below the other. Only a grid that really moved sends a scroll, so only then is it
+// noted as following.
+function matchScroll(from, to) {
+  const left = to.scrollLeft;
+  const top = to.scrollTop;
+  if ($("compareView").value === "below") {
+    to.scrollLeft = from.scrollLeft;
+  } else {
+    to.scrollTop = from.scrollTop;
+  }
+  if (to.scrollLeft !== left || to.scrollTop !== top) following = to;
 }

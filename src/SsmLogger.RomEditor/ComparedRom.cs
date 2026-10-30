@@ -95,10 +95,12 @@ public sealed class ComparedRom
         }
 
         var cells = new List<string>();
+        List<double> numbers = [];
         if (theirs.Cells is not null)
         {
+            numbers = Rom.ReadAllValues(theirs.Cells);
             Scaling scaling = mine.Cells?.Scaling ?? theirs.Cells.Scaling;
-            foreach (double value in Rom.ReadAllValues(theirs.Cells))
+            foreach (double value in numbers)
             {
                 cells.Add(scaling.Show(value));
             }
@@ -111,6 +113,10 @@ public sealed class ComparedRom
             XLabels: LabelsOf(theirs.XAxis, mine.XAxis, theirs.SizeX),
             YLabels: LabelsOf(theirs.YAxis, mine.YAxis, theirs.SizeY),
             Cells: cells,
+            CellValues: TableMessages.GraphValues(numbers),
+            CellColours: ValueColours.ColoursFor(numbers),
+            XColours: ColoursOf(theirs.XAxis),
+            YColours: ColoursOf(theirs.YAxis),
             State: theirs.Kind == TableKind.Switch ? Rom.SwitchState(theirs) : null,
             SameShape: sameShape,
             SameAxes: SameAxis(open, mine.XAxis, theirs.XAxis) && SameAxis(open, mine.YAxis, theirs.YAxis),
@@ -222,6 +228,21 @@ public sealed class ComparedRom
         && mine.Storage.IsSigned == theirs.Storage.IsSigned
         && mine.Storage.BigEndian == theirs.Storage.BigEndian
         && mine.Scaling.Expression == theirs.Scaling.Expression;
+
+    // A colour for each of an axis's labels, or null with no axis. Fixed labels have no values,
+    // so no colours.
+    private List<string>? ColoursOf(Axis? axis)
+    {
+        if (axis is null)
+        {
+            return null;
+        }
+        if (axis.Values is null)
+        {
+            return [];
+        }
+        return ValueColours.ColoursFor(Rom.ReadAllValues(axis.Values));
+    }
 
     /// <summary>
     /// The labels to show along an axis of this ROM's table, or null if there's no axis there.

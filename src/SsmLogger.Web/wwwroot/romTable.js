@@ -24,7 +24,7 @@
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace } from "./romTrace.js";
-import { showCompare, askHowToCopy, compareRomNumber } from "./romCompare.js";
+import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling } from "./romCompare.js";
 import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
@@ -115,7 +115,7 @@ export function clearRomTable() {
   $("tableViewTools").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
-  stopWatchingGraphs();
+  stopWatchingGraphs("open");
   setGridTabStop(false);
   startTrace("", 0);
   showCompare(null);
@@ -149,14 +149,14 @@ function drawGrid() {
   setGridTabStop(true);
   const grid = makeGrid(table, $("showGraphs").checked);
   $("romGrid").replaceChildren(grid);
-  watchGraphs(grid, table);
+  watchGraphs("open", grid, table);
   markSelection();
 }
 
 function drawSwitch() {
   const states = makeSwitchStates(table, state => sendChange("rom.setSwitch", { table: table.name, state }));
   $("romGrid").replaceChildren(states);
-  stopWatchingGraphs();
+  stopWatchingGraphs("open");
   setGridTabStop(false);
 }
 
@@ -185,7 +185,7 @@ function markGraphLines() {
   if (selection.part !== "y") {
     for (let col = b.left; col <= b.right; col++) columns.push(col);
   }
-  pickGraphLines($("romGrid"), rows, columns);
+  pickGraphLines(rows, columns);
 }
 
 function showSelectionInfo() {
@@ -552,7 +552,8 @@ export function setUpRomGrid() {
 
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);
-  $("sideBySide").onchange = () => showCompare(table);
+  $("compareView").onchange = () => showCompare(table);
+  setUpCompareScrolling();
   $("showGraphs").onchange = () => {
     if (!table || table.kind === "Switch") return;
     // Redrawing can leave the grid scrolled somewhere else, so it's put back where it was.
@@ -561,6 +562,7 @@ export function setUpRomGrid() {
     const scrollLeft = grid.scrollLeft;
     drawGrid();
     drawTrace(); // drawn afresh, the grid lost the trace
+    showCompare(table); // the other ROM's table, if shown, has graphs too
     grid.scrollTop = scrollTop;
     grid.scrollLeft = scrollLeft;
   };

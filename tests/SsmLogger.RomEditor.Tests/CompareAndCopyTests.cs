@@ -74,6 +74,32 @@ public sealed class CompareAndCopyTests : IDisposable
     }
 
     [Fact]
+    public void TheOtherTable_HasItsNumbersAndColours_ToDrawLikeTheOpenOne()
+    {
+        RomImage mine = Mine();
+        ComparedRom other = Other(bytes => bytes[0x104] = 64);
+        TableDefinition timing = Timing(mine);
+
+        CompareTableInfo info = other.Describe(mine, timing)!;
+
+        Assert.Equal(22.0, info.CellValues[4]!.Value, precision: 6);
+        Assert.Equal(info.Cells.Count, info.CellColours.Count);
+        Assert.Equal(3, info.XColours!.Count);
+        Assert.Equal(2, info.YColours!.Count);
+    }
+
+    [Fact]
+    public void AnAxisWithFixedLabels_HasNoColours()
+    {
+        RomImage mine = Mine();
+
+        CompareTableInfo info = Other(bytes => { }).Describe(mine, mine.FindTable("Sample Limit")!)!;
+
+        Assert.NotNull(info.XLabels);
+        Assert.Empty(info.XColours!);
+    }
+
+    [Fact]
     public void ATableStoredAnotherWay_IsTheSame_WhenItShowsTheSame()
     {
         RomImage mine = Mine();

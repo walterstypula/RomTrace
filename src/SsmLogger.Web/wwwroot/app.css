@@ -616,8 +616,8 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #editValue { width: 8em; }
 #gridHelp { margin: 8px 0 0; font-size: 12px; }
 
-/* The open table's grid, and the other ROM's beside it when "Side by side" is on. They share
-   the room, and each scrolls on its own. */
+/* The open table's grid, and the other ROM's beside it or below it when asked for. They share
+   the room, and scroll together. */
 #grids {
   display: flex;
   gap: 8px;
@@ -637,7 +637,8 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 
 /* The other ROM's grid is only to look at. */
 #compareGrid .rom-grid td, #compareGrid .rom-grid th { cursor: default; }
-#compareGrid caption { padding: 4px 8px; text-align: left; color: var(--muted); font-size: 12px; }
+/* "Below" puts the other ROM's table under the open one, so their columns line up. */
+#grids.below { flex-direction: column; }
 
 #compareTools { margin-bottom: 8px; }
 
