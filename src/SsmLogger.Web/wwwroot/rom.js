@@ -13,8 +13,8 @@ import { setCompareRom } from "./romCompare.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
-let tableItems = [];             // one per table in the list: { name, modified, button, group }
-let categoryGroups = [];         // one per category: { details, items }
+let tableItems = [];             // one per table in the list: { name, modified, differs, button, group }
+let categoryGroups = [];         // one per category: { category, details, summary, items }
 
 // What the mark on a table in the list means, when comparing.
 const compareNotes = {
@@ -43,7 +43,11 @@ export function renderRomState(state) {
   setCompareRom(compare);
   $("compareOpen").disabled = !idle;
   $("compareClose").hidden = compare === null;
-  $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${compare.car}.` : "";
+  $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${compare.car}. ${rom ? describeDifferences(state.tables) : ""}` : "";
+  // Only while comparing. Unticked when comparing stops, or it would hide every table with no
+  // way to untick it.
+  $("differentOnlySwitch").hidden = compare === null;
+  if (compare === null) $("differentOnly").checked = false;
 
   renderTableList(state.tables, state.openTable);
   if (state.openTable === null) clearRomTable();
@@ -100,8 +104,9 @@ function renderTableList(tables, openTable) {
   for (const item of tableItems) {
     const table = byName.get(item.name);
     item.modified = table.modified;
+    item.differs = table.compare === "differs";
     item.button.classList.toggle("modified", item.modified);
-    item.button.classList.toggle("differs", table.compare === "differs");
+    item.button.classList.toggle("differs", item.differs);
     item.button.classList.toggle("missing", table.compare === "missing");
     item.button.classList.toggle("open", item.name === openTable);
 
@@ -112,8 +117,14 @@ function renderTableList(tables, openTable) {
   }
   for (const group of categoryGroups) {
     group.details.classList.toggle("modified", group.items.some(item => item.modified));
+    group.details.classList.toggle("differs", group.items.some(item => item.differs));
+    // Said in words too, for a folded category whose tables can't be seen.
+    const notes = [];
+    if (group.details.classList.contains("modified")) notes.push("has tables with unsaved changes");
+    if (group.details.classList.contains("differs")) notes.push("has tables that differ");
+    group.summary.title = notes.length > 0 ? `${group.category} (${notes.join(", ")})` : group.category;
   }
-  applyTableFilter(); // "Modified only" depends on the marks, which may have changed
+  applyTableFilter(); // "Modified only" and "Different only" depend on the marks, which may have changed
 }
 
 function buildTableList(tables) {
@@ -129,10 +140,11 @@ function buildTableList(tables) {
   for (const category of categories) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    summary.textContent = category;
+    // After the name, the marks that show when a table in it has unsaved changes, or differs.
+    summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"));
     details.append(summary);
 
-    const group = { details, items: [] };
+    const group = { category, details, summary, items: [] };
     const sorted = byCategory.get(category).sort((a, b) => a.name.localeCompare(b.name));
     for (const table of sorted) {
       const button = document.createElement("button");
@@ -141,7 +153,7 @@ function buildTableList(tables) {
       button.textContent = table.name;
       button.onclick = () => send("rom.openTable", { table: table.name });
       details.append(button);
-      const item = { name: table.name, modified: false, button, group };
+      const item = { name: table.name, modified: false, differs: false, button, group };
       group.items.push(item);
       tableItems.push(item);
     }
@@ -158,15 +170,39 @@ function buildTableList(tables) {
   }
 }
 
-// Shows only the tables whose name has the search text in it (and only modified ones, if
-// that's ticked). While searching, the categories with a match fold open.
+// A mark after a category's name, shown by the stylesheet when the category has the matching
+// class (modified or differs).
+function makeMark(className) {
+  const mark = document.createElement("span");
+  mark.className = className;
+  mark.textContent = "●";
+  mark.setAttribute("aria-hidden", "true"); // the category's title says what's marked
+  return mark;
+}
+
+// How many tables differ from the ROM being compared with, e.g. "12 tables differ."
+function describeDifferences(tables) {
+  let count = 0;
+  for (const table of tables) {
+    if (table.compare === "differs") count++;
+  }
+  if (count === 0) return "No tables differ.";
+  if (count === 1) return "1 table differs.";
+  return `${count} tables differ.`;
+}
+
+// Shows only the tables whose name has the search text in it and, if ticked, only the modified
+// ones and only the ones that differ. While searching, the categories with a match fold open.
 function applyTableFilter() {
   const text = $("tableFilter").value.trim().toLowerCase();
   const modifiedOnly = $("modifiedOnly").checked;
-  const searching = text !== "" || modifiedOnly;
+  const differentOnly = $("differentOnly").checked;
+  const searching = text !== "" || modifiedOnly || differentOnly;
 
   for (const item of tableItems) {
-    const matches = item.name.toLowerCase().includes(text) && (!modifiedOnly || item.modified);
+    const matches = item.name.toLowerCase().includes(text)
+      && (!modifiedOnly || item.modified)
+      && (!differentOnly || item.differs);
     item.button.hidden = !matches;
   }
   for (const group of categoryGroups) {
@@ -186,6 +222,7 @@ export function setUpRomButtons() {
   $("compareClose").onclick = () => send("rom.closeCompare");
   $("tableFilter").oninput = applyTableFilter;
   $("modifiedOnly").onchange = applyTableFilter;
+  $("differentOnly").onchange = applyTableFilter;
 }
 
 // Saving always makes a new file, so the one that was opened is never changed. As with opening,

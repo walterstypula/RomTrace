@@ -85,7 +85,7 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    usual Open window; on macOS and Linux you type the file's full path. SsmLogger finds its
    definition by the ID in the ROM, and shows the car and whether its checksums are good.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
-   by name, and **Modified only** shows only the ones you've changed (they have a dot).
+   by name, and **Modified only** shows only the ones you've changed (they have a yellow dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
    the table uses, so it can show where the car is; the Logger tab's status says what it ticked.
    It does this once, so a value you untick stays unticked.
@@ -135,12 +135,14 @@ SsmLogger finds each column's parameter by its name in logger.json. Up to 10 MB 
 so there's no **Reset heat map**.
 
 **Compare with...** opens a second ROM beside the open one. It's only read, never changed.
-Tables are matched by name. In the list, a table that differs has a ≠ after its name, and one
-the other ROM hasn't got is faded. In the grid, a value that differs has a purple mark in its
-top left corner; hover over it to see the other ROM's value. **Side by side** shows the other
-ROM's table next to this one. **Copy selection** and **Copy whole table** copy its values
-into the open ROM, as one step for Undo. A switch is put in the other ROM's state, and picked
-axis values are always copied as they are. When the axes differ, it asks how to copy cells:
+Tables are matched by name. In the list, a table that differs has a purple dot after its name,
+and so does its category; one the other ROM hasn't got is faded. The ROM's details say how many
+tables differ, and **Different only** shows just those. In the grid, a value that differs has
+a purple mark in its top left corner; hover over it to see the other ROM's value.
+**Side by side** shows the other ROM's table next to this one. **Copy selection** and
+**Copy whole table** copy its values into the open ROM, as one step for Undo. A switch is put
+in the other ROM's state, and picked axis values are always copied as they are. When the axes
+differ, it asks how to copy cells:
 
 - **Onto this table's axes** works out each cell from the other table at this table's own
   axis values (between the four cells around that place), so the values still go with the same

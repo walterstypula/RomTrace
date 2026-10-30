@@ -567,21 +567,28 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 
 #romTables .table-item { padding-left: 22px; }
 
-/* A dot on tables, and their category, that have changes not saved yet. */
-#romTables .table-item.modified::before,
-#romTables details.modified > summary::after {
+/* A dot on tables that have changes not saved yet, before the name, and one after the name
+   on tables that differ from the ROM being compared with. A category gets the same dots after
+   its name when any of its tables has them. A table that ROM hasn't got is faded. */
+#romTables .table-item.modified::before {
   content: "●";
   color: var(--changed);
   margin: 0 6px;
 }
-
-/* Tables that differ from the ROM being compared with: a ≠ after the name (the dot for unsaved
-   changes is before it). One that ROM hasn't got is faded. */
 #romTables .table-item.differs::after {
-  content: "≠";
+  content: "●";
   color: var(--differs);
   margin-left: 6px;
 }
+#romTables .changed-mark,
+#romTables .differs-mark {
+  display: none;
+  margin-left: 6px;
+}
+#romTables .changed-mark { color: var(--changed); }
+#romTables .differs-mark { color: var(--differs); }
+#romTables details.modified .changed-mark,
+#romTables details.differs .differs-mark { display: inline; }
 #romTables .table-item.missing { color: var(--muted); font-style: italic; }
 
 #compareRomInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
