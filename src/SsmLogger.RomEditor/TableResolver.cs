@@ -186,12 +186,12 @@ public static class TableResolver
 
             case "2D":
             {
-                // A 2D table's length is its sizey (or sizex). Shown as a column, unless its axis
-                // is an X axis, which goes across the top.
+                // A 2D table's length is its sizey (or sizex). It's always shown as a row, with its
+                // axis across the top, whichever way the definition says the axis goes: a row fits
+                // the page better than a long column.
                 int count = table.SizeY ?? table.SizeX ?? 1;
                 CheckSize(count);
                 DefinitionTable? axisTable = table.Tables?.FirstOrDefault(a => Direction(a.Type) != ' ');
-                bool isRow = axisTable is not null && Direction(axisTable.Type) == 'X';
                 Axis? axis = BuildAxis(axisTable, count);
                 return new TableDefinition
                 {
@@ -200,11 +200,10 @@ public static class TableResolver
                     Kind = TableKind.Table2D,
                     Description = table.Description ?? "",
                     LogParam = table.LogParam,
-                    SizeX = isRow ? count : 1,
-                    SizeY = isRow ? 1 : count,
+                    SizeX = count,
+                    SizeY = 1,
                     Cells = Values(table, address, count),
-                    XAxis = isRow ? axis : null,
-                    YAxis = isRow ? null : axis,
+                    XAxis = axis,
                 };
             }
 

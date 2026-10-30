@@ -64,16 +64,16 @@ public sealed class TableResolverTests : IDisposable
     }
 
     [Fact]
-    public void Table2D_WithAStaticAxis_IsAColumnWithLabels()
+    public void Table2D_WithAStaticYAxis_IsStillARow_WithItsLabelsAcrossTheTop()
     {
         TableDefinition limit = Table("Sample Limit");
 
         Assert.Equal(TableKind.Table2D, limit.Kind);
-        Assert.Equal((1, 2), (limit.SizeX, limit.SizeY));
+        Assert.Equal((2, 1), (limit.SizeX, limit.SizeY));
         Assert.Equal(["-5.0", "120.0"], Values(limit.Cells!));
-        Assert.Equal(["Low", "High"], limit.YAxis!.Labels);
-        Assert.Null(limit.YAxis.Values);
-        Assert.Null(limit.XAxis);
+        Assert.Equal(["Low", "High"], limit.XAxis!.Labels);
+        Assert.Null(limit.XAxis.Values);
+        Assert.Null(limit.YAxis);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class TableResolverTests : IDisposable
         ResolvedTables resolved = TableResolver.Resolve([rom], fileLength: 16);
 
         Assert.Empty(resolved.LeftOut);
-        Axis axis = resolved.Tables.Single().YAxis!;
+        Axis axis = resolved.Tables.Single().XAxis!;
         Assert.Equal("gear", axis.Units);
         Assert.Equal(["1st", "2nd"], axis.Labels);
     }
@@ -208,7 +208,7 @@ public sealed class TableResolverTests : IDisposable
             ],
         };
 
-        Axis axis = TableResolver.Resolve([rom], fileLength: 16).Tables.Single().YAxis!;
+        Axis axis = TableResolver.Resolve([rom], fileLength: 16).Tables.Single().XAxis!;
 
         Assert.Equal(["1st", "2nd"], axis.Labels);
     }
@@ -231,8 +231,35 @@ public sealed class TableResolverTests : IDisposable
         Assert.Equal(2, resolved.Tables.Single().XAxis!.Values!.Count);
     }
 
-    // A 2D table two values long, with an X axis that says it has this many values.
-    private static DefinitionRom RomWithAxisElements(int elements) => new()
+    [Fact]
+    public void Table2D_WithAYAxis_IsStillARow_WithItsAxisAcrossTheTop()
+    {
+        TableDefinition row = TableResolver.Resolve([RomWithAxisElements(2, axisType: "Y Axis")], fileLength: 16).Tables.Single();
+
+        Assert.Equal((2, 1), (row.SizeX, row.SizeY));
+        Assert.Equal(8, row.XAxis!.Values!.Address);
+        Assert.Equal(2, row.XAxis.Values.Count);
+        Assert.Null(row.YAxis);
+    }
+
+    [Fact]
+    public void Table2D_WithNoAxis_IsARow()
+    {
+        var rom = new DefinitionRom
+        {
+            Tables = [new DefinitionTable { Type = "2D", Name = "Plain", StorageAddress = "0", SizeY = 4 }],
+        };
+
+        TableDefinition plain = TableResolver.Resolve([rom], fileLength: 16).Tables.Single();
+
+        Assert.Equal((4, 1), (plain.SizeX, plain.SizeY));
+        Assert.Null(plain.XAxis);
+        Assert.Null(plain.YAxis);
+    }
+
+    // A 2D table two values long, with an axis (an X axis unless it says otherwise) that says it
+    // has this many values.
+    private static DefinitionRom RomWithAxisElements(int elements, string axisType = "X Axis") => new()
     {
         Tables =
         [
@@ -242,7 +269,7 @@ public sealed class TableResolverTests : IDisposable
                 Name = "Row",
                 StorageAddress = "0",
                 SizeX = 2,
-                Tables = [new DefinitionTable { Type = "X Axis", Name = "Load", StorageAddress = "8", Elements = elements }],
+                Tables = [new DefinitionTable { Type = axisType, Name = "Load", StorageAddress = "8", Elements = elements }],
             },
         ],
     };

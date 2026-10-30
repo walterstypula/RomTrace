@@ -101,8 +101,8 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    hold, and never goes beyond what it can store. Each number is drawn in a colour from blue
    (the table's lowest) to red (its highest), and each axis the same way. Changed values
    are bold, with a mark in the corner; hover over one to see what it was. Picked values are
-   shown in plain text, on a blue background. A switch (on or off, or a few choices) is a set
-   of buttons.
+   shown in plain text, on a blue background. A 2D table is one row, with its axis across the
+   top. A switch (on or off, or a few choices) is a set of buttons.
 4. **Save as...** saves it as a new file, with its checksums fixed: in the Save As window on
    Windows, or by its full path elsewhere. It suggests a name next to the ROM you opened. It
    never overwrites a file, so the one you opened stays as it was. After saving, Undo starts

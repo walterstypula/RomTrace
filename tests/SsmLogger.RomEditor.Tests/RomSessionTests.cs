@@ -166,7 +166,7 @@ public sealed class RomSessionTests : IDisposable
 
         // An axis with fixed labels has none.
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Limit"));
-        Assert.Empty(LastTable.Y!.Colours);
+        Assert.Empty(LastTable.X!.Colours);
     }
 
     [Fact]
@@ -175,8 +175,8 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
 
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Limit"));
-        Assert.Equal(["Low", "High"], LastTable.Y!.Labels);
-        Assert.False(LastTable.Y.Editable);
+        Assert.Equal(["Low", "High"], LastTable.X!.Labels);
+        Assert.False(LastTable.X.Editable);
 
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "sample switch"));
         Assert.Equal(["on", "off"], LastTable.States);
@@ -375,8 +375,11 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "lots"));
         Assert.Equal("\"lots\" isn't a number.", LastError!.Text);
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Limit", Part: "y", Indexes: [0], Value: "1"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Limit", Part: "x", Indexes: [0], Value: "1"));
         Assert.Equal("That axis has fixed labels, so it can't be changed.", LastError!.Text);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Limit", Part: "y", Indexes: [0], Value: "1"));
+        Assert.Equal("This table has no axis there.", LastError!.Text);
 
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [], Value: "1"));
         Assert.Equal("Pick the cells to change first.", LastError!.Text);
@@ -519,6 +522,17 @@ public sealed class RomSessionTests : IDisposable
         await OpenTimingAsync();
 
         await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "x", Indexes: [1], Rows: [["1.25", "1.75"]]));
+
+        Assert.Null(LastError);
+        Assert.Equal(["0.50", "1.25", "1.75"], LastTable.X!.Labels);
+    }
+
+    [Fact]
+    public async Task Paste_AColumnIntoTheAxisAcrossTheTop_GoesAlongIt()
+    {
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "x", Indexes: [1], Rows: [["1.25"], ["1.75"]]));
 
         Assert.Null(LastError);
         Assert.Equal(["0.50", "1.25", "1.75"], LastTable.X!.Labels);

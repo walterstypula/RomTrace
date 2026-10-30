@@ -130,6 +130,17 @@ public sealed class ValueEditorTests : IDisposable
     }
 
     [Fact]
+    public void Paste_AColumnIntoARow_GoesAlongTheRow()
+    {
+        StoredValues row = _rom.FindTable("Sample Row")!.Cells!;   // a 2D table: one row of 3
+
+        EditResult result = ValueEditor.Paste(_rom, row, width: 3, firstIndex: 1, [["7"], ["8"], ["9"]]);
+
+        Assert.Equal(new EditResult(Changed: 2, LeftOut: 1), result);
+        Assert.Equal([1, 7, 8], Values(row));
+    }
+
+    [Fact]
     public void Paste_SomethingThatIsntANumber_PastesNothing()
     {
         var ex = Assert.Throws<FormatException>(() =>

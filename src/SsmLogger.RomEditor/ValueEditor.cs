@@ -45,13 +45,22 @@ public static class ValueEditor
     /// <summary>
     /// Pastes rows of text (like cells copied from Excel) with their top left at
     /// <paramref name="firstIndex"/>. Values past the right or bottom edge are left out; empty
-    /// ones leave the cell as it is. If any of them isn't a number, nothing is pasted.
+    /// ones leave the cell as it is. If any of them isn't a number, nothing is pasted. A single
+    /// column pasted into values that are one row tall goes along the row.
     /// </summary>
     /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
     public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows)
     {
         CheckIndex(values, firstIndex);
         int height = values.Count / width;
+
+        // Values that are one row tall (a 2D table, or the axis across the top) are often a column
+        // in a spreadsheet, so a single column pasted into them is laid along the row instead.
+        if (height == 1 && IsOneColumn(rows))
+        {
+            rows = [ColumnAsRow(rows)];
+        }
+
         int left = firstIndex % width;
         int top = firstIndex / width;
 
@@ -85,6 +94,33 @@ public static class ValueEditor
 
         EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index]);
         return result with { LeftOut = leftOut };
+    }
+
+    // More than one row, with one value in each.
+    private static bool IsOneColumn(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        if (rows.Count < 2)
+        {
+            return false;
+        }
+        foreach (IReadOnlyList<string> row in rows)
+        {
+            if (row.Count != 1)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<string> ColumnAsRow(IReadOnlyList<IReadOnlyList<string>> column)
+    {
+        var row = new List<string>();
+        foreach (IReadOnlyList<string> value in column)
+        {
+            row.Add(value[0]);
+        }
+        return row;
     }
 
     /// <summary>

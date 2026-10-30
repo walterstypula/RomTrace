@@ -5,7 +5,7 @@ public enum TableKind
     /// <summary>A grid of values, with an axis across the top and one down the side.</summary>
     Table3D,
 
-    /// <summary>A single row or column of values (sometimes just one value), with at most one axis.</summary>
+    /// <summary>A single row of values (sometimes just one value), with at most one axis.</summary>
     Table2D,
 
     /// <summary>A setting that's one of a few named states, like "on" and "off".</summary>
@@ -44,8 +44,7 @@ public sealed record SwitchState(string Name, byte[] Data);
 /// </summary>
 /// <remarks>
 /// Cells go row by row: cell (x, y) is <see cref="Cells"/> number y * <see cref="SizeX"/> + x.
-/// A 2D table is a single column (with its axis down the side), or a single row when its axis
-/// is an X axis.
+/// A 2D table is a single row, with its axis (if it has one) across the top.
 /// </remarks>
 public sealed record TableDefinition
 {

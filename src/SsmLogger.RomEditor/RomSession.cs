@@ -428,13 +428,13 @@ public sealed class RomSession
 
     /// <summary>
     /// The numbers a command changes: the table's cells, or one of its axes. Null for an axis
-    /// with fixed labels.
+    /// with fixed labels. Throws if the table has no axis there.
     /// </summary>
     private static StoredValues? PartOf(TableDefinition table, string? part) => part switch
     {
         "cells" => table.Cells ?? throw new InvalidOperationException("A switch has no cells. Pick one of its states instead."),
-        "x" => table.XAxis?.Values,
-        "y" => table.YAxis?.Values,
+        "x" => (table.XAxis ?? throw new ArgumentException("This table has no axis there.")).Values,
+        "y" => (table.YAxis ?? throw new ArgumentException("This table has no axis there.")).Values,
         _ => throw new ArgumentException($"There's no part called \"{part}\"."),
     };
 
