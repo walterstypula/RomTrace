@@ -554,7 +554,7 @@ public sealed class RomSession
         bool editable = axis.Values is not null && axis.Values.Scaling.CanConvertBack;
         // No colours for an axis with fixed labels: it has no values to read.
         List<string> colours = HeatMap.ColoursFor(ReadAll(rom, axis.Values));
-        return new RomAxisInfo(axis.Name, axis.Units, labels, colours, editable);
+        return new RomAxisInfo(axis.Name, axis.Units, labels, colours, editable, axis.LogParam);
     }
 
     // Every value, as a number (none for a part with no values, like a switch's cells).

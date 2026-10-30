@@ -86,6 +86,9 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    definition by the ID in the ROM, and shows the car and whether its checksums are good.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
+   Opening a table ticks the logger values its axes follow (like engine speed), in the units
+   the table uses, so it can show where the car is; the Logger tab's status says what it ticked.
+   It does this once, so a value you untick stays unticked.
 3. Change values in the grid:
    - Click or drag to pick cells (Shift+click or Shift+arrows to stretch the selection). The
      axes can be picked and changed the same way, when the definition allows it.

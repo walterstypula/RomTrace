@@ -1371,6 +1371,133 @@ public sealed class LoggerSessionTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task TickForTable_TicksEachValue_InTheUnitsTheTableUses()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("select", Key: "ecu/P102/C", On: true));
+
+        await session.RunAsync(new Command("tickForTable", Values:
+        [
+            new TableValue("P102", "Coolant", "Degrees F"),
+            new TableValue("P103", "Engine Speed", "RPM"),
+        ]));
+
+        StateMessage state = LastState();
+        Assert.Equal(["ecu/P102/F", "ecu/P103/rpm"], state.Parameters.Where(p => p.Selected).Select(p => p.Key).Order());
+        Assert.StartsWith("Ticked Test Temperature (F) and Test Speed (rpm) for the ROM table.", state.Status);
+        Assert.True(state.Reading);
+    }
+
+    [Fact]
+    public async Task TickForTable_BeforeConnecting_TicksThemWhenTheEcuIsConnected()
+    {
+        using LoggerSession session = CreateSession();
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P103", "Engine Speed", "rpm")]));
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal(["ecu/P103/rpm"], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.Contains("Ticked Test Speed (rpm) for the ROM table.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_InUnitsTheEcuCantLog_SaysSo_AndTicksNothing()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P101", "Engine Load", "kPa")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueTheUserUnticks_StaysUnticked_WhenTheEcuIsConnectedAgain()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P103", "Engine Speed", "rpm")]));
+
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: false));
+        await session.RunAsync(new Command("disconnect"));
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.DoesNotContain("ROM table", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_TheSameTableAgain_LeavesWhatTheUserUnticked()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("tickForTable", Table: "1/Timing", Values: [new TableValue("P103", "Engine Speed", "rpm")]));
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: false));
+
+        // The page was reloaded, so it sends the table it shows again.
+        await session.RunAsync(new Command("tickForTable", Table: "1/Timing", Values: [new TableValue("P103", "Engine Speed", "rpm")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+    }
+
+    [Fact]
+    public async Task TickForTable_AnAxisWithNoName_IsNamedByItsUnits()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P101", "", "kPa")]));
+
+        Assert.StartsWith("This ECU can't log kPa, so", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AnEmptyList_DropsValuesStillWaitingForAnEcu()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P103", "Engine Speed", "rpm")]));
+
+        // The table was closed before an ECU was connected.
+        await session.RunAsync(new Command("tickForTable", Values: []));
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.DoesNotContain("ROM table", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_WithNoUnits_KeepsTheUnitsTheUserTicked()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("select", Key: "ecu/P102/F", On: true));
+        string statusBefore = LastState().Status;
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P102", "Coolant", "")]));
+
+        Assert.Equal(["ecu/P102/F"], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.Equal(statusBefore, LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueAlreadyTicked_SaysNothing_AndDoesntSplitTheLogFile()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: true));
+        await session.RunAsync(new Command("setLogging", On: true));
+        string statusBefore = LastState().Status;
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P103", "Engine Speed", "RPM")]));
+
+        // Restarting the reader would have saved the log file and said so.
+        Assert.Equal(statusBefore, LastState().Status);
+    }
+
     /// <summary>
     /// A device plugin whose adapter doesn't answer.
     /// </summary>

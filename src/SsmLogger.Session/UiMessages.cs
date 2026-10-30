@@ -21,6 +21,11 @@ namespace SsmLogger.Session;
 /// <item>setLogging (On): start or stop saving rows to a CSV file.</item>
 /// <item>saveSettings (Settings): change and save the settings.</item>
 /// <item>openLogFolder: open the log folder in the file manager.</item>
+/// <item>tickForTable (Table, Values): the ROM table that was just opened follows these values on
+/// its axes. Each is ticked once, in the units the table uses, so the table can show where the
+/// car is: now, or when an ECU is next connected. The same table sent again (the page reloaded,
+/// or another tab) is ignored. An empty list (the table was closed, or follows nothing) drops
+/// any values still waiting.</item>
 /// <item>quit: stop SsmLogger.</item>
 /// </list>
 /// </remarks>
@@ -32,7 +37,15 @@ public sealed record Command(
     string? Key = null,
     bool On = false,
     AppSettings? Settings = null,
-    string? Name = null);
+    string? Name = null,
+    string? Table = null,
+    List<TableValue>? Values = null);
+
+/// <summary>
+/// A logged value a ROM table's axis follows: the logger parameter's ID (e.g. "P8"), the
+/// axis's name, and the units the table uses for it.
+/// </summary>
+public sealed record TableValue(string Id, string Name, string Units);
 
 /// <summary>
 /// Something SsmLogger tells the UI. <see cref="Type"/> says which kind it is,

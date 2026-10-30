@@ -2,7 +2,7 @@
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellColours, changed, states, state, fineIncrement,
-// coarseIncrement }. An axis is { name, units, labels, colours, editable }.
+// coarseIncrement }. An axis is { name, units, labels, colours, editable, logParam }.
 //
 // Each number is drawn in its colour, from blue (the table's lowest) to red (its highest).
 //
@@ -44,7 +44,8 @@ function sendChange(type, fields) {
 }
 
 export function renderRomTable(message) {
-  const sameTable = table?.name === message.name;
+  // Another ROM can have a table of the same name, so the ROM must match too.
+  const sameTable = table?.romNumber === message.romNumber && table?.name === message.name;
   table = message;
   closeEditor();
   closeQuickBox();
@@ -60,6 +61,12 @@ export function renderRomTable(message) {
   // The axes' names are in the grid; this says what the values themselves are.
   $("valuesCaption").textContent = !isSwitch && table.units ? `Values: ${table.units}.` : "";
 
+  // A table just opened: ask the logger to tick what its axes follow, so it can show where
+  // the car is.
+  if (!sameTable) {
+    send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: valuesToFollow() });
+  }
+
   // Keep what was selected when the same table comes back after a change.
   if (!sameTable || !selectionFits()) {
     selection = isSwitch ? null : { part: "cells", startCol: 0, startRow: 0, endCol: 0, endRow: 0 };
@@ -74,6 +81,8 @@ export function renderRomTable(message) {
 }
 
 export function clearRomTable() {
+  // Drop what a closed table was still waiting to have ticked.
+  if (table !== null) send("tickForTable", { values: [] });
   table = null;
   selection = null;
   closeEditor();
@@ -94,6 +103,15 @@ function describeTable() {
   if (table.category) text += ` · ${table.category}`;
   if (!table.editable) text += " · can't be changed";
   return text;
+}
+
+// The logged values the axes follow: { id, name, units } for each axis that says which.
+function valuesToFollow() {
+  const values = [];
+  for (const axis of [table.x, table.y]) {
+    if (axis?.logParam) values.push({ id: axis.logParam, name: axis.name, units: axis.units });
+  }
+  return values;
 }
 
 // e.g. "Engine Speed (rpm)". Some definitions give an axis no name: then just its units.

@@ -170,6 +170,19 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenTable_SaysWhichLoggerParameterEachAxisFollows()
+    {
+        await OpenTimingAsync();
+
+        Assert.Equal("P1", LastTable.X!.LogParam);
+        Assert.Equal("P2", LastTable.Y!.LogParam);
+
+        // An axis that follows nothing says so.
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Row"));
+        Assert.Null(LastTable.X!.LogParam);
+    }
+
+    [Fact]
     public async Task OpenTable_AStaticAxis_IsntEditable_AndASwitchHasItsStates()
     {
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));

@@ -44,6 +44,8 @@ public sealed class LoggerSession : IDisposable
     private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
     private readonly List<ConnectedDevice> _devices = [];
     private readonly ProfileManager _profiles;      // which parameters are ticked, and the profiles they're saved in
+    private List<TableValue> _tableValues = [];     // values a ROM table wants ticked, waiting for an ECU
+    private string? _tickedForTable;                // the ROM table those values came from, or null
 
     private CancellationTokenSource? _stopReading;  // null unless reading live values
     private Task _reader = Task.CompletedTask;     // LiveDataReader.RunAsync, while reading
@@ -275,6 +277,23 @@ public sealed class LoggerSession : IDisposable
             case "openLogFolder":
                 OpenLogFolder();
                 break;
+            case "tickForTable":
+                // A page that reloads, or a second tab, sends the table it shows again. Ticking
+                // again would undo what the user has unticked since.
+                if (command.Table is not null && command.Table == _tickedForTable)
+                {
+                    break;
+                }
+                _tickedForTable = command.Table;
+                _tableValues = command.Values ?? [];
+                string? tableNote = TickTableValues();
+                if (tableNote is not null)
+                {
+                    // Like a tick by hand: say where a log file went, or else what's showing.
+                    string? tableReadingNote = await UpdateReadingAsync();
+                    _status = WithNote(tableNote, tableReadingNote ?? ReadingStatus());
+                }
+                break;
             case "quit":
                 QuitRequested?.Invoke();
                 break;
@@ -429,6 +448,7 @@ public sealed class LoggerSession : IDisposable
 
         // Opening the port and talking to the ECU are slow, so they run on the thread pool.
         bool connected;
+        string? tableNote = null; // what was ticked for the open ROM table
         try
         {
             IEcuConnection ecu = await Task.Run(cable.Open);
@@ -440,6 +460,7 @@ public sealed class LoggerSession : IDisposable
             _ecuDescription = $"ROM ID: {ecuInfo.RomId}";
             _logger.LogInformation("Connected to ROM ID {RomId}. {Count} parameters available.", ecuInfo.RomId, _ecuParameters.Count);
             UntickWhatThisEcuDoesNotHave();
+            tableNote = TickTableValues();
             connected = true;
         }
         catch (Exception ex)
@@ -459,7 +480,8 @@ public sealed class LoggerSession : IDisposable
         string message = "Not connected.";
         if (connected)
         {
-            message = $"Connected. {_ecuParameters.Count} parameters available. {ReadingStatus()}";
+            message = WithNote($"Connected. {_ecuParameters.Count} parameters available.", tableNote);
+            message = $"{message} {ReadingStatus()}";
         }
 
         _status = WithNote(WithNote(message, savedNote), readingNote);
@@ -1118,6 +1140,112 @@ public sealed class LoggerSession : IDisposable
         {
             _profiles.Tick(key, on: false);
         }
+    }
+
+    /// <summary>
+    /// Ticks each value the open ROM table's axes follow, in the units the table uses, so the
+    /// table can show where the car is. A value already ticked in units the table accepts is left
+    /// as it is. While no ECU is connected the values wait, and are ticked when one is. They're
+    /// ticked only once: if the user unticks one afterwards, it stays unticked.
+    /// </summary>
+    /// <returns>
+    /// A line for the status saying what was ticked, and what the ECU can't log in the table's
+    /// units. Null when there was nothing to say.
+    /// </returns>
+    private string? TickTableValues()
+    {
+        if (_ecuParameters.Count == 0)
+        {
+            return null;
+        }
+
+        var ticked = new List<string>();
+        var cantLog = new List<string>();
+        foreach (TableValue wanted in _tableValues)
+        {
+            List<Parameter> matches = ParametersInTableUnits(wanted);
+            if (matches.Count == 0)
+            {
+                cantLog.Add(DescribeTableValue(wanted));
+            }
+            else if (!AnyTicked(matches))
+            {
+                Select(EcuKey(matches[0]), on: true);
+                ticked.Add(matches[0].DisplayName);
+            }
+        }
+
+        // Done with them: a later connect mustn't tick them again.
+        _tableValues = [];
+
+        string? note = null;
+        if (ticked.Count > 0)
+        {
+            note = $"Ticked {string.Join(" and ", ticked)} for the ROM table.";
+        }
+        if (cantLog.Count > 0)
+        {
+            string cantLogNote = $"This ECU can't log {string.Join(" or ", cantLog)}, so the ROM table can't show where the car is on that axis.";
+            if (note is null)
+            {
+                note = cantLogNote;
+            }
+            else
+            {
+                note = WithNote(note, cantLogNote);
+            }
+        }
+        return note;
+    }
+
+    /// <summary>
+    /// The connected ECU's parameters that are this value, in units the table accepts. A table
+    /// that gives no units accepts all of them.
+    /// </summary>
+    private List<Parameter> ParametersInTableUnits(TableValue wanted)
+    {
+        var matches = new List<Parameter>();
+        foreach (Parameter parameter in _ecuParameters)
+        {
+            if (parameter.Id == wanted.Id && UnitsMatch.Matches(wanted.Units, parameter.Units))
+            {
+                matches.Add(parameter);
+            }
+        }
+        return matches;
+    }
+
+    /// <summary>
+    /// A value as the status names it, e.g. "Engine Load (kPa)". Some axes have no name, or
+    /// no units, so either can be left out.
+    /// </summary>
+    private static string DescribeTableValue(TableValue value)
+    {
+        if (value.Name.Length == 0 && value.Units.Length == 0)
+        {
+            return value.Id;
+        }
+        if (value.Name.Length == 0)
+        {
+            return value.Units;
+        }
+        if (value.Units.Length == 0)
+        {
+            return value.Name;
+        }
+        return $"{value.Name} ({value.Units})";
+    }
+
+    private bool AnyTicked(List<Parameter> parameters)
+    {
+        foreach (Parameter parameter in parameters)
+        {
+            if (_profiles.Ticked.Contains(EcuKey(parameter)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

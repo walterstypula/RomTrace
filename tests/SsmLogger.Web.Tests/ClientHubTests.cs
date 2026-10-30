@@ -138,6 +138,18 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheValuesARomTableFollows_ReachTheSession()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // What the page sends when a table opens. If it couldn't be read, it would be ignored, with no state back.
+        await SendAsync(socket, "{\"type\":\"tickForTable\",\"table\":\"1/Timing\",\"values\":[{\"id\":\"P8\",\"name\":\"Engine Speed\",\"units\":\"rpm\"}]}");
+
+        Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
     public async Task WhileTheOpenWindowIsShowing_ThePagesOtherCommandsStillRun()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
