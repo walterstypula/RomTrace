@@ -79,6 +79,7 @@ export function clearRomTable() {
   $("gridHelp").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
+  setGridTabStop(false);
 }
 
 function describeTable() {
@@ -103,7 +104,14 @@ function nameWithUnits(name, units) {
 
 // ---- Drawing ----
 
+// Tab stops at the grid only when it has cells to move around and type into. -1 still lets
+// a click give it the focus.
+function setGridTabStop(hasCells) {
+  $("romGrid").tabIndex = hasCells ? 0 : -1;
+}
+
 function drawGrid() {
+  setGridTabStop(true);
   const changed = new Map();
   for (const value of table.changed) {
     changed.set(`${value.part}:${value.index}`, value.original);
@@ -184,6 +192,7 @@ function drawSwitch() {
     list.append(note);
   }
   $("romGrid").replaceChildren(list);
+  setGridTabStop(false);
 }
 
 function markSelection() {
@@ -407,8 +416,10 @@ function onMouseDown(event) {
   const cell = event.target.closest("[data-part]");
   if (!cell || !selection || event.button !== 0) return;
   event.preventDefault(); // no text selection while dragging
-  $("romGrid").focus();
+  // Select first, so that when the grid gets the focus the active cell is the one clicked,
+  // which is already in view.
   select(cell.dataset.part, Number(cell.dataset.col), Number(cell.dataset.row), event.shiftKey);
+  $("romGrid").focus();
   dragging = true;
 }
 
@@ -461,6 +472,11 @@ export function setUpRomGrid() {
     }
   });
   grid.addEventListener("keydown", onKeyDown);
+  // The active cell's blue outline is what shows the grid has the focus, so bring it into
+  // view when the grid gets the focus: it may have been scrolled away with the mouse.
+  grid.addEventListener("focus", () => {
+    activeCell()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   document.addEventListener("mouseup", () => { dragging = false; });
 
   // Copy and paste come to the whole page, so only take them while the grid has the focus.

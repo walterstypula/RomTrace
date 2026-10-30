@@ -588,6 +588,10 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   border-radius: 6px;
 }
 
+/* With an active cell, its blue outline shows the grid has the focus, so the usual outline
+   around the whole grid isn't needed. Without one (no cells to pick) the usual one stays. */
+#romGrid:focus-visible:has(.active) { outline: none; }
+
 .rom-grid {
   width: auto;
   border-collapse: separate;
@@ -636,10 +640,15 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 /* Each number is drawn in its own colour, which the page puts in --value-colour. */
 .rom-grid .coloured { color: var(--value-colour); }
 
-/* Picked cells have plain text, so it can be read on the blue. These rules come after the
-   ones above so they win. */
+/* Picked cells have plain text, so it can be read on the blue. This rule comes after the
+   ones above so it wins. */
 .rom-grid .selected { background: var(--selected); color: var(--text); }
-.rom-grid .active { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The active cell (where typing goes) has a quiet grey outline, which turns blue while the
+   grid has the focus, so it shows when the keys will go there. :focus rather than
+   :focus-visible, so it lights up after a click too. */
+.rom-grid .active { outline: 1px solid var(--muted); outline-offset: -1px; }
+#romGrid:focus .rom-grid .active { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 input.cell-editor {
   position: absolute;
