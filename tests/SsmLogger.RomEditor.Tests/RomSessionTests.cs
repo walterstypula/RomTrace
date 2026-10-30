@@ -97,7 +97,7 @@ public sealed class RomSessionTests : IDisposable
         Assert.Contains(new RomTableInfo("Sample Timing", "Timing", "3D", Modified: false), state.Tables);
         Assert.Contains(new RomTableInfo("sample switch", "Switches", "Switch", Modified: false), state.Tables);
         Assert.False(state.Busy);
-        Assert.StartsWith("Opened test.bin: 99 XDM Sample Testcar GT MT, 7 tables. 3 tables in the definition couldn't be used", state.Status);
+        Assert.StartsWith("Opened test.bin: 99 XDM Sample Testcar GT MT, 8 tables. 3 tables in the definition couldn't be used", state.Status);
         Assert.Null(LastError);
 
         // It said it was busy while it opened.

@@ -66,6 +66,16 @@ public sealed class TestRom : IDisposable
         // Sample Read Only: 7
         bytes[0x1F0] = 7;
 
+        // Sample Advance, 2 by 2, on axes of its own: loads 0.5 and 1.5 (floats), and 1000 and
+        // 2000 rpm (500 and 1000, x*2). Its cells, row by row: stored 4 to 16, which are 1 to 4
+        // degrees (x*.25).
+        byte[] advance = [4, 8, 12, 16];
+        advance.CopyTo(bytes, 0x2D0);
+        BinaryPrimitives.WriteSingleBigEndian(bytes.AsSpan(0x2D8), 0.5f);
+        BinaryPrimitives.WriteSingleBigEndian(bytes.AsSpan(0x2DC), 1.5f);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(0x2E0), 500);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(0x2E2), 1000);
+
         // Checksum Fix at 0x300: two entries, 0x000 to 0x200 and 0x320 to 0x400.
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0x300), 0x000);
         BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0x304), 0x200);

@@ -22,29 +22,34 @@ internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped);
 /// A value is turned back into a stored number with the scaling's to_byte formula, then
 /// rounded to what the storage type holds. So the value that ends up in the table can differ a
 /// little from the one typed: it's the nearest one the ROM can store.
+///
+/// Each change can be given <c>added</c>: an amount added to each value before it's shown, for
+/// a table made of two tables added together. Then the change is to the values as shown (base
+/// + added), and the stored ones are set to what gives that: setting 30 where 4 is added
+/// stores 26. Without it, nothing is added.
 /// </remarks>
 public static class ValueEditor
 {
-    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value) =>
-        Change(rom, values, indexes, (index, current) => value);
+    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<double>? added = null) =>
+        Change(rom, values, indexes, (index, current) => value, added: added);
 
-    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount) =>
-        Change(rom, values, indexes, (index, current) => current + amount);
+    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<double>? added = null) =>
+        Change(rom, values, indexes, (index, current) => current + amount, added: added);
 
     /// <summary>
     /// Multiplies by a percentage: 105 makes values 5% bigger, 90 makes them 10% smaller.
     /// </summary>
-    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent) =>
-        Change(rom, values, indexes, (index, current) => current * percent / 100);
+    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent, IReadOnlyList<double>? added = null) =>
+        Change(rom, values, indexes, (index, current) => current * percent / 100, added: added);
 
     /// <summary>
     /// Moves values up (positive <paramref name="steps"/>) or down by the scaling's fine
     /// increment, or its coarse one.
     /// </summary>
-    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse)
+    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<double>? added = null)
     {
         double increment = coarse ? values.Scaling.CoarseIncrement : values.Scaling.FineIncrement;
-        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps));
+        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), added: added);
     }
 
     /// <summary>
@@ -54,7 +59,8 @@ public static class ValueEditor
     /// column pasted into values that are one row tall goes along the row.
     /// </summary>
     /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
-    public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows)
+    public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyList<double>? added = null)
     {
         CheckIndex(values, firstIndex);
         int height = values.Count / width;
@@ -97,7 +103,7 @@ public static class ValueEditor
             }
         }
 
-        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index]);
+        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], added: added);
         return result with { LeftOut = leftOut };
     }
 
@@ -159,9 +165,11 @@ public static class ValueEditor
     /// less than the difference between two stored numbers, and would otherwise round back to
     /// where it was, so the step would do nothing.
     /// </param>
-    private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, int nudge = 0)
+    /// <param name="added">what's added to each value before it's shown, or null (see the class's remarks)</param>
+    private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
+        int nudge = 0, IReadOnlyList<double>? added = null)
     {
-        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge);
+        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, added);
         rom.Apply(planned.Edits);
         return new EditResult(planned.Edits.Count, planned.Clamped);
     }
@@ -171,7 +179,8 @@ public static class ValueEditor
     /// without making them yet. A change to several parts of a table at once (its cells and its
     /// axes, say) plans each part, then applies all the edits together, as one step for Undo.
     /// </summary>
-    internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, int nudge = 0)
+    internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
+        int nudge = 0, IReadOnlyList<double>? added = null)
     {
         if (!values.Scaling.CanConvertBack)
         {
@@ -186,7 +195,11 @@ public static class ValueEditor
             double current = rom.ReadValue(values, index);
             double storedNow = rom.ReadStored(values, index);
 
-            double stored = values.Scaling.ToStored(newValue(index, current));
+            // The new value is worked out from the value as shown, and what's added is taken
+            // off again before storing it.
+            double addedHere = added is null ? 0 : added[index];
+            double wanted = newValue(index, current + addedHere) - addedHere;
+            double stored = values.Scaling.ToStored(wanted);
             if (!double.IsFinite(stored))
             {
                 throw new ArgumentException("That value can't be stored in this table.");

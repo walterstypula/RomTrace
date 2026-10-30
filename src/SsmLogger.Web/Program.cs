@@ -45,12 +45,13 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
 // so a change in the Settings window counts straight away. Windows has its own Open and Save As
 // windows built in; elsewhere, the page asks for the file's path instead, so nothing extra
-// has to be installed.
+// has to be installed. The user's own combined tables, if any, are in the configuration folder.
 IFileDialogs? fileDialogs = OperatingSystem.IsWindows() ? new WindowsFileDialogs() : null;
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     fileDialogs,
-    loggerFactory);
+    loggerFactory,
+    Path.Combine(AppSettings.ConfigFolder, TableStacks.FileName));
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
 // which in a log.

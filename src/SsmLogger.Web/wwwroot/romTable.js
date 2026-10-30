@@ -2,8 +2,10 @@
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
-// coarseIncrement, compare }. An axis is { name, units, labels, colours, editable, logParam }.
+// coarseIncrement, compare, iam }. An axis is { name, units, labels, colours, editable, logParam }.
 // compare is the same table in the ROM being compared with (see romCompare.js).
+// iam is null, except for a combined table (base + advance × IAM): then it's the IAM used, which
+// the user can change. Its cells are changed like any others; SsmLogger changes the base for them.
 //
 // Each number is drawn in its colour, from blue (the table's lowest) to red (its highest).
 //
@@ -62,6 +64,11 @@ export function renderRomTable(message) {
   const isSwitch = table.kind === "Switch";
   $("editTools").hidden = isSwitch || !table.editable;
   $("gridHelp").hidden = isSwitch || !table.editable;
+  $("iamTools").hidden = table.iam === null;
+  // Not while the user is typing a new one in it.
+  if (table.iam !== null && document.activeElement !== $("iamValue")) {
+    $("iamValue").value = String(table.iam);
+  }
   // The axes' names are in the grid; this says what the values themselves are.
   $("valuesCaption").textContent = !isSwitch && table.units ? `Values: ${table.units}.` : "";
 
@@ -101,6 +108,7 @@ export function clearRomTable() {
   $("valuesCaption").textContent = "";
   $("editTools").hidden = true;
   $("gridHelp").hidden = true;
+  $("iamTools").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
   stopWatchingGraphs();
@@ -780,6 +788,14 @@ export function setUpRomGrid() {
     const number = toolbarNumber();
     if (number !== null) sendEdit("rom.multiply", { amount: number });
   };
+
+  $("setIam").onclick = () => {
+    const number = numberIn($("iamValue").value);
+    if (number !== null) sendChange("rom.setIam", { amount: number });
+  };
+  $("iamValue").addEventListener("keydown", event => {
+    if (event.key === "Enter") $("setIam").click();
+  });
 
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);

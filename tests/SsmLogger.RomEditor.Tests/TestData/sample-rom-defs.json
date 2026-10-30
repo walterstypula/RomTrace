@@ -24,6 +24,14 @@
         { "name": "Bad Formula", "storageAddress": "1D8" },
         { "name": "Sample Scalar", "storageAddress": "1E0" },
         { "name": "Sample Read Only", "storageAddress": "1F0" },
+        {
+          "name": "Sample Advance",
+          "storageAddress": "2D0",
+          "tables": [
+            { "type": "X Axis", "storageAddress": "2D8" },
+            { "type": "Y Axis", "storageAddress": "2E0" }
+          ]
+        },
         { "name": "Checksum Fix", "storageAddress": "300" },
         { "name": "Past The End", "storageAddress": "3FF" }
       ]
@@ -56,6 +64,21 @@
               "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00", "fineIncrement": 0.01, "coarseIncrement": 0.1 }] },
             { "type": "Y Axis", "name": "Engine Speed", "storageType": "uint16", "endian": "big", "logParam": "P2",
               "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "#", "fineIncrement": 50, "coarseIncrement": 100 }] }
+          ]
+        },
+        {
+          "type": "3D",
+          "name": "Sample Advance",
+          "category": "Timing",
+          "storageType": "uint8",
+          "sizeX": 2,
+          "sizeY": 2,
+          "scalings": [{ "units": "degrees", "expression": "x*.25", "toByte": "x/.25", "format": "0.00", "fineIncrement": 0.25, "coarseIncrement": 1 }],
+          "tables": [
+            { "type": "X Axis", "name": "Engine Load", "storageType": "float", "endian": "big",
+              "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00" }] },
+            { "type": "Y Axis", "name": "Engine Speed", "storageType": "uint16", "endian": "big",
+              "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "#" }] }
           ]
         },
         {

@@ -26,7 +26,10 @@ namespace SsmLogger.RomEditor;
 /// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
 /// same table in the ROM being compared with.</item>
 /// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
+/// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, from 0 to 1.</item>
 /// </list>
+/// A combined table (see <see cref="RomTableMessage.Iam"/>) can be shown and its cells changed
+/// like any other; the change goes to its base table.
 /// Interpolate copies cells onto the open table's own axes, rather than each value to the same
 /// place, so they still line up when the axes differ. The axes themselves are left as they are.
 /// File is a full path. With no File, SsmLogger shows the computer's own Open or Save As window
@@ -92,7 +95,8 @@ public sealed record OpenRomInfo(string File, string Path, string SuggestedSaveP
 public sealed record CompareRomInfo(string File, string Path, string XmlId, string Car, int Number);
 
 /// <summary>
-/// One table in the list. Kind is "3D", "2D" or "Switch".
+/// One table in the list. Kind is "3D", "2D" or "Switch". Combined tables are in the category
+/// "Combined".
 /// </summary>
 /// <param name="Compare">
 /// how it compares with the same table in the ROM being compared with: "same", "differs", or
@@ -129,7 +133,8 @@ public sealed record RomTableMessage(
     string? State,
     double FineIncrement,
     double CoarseIncrement,
-    CompareTableInfo? Compare)              // the same table in the ROM being compared with; null if there's none
+    CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
+    double? Iam = null)                     // for a combined table (base + advance × IAM), the IAM it's worked out with; null for any other
     : RomMessage("romTable");
 
 /// <summary>

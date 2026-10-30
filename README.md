@@ -149,6 +149,28 @@ axis values are always copied as they are. When the axes differ, it asks how to 
 - **Exactly** copies each value to the same place, and a whole table takes the other axes too.
   Only for tables of the same size.
 
+Tables in the **Combined** category are what the ECU really uses, worked out from two
+tables: base + advance × IAM. Built in are Subaru's total timing, cruise and non-cruise (base
+timing plus the knock correction advance). The advance is worked out at the base table's axis
+values, so the two needn't have the same axes: each advance axis is matched with the base axis
+that follows the same logged value (or has the same name). Change a combined table's cells like
+any other: the base table changes so the total is what you typed, and the advance stays as it
+is. Its axes are the base table's, changed there. It isn't compared with, or copied from,
+another ROM. **IAM**, above the grid, is 1 to start with; type 0.5 and click **Use** to see the
+timing with half the advance.
+
+Add your own in `~\.ssmlogger\table-stacks.json`; it's read when a ROM is opened. For each, the
+base and advance tables are lists of names, and the first one the ROM has is used. One with the
+same name as a built-in one replaces it. One whose axes can't be matched up isn't shown.
+
+```json
+{
+  "stacks": [
+    { "name": "My Total Timing", "base": ["My Base Timing"], "advance": ["My Advance A", "My Advance B"] }
+  ]
+}
+```
+
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
@@ -299,6 +321,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
 | `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
+| `TableStacks.cs`            | The recipes for combined tables.                                     |
+| `CombinedTable.cs`          | A combined table: base + advance × IAM, worked out from the ROM.     |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |

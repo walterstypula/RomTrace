@@ -25,7 +25,7 @@ public sealed class TableResolverTests : IDisposable
     public void Resolve_KeepsOnlyTablesTheRomHasAnAddressFor()
     {
         Assert.Equal(
-            ["Sample Timing", "Sample Limit", "Sample Row", "sample switch", "Sample Read Only", "Checksum Fix", "Sample Scalar"],
+            ["Sample Timing", "Sample Advance", "Sample Limit", "Sample Row", "sample switch", "Sample Read Only", "Checksum Fix", "Sample Scalar"],
             _resolved.Tables.Select(t => t.Name));
         Assert.Null(_rom.FindTable("Not In This Rom"));
     }
