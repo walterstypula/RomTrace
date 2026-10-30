@@ -79,6 +79,20 @@ public sealed class TableTrace
     /// </summary>
     public TracePoint? Add(IReadOnlyList<LiveValue> row)
     {
+        TracePoint? point = Locate(row);
+        if (point is not null)
+        {
+            _hits[point.Row * _sizeX + point.Column]++;
+        }
+        return point;
+    }
+
+    /// <summary>
+    /// Where this row of live values puts the car in the table, without counting it in the heat
+    /// map. Null when it can't be told.
+    /// </summary>
+    public TracePoint? Locate(IReadOnlyList<LiveValue> row)
+    {
         if (!TryFindPosition(_x, _sizeX, row, out double x))
         {
             return null;
@@ -90,7 +104,6 @@ public sealed class TableTrace
 
         int column = (int)Math.Round(x, MidpointRounding.AwayFromZero);
         int rowNumber = (int)Math.Round(y, MidpointRounding.AwayFromZero);
-        _hits[rowNumber * _sizeX + column]++;
         return new TracePoint(x, y, column, rowNumber);
     }
 

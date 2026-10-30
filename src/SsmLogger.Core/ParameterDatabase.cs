@@ -20,22 +20,7 @@ public static class ParameterDatabase
 
     public static List<Parameter> Load(string definitionsPath, EcuInfo ecu)
     {
-        DefinitionsFile file;
-        using (FileStream stream = File.OpenRead(definitionsPath))
-        {
-            file = JsonSerializer.Deserialize<DefinitionsFile>(stream, JsonOptions)
-                ?? throw new InvalidDataException($"{definitionsPath} is empty.");
-        }
-
-        if (file.FormatVersion != SupportedFormatVersion)
-        {
-            throw new InvalidDataException(
-                $"{definitionsPath} uses format version {file.FormatVersion}, but this app reads version {SupportedFormatVersion}.");
-        }
-
-        ProtocolEntry ssm = file.Protocols?.FirstOrDefault(protocol => protocol.Id == "SSM")
-            ?? throw new InvalidDataException($"{definitionsPath} has no SSM protocol.");
-
+        ProtocolEntry ssm = ReadSsmProtocol(definitionsPath);
         var parameters = new List<Parameter>();
 
         // 1. Standard parameters. The ECU's init data says which of these it supports.
@@ -86,6 +71,50 @@ public static class ParameterDatabase
             .DistinctBy(p => (p.Id, p.Units)) // the definitions have a few duplicates
             .OrderBy(p => p.DisplayName)
             .ToList();
+    }
+
+    /// <summary>
+    /// Every parameter's ID by its name, e.g. "Engine Speed" to "P8", whatever the ECU. A log
+    /// file names its columns, so this tells which parameter each one is. Capitals don't
+    /// matter. If two parameters have the same name, the first one counts.
+    /// </summary>
+    public static Dictionary<string, string> LoadIdsByName(string definitionsPath)
+    {
+        ProtocolEntry ssm = ReadSsmProtocol(definitionsPath);
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ParameterEntry parameter in ssm.Parameters ?? [])
+        {
+            ids.TryAdd(parameter.Name ?? parameter.Id, parameter.Id);
+        }
+        foreach (EcuParamEntry parameter in ssm.EcuParams ?? [])
+        {
+            ids.TryAdd(parameter.Name ?? parameter.Id, parameter.Id);
+        }
+        foreach (SwitchEntry s in ssm.Switches ?? [])
+        {
+            ids.TryAdd(s.Name ?? s.Id, s.Id);
+        }
+        return ids;
+    }
+
+    // The SSM part of logger.json, the only protocol SsmLogger speaks.
+    private static ProtocolEntry ReadSsmProtocol(string definitionsPath)
+    {
+        DefinitionsFile file;
+        using (FileStream stream = File.OpenRead(definitionsPath))
+        {
+            file = JsonSerializer.Deserialize<DefinitionsFile>(stream, JsonOptions)
+                ?? throw new InvalidDataException($"{definitionsPath} is empty.");
+        }
+
+        if (file.FormatVersion != SupportedFormatVersion)
+        {
+            throw new InvalidDataException(
+                $"{definitionsPath} uses format version {file.FormatVersion}, but this app reads version {SupportedFormatVersion}.");
+        }
+
+        return file.Protocols?.FirstOrDefault(protocol => protocol.Id == "SSM")
+            ?? throw new InvalidDataException($"{definitionsPath} has no SSM protocol.");
     }
 
     /// <summary>

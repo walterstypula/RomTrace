@@ -3,6 +3,7 @@ using System.Net;
 using Serilog;
 using Serilog.Events;
 using Serilog.Extensions.Logging;
+using SsmLogger.Replay;
 using SsmLogger.RomEditor;
 using SsmLogger.Session;
 using SsmLogger.Web;
@@ -51,8 +52,25 @@ var romSession = new RomSession(
     fileDialogs,
     loggerFactory);
 
-// Every row of live values also goes to the ROM tab, to show where the car is in the open table.
-session.RowShown += romSession.ShowLiveValues;
+// Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
+// which in a log.
+using var replaySession = new ReplaySession(
+    () => AppSettings.ExpandPath(session.Settings.LogFolder),
+    () => session.Settings.FindDefinitionsFile(),
+    loggerFactory);
+
+// Every row of live values also goes to the ROM tab, to show where the car is in the open
+// table. While logs are being replayed, the table follows them instead. (A row read just as a
+// replay opens can still get through. It's one row, and does no harm.)
+session.RowShown += row =>
+{
+    if (!replaySession.IsOpen)
+    {
+        romSession.ShowLiveValues(row);
+    }
+};
+replaySession.RowReplayed += romSession.ShowReplayedValues;
+replaySession.LogsChanged += romSession.UseReplayedRows;
 
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -64,6 +82,7 @@ builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, S
 builder.Services.AddSerilog(); // ASP.NET Core's own log goes to the same place
 builder.Services.AddSingleton(session);
 builder.Services.AddSingleton(romSession);
+builder.Services.AddSingleton(replaySession);
 builder.Services.AddSingleton<ClientHub>();
 
 WebApplication app = builder.Build();

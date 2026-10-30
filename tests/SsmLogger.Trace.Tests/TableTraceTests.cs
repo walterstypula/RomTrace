@@ -27,6 +27,19 @@ public sealed class TableTraceTests
     }
 
     [Fact]
+    public void Locate_FindsWhereTheCarIs_WithoutCountingIt()
+    {
+        var trace = new TableTrace(3, 2, Load, Speed, null, "");
+
+        TracePoint? point = trace.Locate([Value("P2", "rpm", 2500), Value("P1", "g/rev", 1.2)]);
+
+        Assert.NotNull(point);
+        Assert.Equal(1, point.Column);
+        Assert.Equal(1, point.Row);
+        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Hits);
+    }
+
+    [Fact]
     public void Add_WithoutAnAxisValue_PlacesNothing()
     {
         var trace = new TableTrace(3, 2, Load, Speed, null, "");

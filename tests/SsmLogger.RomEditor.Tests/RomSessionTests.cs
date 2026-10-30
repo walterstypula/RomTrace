@@ -582,6 +582,34 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplayedLogs_FillTheHeatMap_AndTheRowPlayingIsntCountedAgain()
+    {
+        await OpenTimingAsync();
+
+        _session.UseReplayedRows([LiveRow(load: 0.5, speed: 1000), LiveRow(load: 0.5, speed: 1000), LiveRow(load: 1.5, speed: 2000)]);
+        Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
+
+        _session.ShowReplayedValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal(new TracePoint(0, 0, 0, 0), LastTrace.Position);
+        Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
+
+        // Another table counts the same logs.
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Row"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        _session.ShowReplayedValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
+
+        // A reset while replaying leaves just the logs again.
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+        _session.ShowReplayedValues(LiveRow(load: 0.5, speed: 1000));
+        Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
+
+        // Closing the replay starts the heat map again, for live values.
+        _session.UseReplayedRows([]);
+        Assert.Equal([0, 0, 0, 0, 0, 0], LastTrace.Hits);
+    }
+
+    [Fact]
     public async Task TheHeatMap_StartsAgain_WhenTheSameRomIsOpenedAgain()
     {
         await OpenTimingAsync();

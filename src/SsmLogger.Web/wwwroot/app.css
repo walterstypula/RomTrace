@@ -574,6 +574,22 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   margin: 0 6px;
 }
 
+/* The logs to replay, below the tables: a short list of its own, so the tables keep most of
+   the room. */
+.replay-head { margin-top: 12px; }
+#replayLogs {
+  max-height: 9em;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+#replayLogs label { display: block; padding: 2px 8px; white-space: nowrap; cursor: pointer; }
+#replayStatus { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+
+/* Play, speed and the place in the log, below the table while replaying. */
+#replayBar { margin-top: 8px; }
+#replaySlider { flex: 1; min-width: 8em; }
+
 #romTablePane { min-width: 0; }
 #tableDescription { margin: 0 0 8px; white-space: pre-wrap; }
 #valuesCaption { margin: 0 0 6px; font-size: 12px; }

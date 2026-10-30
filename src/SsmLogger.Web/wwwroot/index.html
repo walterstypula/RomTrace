@@ -95,6 +95,17 @@
         <label class="switch"><input id="modifiedOnly" type="checkbox"> Modified only</label>
       </div>
       <div id="romTables"></div>
+
+      <div class="pane-head replay-head">
+        <h2>Replay logs</h2>
+        <button id="replayRefresh" type="button" title="List the logs in the log folder again">Refresh</button>
+      </div>
+      <div id="replayLogs" title="Tick the logs to replay. The first one ticked plays; the heat map has them all."></div>
+      <div class="toolbar">
+        <button id="replayOpen" type="button" disabled>Replay</button>
+        <button id="replayClose" type="button" hidden>Back to live values</button>
+      </div>
+      <p id="replayStatus" class="muted"></p>
     </section>
 
     <section id="romTablePane">
@@ -112,6 +123,18 @@
       </div>
       <p id="valuesCaption" class="muted"></p>
       <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
+      <div id="replayBar" class="toolbar" hidden>
+        <button id="replayPlay" type="button">Play</button>
+        <select id="replaySpeed" aria-label="Replay speed">
+          <option value="0.5">0.5×</option>
+          <option value="1">1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="8">8×</option>
+        </select>
+        <input id="replaySlider" type="range" min="0" max="0" step="100" value="0" aria-label="Place in the log">
+        <span id="replayTime" class="muted"></span>
+      </div>
       <div id="traceTools" class="toolbar" hidden>
         <label class="switch" title="Tint each cell by how often the car has been in it"><input id="heatMap" type="checkbox" checked> Heat map</label>
         <button id="resetHeatMap" type="button">Reset heat map</button>

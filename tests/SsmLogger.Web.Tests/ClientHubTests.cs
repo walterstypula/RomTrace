@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using SsmLogger.Replay;
 using SsmLogger.RomEditor;
 using SsmLogger.Session;
 
@@ -36,6 +37,7 @@ public sealed class ClientHubTests : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(_session);
         builder.Services.AddSingleton(romSession);
+        builder.Services.AddSingleton(new ReplaySession(() => _folder, () => null));
         builder.Services.AddSingleton<ClientHub>();
         _app = builder.Build();
         _app.UseWebSockets();
@@ -68,12 +70,13 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task APageFromSsmLogger_GetsTheStateFirst_ThenTheRomState()
+    public async Task APageFromSsmLogger_GetsTheStateFirst_ThenTheRomState_ThenTheReplayState()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);
 
         Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("replayState", TypeOf(await ReceiveAsync(socket)));
     }
 
     [Fact]
@@ -226,6 +229,17 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AReplayCommand_ReachesTheReplay()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, "{\"type\":\"replay.refresh\"}");
+
+        Assert.Equal("replayState", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
     public void OnlyRows_AndTheTraceThatGoesWithThem_CanBeSkipped()
     {
         Assert.True(ClientHub.CanSkip(new RowMessage([], [], 10)));
@@ -241,9 +255,10 @@ public sealed class ClientHubTests : IAsyncLifetime
         return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
     }
 
-    // Every page gets the logger's state and the ROM editor's state first.
+    // Every page gets the logger's state, the ROM editor's state and the replay's state first.
     private static async Task ReceiveFirstMessagesAsync(WebSocket socket)
     {
+        await ReceiveAsync(socket);
         await ReceiveAsync(socket);
         await ReceiveAsync(socket);
     }

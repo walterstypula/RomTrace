@@ -48,6 +48,7 @@ public sealed class RomSession
     // not through _gate, so this has a lock of its own.
     private readonly object _traceLock = new();
     private TracedTable? _traced;           // null when no table is shown, or it's a switch
+    private IReadOnlyList<IReadOnlyList<LiveValue>> _replayedRows = []; // the rows of the logs being replayed
 
     /// <param name="definitionFolder">
     /// Where the definition JSON files are. Asked again each time a ROM is opened, so a change
@@ -673,6 +674,43 @@ public sealed class RomSession
     /// </summary>
     public void ShowLiveValues(IReadOnlyList<LiveValue> row)
     {
+        ShowRow(row, countInHeatMap: true);
+    }
+
+    /// <summary>
+    /// The same for a row of a log being replayed. It isn't counted in the heat map, which
+    /// already has every row of the logs opened (see <see cref="UseReplayedRows"/>).
+    /// </summary>
+    public void ShowReplayedValues(IReadOnlyList<LiveValue> row)
+    {
+        ShowRow(row, countInHeatMap: false);
+    }
+
+    /// <summary>
+    /// The rows of the logs opened for replaying, all counted in the heat map of each table
+    /// shown from now on. An empty list (the replay closed) starts the heat map again, for
+    /// live values.
+    /// </summary>
+    public void UseReplayedRows(IReadOnlyList<IReadOnlyList<LiveValue>> rows)
+    {
+        RomTraceMessage message;
+        lock (_traceLock)
+        {
+            _replayedRows = rows;
+            if (_traced is null)
+            {
+                return;
+            }
+            _traced.Trace.ResetHits();
+            CountReplayedRows(_traced.Trace);
+            // Sent with no place and no values, so the page shows the new heat map straight away.
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), []);
+        }
+        Post(message);
+    }
+
+    private void ShowRow(IReadOnlyList<LiveValue> row, bool countInHeatMap)
+    {
         RomTraceMessage message;
         lock (_traceLock)
         {
@@ -681,11 +719,28 @@ public sealed class RomSession
                 return;
             }
             TableTrace trace = _traced.Trace;
-            TracePoint? point = trace.Add(row);
+            TracePoint? point;
+            if (countInHeatMap)
+            {
+                point = trace.Add(row);
+            }
+            else
+            {
+                point = trace.Locate(row);
+            }
             // The hits are copied: the next row changes them while this message waits to be sent.
             message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
         }
         Post(message);
+    }
+
+    // Only called while holding _traceLock.
+    private void CountReplayedRows(TableTrace trace)
+    {
+        foreach (IReadOnlyList<LiveValue> row in _replayedRows)
+        {
+            trace.Add(row);
+        }
     }
 
     /// <summary>
@@ -712,6 +767,7 @@ public sealed class RomSession
 
             string units = table.Cells?.Scaling.Units ?? "";
             var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
+            CountReplayedRows(trace);
             _traced = new TracedTable(_romNumber, table.Name, trace);
         }
     }
@@ -728,7 +784,12 @@ public sealed class RomSession
     {
         lock (_traceLock)
         {
-            _traced?.Trace.ResetHits();
+            if (_traced is not null)
+            {
+                _traced.Trace.ResetHits();
+                // While replaying, the heat map is just the logs, as it is for any table opened.
+                CountReplayedRows(_traced.Trace);
+            }
         }
         _status = "The heat map is starting again.";
     }

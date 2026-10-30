@@ -121,6 +121,14 @@ a ring around the nearest cell, and a line through where it's been, which fades 
 minute. **Heat map** tints each cell by how often the car has been in it, from opening the
 table until **Reset heat map**. The latest values are below the table, the axes' first.
 
+**Replay logs**, below the tables, plays logs from the log folder on the open table instead.
+Tick one or more and click **Replay**: the first one ticked plays, and the heat map has all of
+them. Below the table are play and pause, the speed (half speed to 8 times), and a slider to
+jump to any place in the log. **Back to live values** stops replaying. Old logs work too:
+SsmLogger finds each column's parameter by its name in logger.json. Up to 10 MB of logs
+(about 45 minutes) can be replayed at once. While replaying, the heat map is just the logs,
+so there's no **Reset heat map**.
+
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
@@ -219,8 +227,10 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `SsmLogger.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
 | `SsmLogger.Trace` | Follows the car across a ROM table from live values: where it is, and the heat map. Also whether two ways of writing units match. Uses nothing else. |
 | `SsmLogger.Trace.Tests` | Tests for the trace. |
+| `SsmLogger.Replay` | Replays logs: reads a CSV log, and plays it like a video. No UI code. Uses Core and Trace. |
+| `SsmLogger.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `SsmLogger.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session and RomEditor. |
+| `SsmLogger.Web`   | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor and Replay. |
 | `SsmLogger.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `SsmLogger.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like SsmLogger.Web. |
 | `SsmLogger.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
@@ -280,6 +290,16 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `UnitsMatch.cs`             | Whether a logged value's units are the ones a table uses.          |
 | `LiveValue.cs`              | One live value: its parameter, units, and value.                     |
 
+## Where to look in SsmLogger.Replay
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
+| `ReplaySession.cs`          | Everything replaying does, without the UI. **Read this one first.**  |
+| `ReplayMessages.cs`         | The replay's commands, and the messages it sends back.               |
+| `CsvLogReader.cs`           | Reads a CSV log, and finds which parameter each column is.           |
+| `Replayer.cs`               | Plays a log: play, pause, speed and seek, with no clock of its own.  |
+| `LoggedRun.cs`              | One log, read: each row's time and values.                           |
+
 ## How the page and SsmLogger talk
 
 The page (`src/SsmLogger.Web/wwwroot`) does nothing itself. `app.js` starts it, and each part of the
@@ -291,12 +311,14 @@ whatever SsmLogger sends back:
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
 - **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`),
-- a **romTrace** message for each row of live values, showing where the car is in the open
-  table (`romTrace.js`).
+- a **romTrace** message for each row of live (or replayed) values, showing where the car is
+  in the open table (`romTrace.js`),
+- **replayState** messages for replaying logs (`replay.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
-go to `RomSession` instead. `ClientHub` passes messages between them and every open page, so
-two tabs show the same thing.
+go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
+`ClientHub` passes messages between them and every open page, so two tabs show the same thing.
+`Program.cs` joins the three: live rows and replayed rows both go to `RomSession`.
 
 Talking to the ECU is slow: each request takes 50-200 ms at 4800 baud. Fast polling (on by
 default) sends the request once, and then the ECU keeps sending fresh answers by itself, so

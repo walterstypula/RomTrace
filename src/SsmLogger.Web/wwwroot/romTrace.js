@@ -1,8 +1,8 @@
-// The live trace on the ROM table: where the car is now, where it has been in the last half
-// minute (a line that fades), and how often it has been in each cell (the heat map). Below the
-// table, the latest live values.
+// The trace on the ROM table, from live values or a log being replayed: where the car is
+// now, where it has been in the last half minute (a line that fades), and how often it has
+// been in each cell (the heat map). Below the table, the latest values.
 //
-// From SsmLogger, for every row of live values while a table is shown:
+// From SsmLogger, for every row of values while a table is shown:
 //   { type: "romTrace", romNumber, table, position, hits, values }
 // position is { x, y, column, row }, or null when the row doesn't say where the car is. x and y
 // are places counted in cells: 1.5 is halfway between the second column and the third. column
@@ -31,6 +31,13 @@ export function startTrace(key, columnCount) {
   lastTrace = null;
   $("traceTools").hidden = key === "";
   $("traceValues").replaceChildren();
+}
+
+// The car has jumped somewhere else (a replay opened or closed, or the user moved the slider),
+// so the line starts again from where it is next.
+export function clearTrail() {
+  trail = [];
+  $("romGrid").querySelector(".trace-line")?.remove();
 }
 
 export function showTrace(message) {
@@ -149,7 +156,7 @@ function middleOf(cell) {
   };
 }
 
-// The latest live values, in a row below the table.
+// The latest values, in a row below the table.
 function showValues(values) {
   const shown = [];
   for (const value of values) {

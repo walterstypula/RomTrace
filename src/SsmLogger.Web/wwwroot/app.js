@@ -9,6 +9,7 @@
 //   { type: "error", title, text }  something the user should see straight away.
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTable.js and romTrace.js.
+//   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
 // To SsmLogger: { type: "connect", cable: "COM3" } and so on; see the send() calls.
 
 import { $ } from "./dom.js";
@@ -22,6 +23,7 @@ import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
 import { showTrace, setUpTrace } from "./romTrace.js";
+import { renderReplayState, setUpReplay } from "./replay.js";
 
 let state = null;                // the last state message
 
@@ -47,6 +49,9 @@ function receive(message) {
       break;
     case "romTrace":
       showTrace(message);
+      break;
+    case "replayState":
+      renderReplayState(message);
       break;
   }
 }
@@ -155,5 +160,6 @@ setUpErrorDialog();
 setUpRomButtons();
 setUpRomGrid();
 setUpTrace();
+setUpReplay();
 setUpTabButtons();
 connect(receive);

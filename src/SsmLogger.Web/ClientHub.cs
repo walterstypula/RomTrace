@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using SsmLogger.Replay;
 using SsmLogger.RomEditor;
 using SsmLogger.Session;
 
@@ -33,19 +34,22 @@ public sealed class ClientHub
 
     private readonly LoggerSession _session;
     private readonly RomSession _romSession;
+    private readonly ReplaySession _replaySession;
     private readonly CancellationToken _stopping;   // SsmLogger is shutting down
     private readonly ILogger<ClientHub> _logger;
     private readonly Lock _lock = new();
     private readonly List<Channel<string>> _outboxes = [];
 
-    public ClientHub(LoggerSession session, RomSession romSession, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
+    public ClientHub(LoggerSession session, RomSession romSession, ReplaySession replaySession, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
     {
         _session = session;
         _romSession = romSession;
+        _replaySession = replaySession;
         _stopping = lifetime.ApplicationStopping;
         _logger = logger;
         _session.Send += SendToPages;
         _romSession.Send += SendRomMessageToPages;
+        _replaySession.Send += SendReplayMessageToPages;
     }
 
     /// <summary>
@@ -93,11 +97,12 @@ public sealed class ClientHub
         // Join the broadcasts first, then ask the session to send its state to everyone. The
         // session sends states in the order it makes them, so this page's first state can't be
         // overtaken by an older one. (A few rows may arrive before it; the page skips those.)
-        // The ROM editor's last state goes to this page only: sent to every page, it would
-        // close a value half typed into a table in another tab.
+        // The ROM editor's and the replay's last states go to this page only: sent to every
+        // page, the ROM editor's would close a value half typed into a table in another tab.
         Channel<string> outbox = AddOutbox();
         await _session.SendStateAsync();
         _romSession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
+        _replaySession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
 
         Task sending = SendLoopAsync(socket, outbox.Reader, stop);
         Channel<RomCommand> romCommands = Channel.CreateUnbounded<RomCommand>();
@@ -162,6 +167,14 @@ public sealed class ClientHub
                 if (romCommand is not null)
                 {
                     romCommands.TryWrite(romCommand);
+                }
+            }
+            else if (type.StartsWith("replay.", StringComparison.Ordinal))
+            {
+                ReplayCommand? replayCommand = JsonSerializer.Deserialize<ReplayCommand>(json, IncomingJson);
+                if (replayCommand is not null)
+                {
+                    await _replaySession.RunAsync(replayCommand);
                 }
             }
             else
@@ -277,6 +290,19 @@ public sealed class ClientHub
 
     // The same, for the ROM editor's messages.
     private void SendRomMessageToPages(RomMessage message)
+    {
+        try
+        {
+            Broadcast(Serialize(message), CanSkip(message));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
+        }
+    }
+
+    // The same, for the replay's messages.
+    private void SendReplayMessageToPages(ReplayMessage message)
     {
         try
         {
