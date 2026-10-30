@@ -57,6 +57,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         RomTableMessage table = LastTable;
         Assert.Equal("Sample Total", table.Name);
         Assert.Equal("Combined", table.Category);
+        Assert.True(table.Combined);
         Assert.Equal(["1.0", "6.5", "12.0", "18.0", "23.5", "29.0"], table.Cells);
         Assert.Equal([1, 6.5, 12, 18, 23.5, 29], table.CellValues);
         Assert.Equal(1, table.Iam);

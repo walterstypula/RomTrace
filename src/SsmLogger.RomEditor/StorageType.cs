@@ -117,8 +117,9 @@ public sealed class StorageType
             ("uint32", false) => (double)BinaryPrimitives.ReadUInt32LittleEndian(span),
             ("int32", true) => (double)BinaryPrimitives.ReadInt32BigEndian(span),
             ("int32", false) => (double)BinaryPrimitives.ReadInt32LittleEndian(span),
-            ("float", true) => (double)BinaryPrimitives.ReadSingleBigEndian(span),
-            _ => (double)BinaryPrimitives.ReadSingleLittleEndian(span),
+            // Floats are always read big endian: see Parse.
+            ("float", _) => (double)BinaryPrimitives.ReadSingleBigEndian(span),
+            _ => throw new InvalidOperationException($"{Name} isn't a type SsmLogger knows."),
         };
     }
 
@@ -142,8 +143,8 @@ public sealed class StorageType
             case ("uint32", false): BinaryPrimitives.WriteUInt32LittleEndian(span, (uint)number); break;
             case ("int32", true): BinaryPrimitives.WriteInt32BigEndian(span, (int)number); break;
             case ("int32", false): BinaryPrimitives.WriteInt32LittleEndian(span, (int)number); break;
-            case ("float", true): BinaryPrimitives.WriteSingleBigEndian(span, (float)number); break;
-            default: BinaryPrimitives.WriteSingleLittleEndian(span, (float)number); break;
+            case ("float", _): BinaryPrimitives.WriteSingleBigEndian(span, (float)number); break; // always big endian: see Parse
+            default: throw new InvalidOperationException($"{Name} isn't a type SsmLogger knows.");
         }
         return bytes;
     }

@@ -29,9 +29,9 @@ export function valueKey(part, index) {
 
 // Says how the open table (null for none) compares, and draws the other ROM's beside it if asked.
 export function showCompare(table) {
-  // A combined table (one with an iam) is worked out, not stored, so there's nothing in the
-  // other ROM to compare it with.
-  const nothingToCompare = compareFile === null || table === null || table.iam !== null;
+  // A combined table is worked out, not stored, so there's nothing in the other ROM to compare
+  // it with.
+  const nothingToCompare = compareFile === null || table === null || table.combined;
   $("compareTools").hidden = nothingToCompare;
   if (nothingToCompare) {
     drawSideBySide(null);

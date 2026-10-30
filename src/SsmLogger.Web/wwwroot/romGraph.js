@@ -6,6 +6,8 @@
 // The graphs are drawn in two cells of the grid itself, so they scroll with the values.
 // The values come from the table message's cellValues: numbers, or null for one that isn't.
 
+import { cellAt } from "./gridGeometry.js";
+
 const svgNamespace = "http://www.w3.org/2000/svg";
 const graphSize = 90;   // pixels: the height of the graph above, and the width of the one to the left
 const margin = 6;       // pixels kept clear at each edge, so a line at the top or bottom shows whole
@@ -116,10 +118,6 @@ function drawGraphs(grid, table) {
       addLine(columnsSvg, points, col, table.sizeX);
     }
   }
-}
-
-function cellAt(grid, col, row) {
-  return grid.querySelector(`td[data-col="${col}"][data-row="${row}"]`);
 }
 
 // Clears the drawing, makes it as long as the cell it's in, and says where it is on the page.

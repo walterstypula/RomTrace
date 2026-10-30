@@ -14,9 +14,11 @@ namespace SsmLogger.RomEditor;
 /// <see cref="RomTableMessage"/> for the table being shown, and a <see cref="RomErrorMessage"/>
 /// when something goes wrong.
 ///
-/// Commands run one at a time (_gate), so the fields need no other lock, apart from the trace's.
-/// Rows of live values come in through <see cref="ShowLiveValues"/>, and each one is answered
-/// with a <see cref="RomTraceMessage"/>.
+/// Commands run one at a time (_gate), so the fields need no other lock. Rows of live and
+/// replayed values come in on other threads (<see cref="ShowLiveValues"/>,
+/// <see cref="ShowReplayedValues"/> and <see cref="UseReplayedRows"/>), and go straight to
+/// <see cref="OpenTableTrace"/>, which has a lock of its own; each row is answered with a
+/// <see cref="RomTraceMessage"/>.
 /// </remarks>
 public sealed class RomSession
 {
@@ -50,10 +52,8 @@ public sealed class RomSession
     private RomTableMessage? _lastTable;    // null when no table is open
 
     // Following the car across the table being shown. Live rows come on the reader's thread,
-    // not through _gate, so this has a lock of its own.
-    private readonly object _traceLock = new();
-    private TracedTable? _traced;           // null when no table is shown, or it's a switch
-    private IReadOnlyList<IReadOnlyList<LiveValue>> _replayedRows = []; // the rows of the logs being replayed
+    // not through _gate, so it has a lock of its own, inside it.
+    private readonly OpenTableTrace _trace;
 
     /// <param name="definitionFolder">
     /// Where the definition JSON files are. Asked again each time a ROM is opened, so a change
@@ -74,8 +74,28 @@ public sealed class RomSession
         _dialogs = dialogs;
         _tableStacksFile = tableStacksFile;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
+        _trace = new OpenTableTrace(Post);
         _lastState = BuildState();
     }
+
+    /// <summary>
+    /// Shows where a row of live values puts the car in the table being shown, with the row's
+    /// values in the order to show them by it. Called for every row, on the reader's thread.
+    /// </summary>
+    public void ShowLiveValues(IReadOnlyList<LiveValue> row) => _trace.ShowRow(row, countInHeatMap: true);
+
+    /// <summary>
+    /// The same for a row of a log being replayed. It isn't counted in the heat map, which
+    /// already has every row of the logs opened (see <see cref="UseReplayedRows"/>).
+    /// </summary>
+    public void ShowReplayedValues(IReadOnlyList<LiveValue> row) => _trace.ShowRow(row, countInHeatMap: false);
+
+    /// <summary>
+    /// The rows of the logs opened for replaying, all counted in the heat map of each table
+    /// shown from now on. An empty list (the replay closed) starts the heat map again, for
+    /// live values.
+    /// </summary>
+    public void UseReplayedRows(IReadOnlyList<IReadOnlyList<LiveValue>> rows) => _trace.UseReplayedRows(rows);
 
     /// <summary>
     /// Every message for the UI goes through here.
@@ -163,26 +183,11 @@ public sealed class RomSession
                 break;
 
             case "rom.set":
-                double value = ParseNumber(Required(command.Value, "value"));
-                Edit(command, (values, indexes, added) => ValueEditor.Set(OpenRom(), values, indexes, value, added));
-                break;
-
             case "rom.add":
-                Edit(command, (values, indexes, added) => ValueEditor.Add(OpenRom(), values, indexes, Required(command.Amount, "amount"), added));
-                break;
-
             case "rom.multiply":
-                Edit(command, (values, indexes, added) => ValueEditor.MultiplyPercent(OpenRom(), values, indexes, Required(command.Amount, "amount"), added));
-                break;
-
             case "rom.step":
-                int steps = (int)Required(command.Amount, "amount");
-                Edit(command, (values, indexes, added) => ValueEditor.Step(OpenRom(), values, indexes, steps, command.Coarse, added));
-                break;
-
             case "rom.paste":
-                List<List<string>> rows = Required(command.Rows, "rows");
-                Edit(command, (values, indexes, added) => ValueEditor.Paste(OpenRom(), values, WidthOf(command), indexes[0], rows, added));
+                _status = Describe(EditValues(command));
                 break;
 
             case "rom.setSwitch":
@@ -205,7 +210,8 @@ public sealed class RomSession
                 break;
 
             case "rom.resetHeatMap":
-                ResetHeatMap();
+                _trace.ResetHeatMap();
+                _status = "The heat map is starting again.";
                 break;
 
             case "rom.openCompare":
@@ -275,7 +281,7 @@ public sealed class RomSession
         {
             _status += $" Other definitions have this ROM too, but {found.File} was used.";
         }
-        _status += SizeWarning(loaded.Length, found.RomId.FileSize);
+        _status += RomFileSize.SizeWarning(loaded.Length, found.RomId.FileSize);
         _status += stacksProblem;
     }
 
@@ -407,50 +413,51 @@ public sealed class RomSession
     }
 
     /// <summary>
-    /// A sentence to add to the status if the file isn't the size its definition says (like
-    /// "512kb"), or "" if it is.
+    /// Does one of the commands that change values: rom.set, rom.add, rom.multiply, rom.step
+    /// or rom.paste.
     /// </summary>
-    internal static string SizeWarning(int length, string? fileSize)
+    private EditResult EditValues(RomCommand command)
     {
-        string text = (fileSize ?? "").Trim().ToLowerInvariant();
-        string digits = new(text.TakeWhile(char.IsDigit).ToArray());
-        if (!long.TryParse(digits, out long number))
+        RomImage rom = OpenRom();
+        EditTarget target = TargetOf(command, rom);
+        switch (command.Type)
         {
-            return "";
-        }
+            case "rom.set":
+                double value = ParseNumber(Required(command.Value, "value"));
+                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.Added);
 
-        long expected;
-        switch (text[digits.Length..].Trim())
-        {
-            case "kb":
-                expected = number * 1024;
-                break;
-            case "mb":
-                expected = number * 1024 * 1024;
-                break;
+            case "rom.add":
+                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.Added);
+
+            case "rom.multiply":
+                return ValueEditor.MultiplyPercent(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.Added);
+
+            case "rom.step":
+                int steps = (int)Required(command.Amount, "amount");
+                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.Added);
+
+            case "rom.paste":
+                // The pasted rows go with their top left at the first index.
+                List<List<string>> rows = Required(command.Rows, "rows");
+                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.Added);
+
             default:
-                return ""; // a size SsmLogger can't read, so nothing to compare with
+                throw new ArgumentException($"\"{command.Type}\" doesn't change values.");
         }
-
-        if (expected == length)
-        {
-            return "";
-        }
-        return $" This file is {SizeText(length)}, but the definition says {fileSize}, so it may not be the ROM the definition is for.";
     }
 
-    // e.g. "512 KB", or "900 bytes" for a file too small to be a whole KB.
-    private static string SizeText(int length) =>
-        length % 1024 == 0 ? $"{length / 1024} KB" : $"{length} bytes";
-
-    /// <param name="edit">
-    /// Makes the change, given the values to change, which of them, and what's added to each
-    /// before it's shown (null except for a combined table).
-    /// </param>
-    private void Edit(RomCommand command, Func<StoredValues, List<int>, IReadOnlyList<double>?, EditResult> edit)
+    /// <summary>
+    /// What a command that changes values changes: which stored values, which of them, and
+    /// for a combined table, what's added to each before it's shown.
+    /// </summary>
+    private EditTarget TargetOf(RomCommand command, RomImage rom)
     {
-        StoredValues values;
-        IReadOnlyList<double>? added = null;
+        List<int> indexes = Required(command.Indexes, "indexes");
+        if (indexes.Count == 0)
+        {
+            throw new ArgumentException("Pick the cells to change first.");
+        }
+
         CombinedTable? combined = FindCombined(command.Table);
         if (combined is not null)
         {
@@ -459,28 +466,17 @@ public sealed class RomSession
             {
                 throw new InvalidOperationException($"These axes are {combined.Base.Name}'s. Change them there.");
             }
-            values = combined.Base.Cells!;
-            added = combined.AddedValues(OpenRom(), _iam);
-        }
-        else
-        {
-            TableDefinition table = Table(command);
-            if (table.IsChecksum)
-            {
-                throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't changed by hand.");
-            }
-            values = PartOf(table, command.Part)
-                ?? throw new InvalidOperationException("That axis has fixed labels, so it can't be changed.");
+            return new EditTarget(combined.Base.Cells!, indexes, combined.AddedValues(rom, _iam));
         }
 
-        List<int> indexes = Required(command.Indexes, "indexes");
-        if (indexes.Count == 0)
+        TableDefinition table = Table(command);
+        if (table.IsChecksum)
         {
-            throw new ArgumentException("Pick the cells to change first.");
+            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't changed by hand.");
         }
-
-        EditResult result = edit(values, indexes, added);
-        _status = Describe(result);
+        StoredValues values = PartOf(table, command.Part)
+            ?? throw new InvalidOperationException("That axis has fixed labels, so it can't be changed.");
+        return new EditTarget(values, indexes, Added: null);
     }
 
     private static string Describe(EditResult result)
@@ -685,13 +681,13 @@ public sealed class RomSession
                 _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges);
             foreach (TableDefinition table in _rom.Tables)
             {
-                tables.Add(new RomTableInfo(table.Name, table.Category, KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
+                tables.Add(new RomTableInfo(table.Name, table.Category, TableMessages.KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
             }
             // Not compared: the other ROM's combined tables aren't worked out.
             foreach (CombinedTable combined in _combined)
             {
                 bool modified = _rom.IsModified(combined.Base) || _rom.IsModified(combined.Advance);
-                tables.Add(new RomTableInfo(combined.Name, "Combined", KindName(combined.Base.Kind), modified));
+                tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), modified));
             }
         }
 
@@ -707,161 +703,6 @@ public sealed class RomSession
             Busy: _busy,
             Status: _status);
     }
-
-    private RomTableMessage BuildTable(RomImage rom, TableDefinition table)
-    {
-        var changed = new List<ChangedValue>();
-        List<string> cells = ShowAll(rom, table.Cells, "cells", changed);
-        List<double> numbers = ReadAll(rom, table.Cells);
-        Scaling scaling = table.Cells?.Scaling ?? Scaling.Raw;
-        bool editable = !table.IsChecksum && (table.Kind == TableKind.Switch || scaling.CanConvertBack);
-
-        return new RomTableMessage(
-            RomNumber: _romNumber,
-            Name: table.Name,
-            Kind: KindName(table.Kind),
-            Category: table.Category,
-            Description: table.Description,
-            Units: scaling.Units,
-            Editable: editable,
-            SizeX: table.SizeX,
-            SizeY: table.SizeY,
-            X: AxisInfo(rom, table.XAxis, table.SizeX, "x", changed),
-            Y: AxisInfo(rom, table.YAxis, table.SizeY, "y", changed),
-            Cells: cells,
-            CellValues: GraphValues(numbers),
-            CellColours: ValueColours.ColoursFor(numbers),
-            Changed: changed,
-            States: table.States.Select(state => state.Name).ToList(),
-            State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
-            FineIncrement: scaling.FineIncrement,
-            CoarseIncrement: scaling.CoarseIncrement,
-            Compare: _compare?.Describe(rom, table));
-    }
-
-    /// <summary>
-    /// A combined table: its base table, with what's added to each cell. Its axes are the base
-    /// table's, and are changed there, not here.
-    /// </summary>
-    private RomTableMessage BuildCombinedTable(RomImage rom, CombinedTable combined)
-    {
-        RomTableMessage baseMessage = BuildTable(rom, combined.Base);
-        StoredValues baseCells = combined.Base.Cells!;
-        Scaling scaling = baseCells.Scaling;
-        List<double> added = combined.AddedValues(rom, _iam);
-
-        var totals = new List<double>();
-        var cells = new List<string>();
-        for (int i = 0; i < baseCells.Count; i++)
-        {
-            double total = rom.ReadValue(baseCells, i) + added[i];
-            totals.Add(total);
-            cells.Add(scaling.Show(total));
-        }
-
-        // A changed cell shows what it was: the base table's value in the file, with what's
-        // added to it now. (A change to the advance table isn't marked here.)
-        var changed = new List<ChangedValue>();
-        foreach (ChangedValue value in baseMessage.Changed)
-        {
-            if (value.Part == "cells")
-            {
-                double original = rom.ReadOriginalValue(baseCells, value.Index) + added[value.Index];
-                changed.Add(value with { Original = scaling.Show(original) });
-            }
-            else
-            {
-                changed.Add(value);
-            }
-        }
-
-        return baseMessage with
-        {
-            Name = combined.Name,
-            Category = "Combined",
-            Description = combined.Description,
-            X = baseMessage.X is null ? null : baseMessage.X with { Editable = false },
-            Y = baseMessage.Y is null ? null : baseMessage.Y with { Editable = false },
-            Cells = cells,
-            CellValues = GraphValues(totals),
-            CellColours = ValueColours.ColoursFor(totals),
-            Changed = changed,
-            Compare = null,
-            Iam = _iam,
-        };
-    }
-
-    // The values for the graphs. One that isn't a number (a formula dividing by zero, say)
-    // can't be sent as JSON, so it goes as null.
-    private static List<double?> GraphValues(List<double> numbers)
-    {
-        var values = new List<double?>();
-        foreach (double number in numbers)
-        {
-            values.Add(double.IsFinite(number) ? number : null);
-        }
-        return values;
-    }
-
-    private static RomAxisInfo? AxisInfo(RomImage rom, Axis? axis, int size, string part, List<ChangedValue> changed)
-    {
-        if (axis is null)
-        {
-            return null;
-        }
-
-        List<string> labels = axis.Values is not null
-            ? ShowAll(rom, axis.Values, part, changed)
-            : axis.Labels!.ToList();
-
-        // A static axis can have fewer labels than the table has rows. Leave the rest blank.
-        while (labels.Count < size)
-        {
-            labels.Add("");
-        }
-
-        bool editable = axis.Values is not null && axis.Values.Scaling.CanConvertBack;
-        // No colours for an axis with fixed labels: it has no values to read.
-        List<string> colours = ValueColours.ColoursFor(ReadAll(rom, axis.Values));
-        return new RomAxisInfo(axis.Name, axis.Units, labels, colours, editable, axis.LogParam);
-    }
-
-    // Every value, as a number (none for a part with no values, like a switch's cells).
-    private static List<double> ReadAll(RomImage rom, StoredValues? values)
-    {
-        if (values is null)
-        {
-            return [];
-        }
-        return rom.ReadAllValues(values);
-    }
-
-    // Every value as text, and each one that's changed added to changed.
-    private static List<string> ShowAll(RomImage rom, StoredValues? values, string part, List<ChangedValue> changed)
-    {
-        var shown = new List<string>();
-        if (values is null)
-        {
-            return shown;
-        }
-
-        for (int i = 0; i < values.Count; i++)
-        {
-            shown.Add(values.Scaling.Show(rom.ReadValue(values, i)));
-            if (rom.IsChanged(values, i))
-            {
-                changed.Add(new ChangedValue(part, i, values.Scaling.Show(rom.ReadOriginalValue(values, i))));
-            }
-        }
-        return shown;
-    }
-
-    private static string KindName(TableKind kind) => kind switch
-    {
-        TableKind.Table3D => "3D",
-        TableKind.Table2D => "2D",
-        _ => "Switch",
-    };
 
     /// <summary>
     /// Sends the state, and the table being shown, if there is one. Never throws: it runs after
@@ -887,7 +728,7 @@ public sealed class RomSession
 
         if (tableMessage is null)
         {
-            StopTrace();
+            _trace.Stop();
         }
 
         RomStateMessage state;
@@ -925,8 +766,8 @@ public sealed class RomSession
         CombinedTable? combined = FindCombined(name);
         if (combined is not null)
         {
-            UpdateTrace(rom, combined.Base, combined.Name);
-            return BuildCombinedTable(rom, combined);
+            _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _iam);
         }
 
         TableDefinition? table = rom.FindTable(name);
@@ -934,146 +775,8 @@ public sealed class RomSession
         {
             return null;
         }
-        UpdateTrace(rom, table, table.Name);
-        return BuildTable(rom, table);
-    }
-
-    /// <summary>
-    /// Shows where a row of live values puts the car in the table being shown, with the row's
-    /// values in the order to show them by it. Called for every row, on the reader's thread.
-    /// </summary>
-    public void ShowLiveValues(IReadOnlyList<LiveValue> row)
-    {
-        ShowRow(row, countInHeatMap: true);
-    }
-
-    /// <summary>
-    /// The same for a row of a log being replayed. It isn't counted in the heat map, which
-    /// already has every row of the logs opened (see <see cref="UseReplayedRows"/>).
-    /// </summary>
-    public void ShowReplayedValues(IReadOnlyList<LiveValue> row)
-    {
-        ShowRow(row, countInHeatMap: false);
-    }
-
-    /// <summary>
-    /// The rows of the logs opened for replaying, all counted in the heat map of each table
-    /// shown from now on. An empty list (the replay closed) starts the heat map again, for
-    /// live values.
-    /// </summary>
-    public void UseReplayedRows(IReadOnlyList<IReadOnlyList<LiveValue>> rows)
-    {
-        RomTraceMessage message;
-        lock (_traceLock)
-        {
-            _replayedRows = rows;
-            if (_traced is null)
-            {
-                return;
-            }
-            _traced.Trace.ResetHits();
-            CountReplayedRows(_traced.Trace);
-            // Sent with no place and no values, so the page shows the new heat map straight away.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), []);
-        }
-        Post(message);
-    }
-
-    private void ShowRow(IReadOnlyList<LiveValue> row, bool countInHeatMap)
-    {
-        RomTraceMessage message;
-        lock (_traceLock)
-        {
-            if (_traced is null)
-            {
-                return;
-            }
-            TableTrace trace = _traced.Trace;
-            TracePoint? point;
-            if (countInHeatMap)
-            {
-                point = trace.Add(row);
-            }
-            else
-            {
-                point = trace.Locate(row);
-            }
-            // The hits are copied: the next row changes them while this message waits to be sent.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
-        }
-        Post(message);
-    }
-
-    // Only called while holding _traceLock.
-    private void CountReplayedRows(TableTrace trace)
-    {
-        foreach (IReadOnlyList<LiveValue> row in _replayedRows)
-        {
-            trace.Add(row);
-        }
-    }
-
-    /// <summary>
-    /// Starts following the car across the table being shown. After a change to the same
-    /// table, it carries on with the new axis values, keeping its heat map.
-    /// </summary>
-    /// <param name="table">the table whose axes the car is followed across</param>
-    /// <param name="name">the name of the table being shown: this one's, or a combined table's</param>
-    private void UpdateTrace(RomImage rom, TableDefinition table, string name)
-    {
-        if (table.Kind == TableKind.Switch)
-        {
-            StopTrace();
-            return;
-        }
-
-        TracedAxis? x = TracedAxisFor(rom, table.XAxis);
-        TracedAxis? y = TracedAxisFor(rom, table.YAxis);
-        lock (_traceLock)
-        {
-            if (_traced is not null && _traced.RomNumber == _romNumber && _traced.Name == name)
-            {
-                _traced.Trace.ChangeAxes(x, y);
-                return;
-            }
-
-            string units = table.Cells?.Scaling.Units ?? "";
-            var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
-            CountReplayedRows(trace);
-            _traced = new TracedTable(_romNumber, name, trace);
-        }
-    }
-
-    private void StopTrace()
-    {
-        lock (_traceLock)
-        {
-            _traced = null;
-        }
-    }
-
-    private void ResetHeatMap()
-    {
-        lock (_traceLock)
-        {
-            if (_traced is not null)
-            {
-                _traced.Trace.ResetHits();
-                // While replaying, the heat map is just the logs, as it is for any table opened.
-                CountReplayedRows(_traced.Trace);
-            }
-        }
-        _status = "The heat map is starting again.";
-    }
-
-    // What the trace needs to know about an axis. One with fixed labels has no values to follow.
-    private static TracedAxis? TracedAxisFor(RomImage rom, Axis? axis)
-    {
-        if (axis is null)
-        {
-            return null;
-        }
-        return new TracedAxis(axis.LogParam, axis.Units, ReadAll(rom, axis.Values));
+        _trace.Follow(_romNumber, table.Name, rom, table);
+        return TableMessages.ForTable(rom, table, _romNumber, _compare);
     }
 
     /// <summary>
@@ -1113,7 +816,7 @@ public sealed class RomSession
     private sealed record LoadedRom(RomImage Rom, int Length, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
-    /// The table the car is being followed across, and which ROM it's in.
+    /// The values a command changes. Added is null, except for a combined table.
     /// </summary>
-    private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace);
+    private sealed record EditTarget(StoredValues Values, List<int> Indexes, IReadOnlyList<double>? Added);
 }

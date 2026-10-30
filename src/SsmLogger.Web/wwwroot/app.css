@@ -815,7 +815,7 @@ input.cell-editor {
 /* The line would cross the text box while a value is typed in, so it's hidden till then. */
 #romGrid:has(.cell-editor) .trace-line { display: none; }
 
-#traceTools { margin-top: 8px; }
+#tableViewTools { margin-top: 8px; }
 
 /* The latest live values, below the table. */
 #traceValues {

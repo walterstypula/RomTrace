@@ -163,7 +163,7 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, TableD
         var added = new List<double>();
         for (int index = 0; index < Base.SizeX * Base.SizeY; index++)
         {
-            added.Add(TableCopier.ValueAt(advanceValues, Advance.SizeX, Advance.SizeY, columns[index], rows[index]) * iam);
+            added.Add(TableInterpolation.ValueAt(advanceValues, Advance.SizeX, Advance.SizeY, columns[index], rows[index]) * iam);
         }
         return added;
     }

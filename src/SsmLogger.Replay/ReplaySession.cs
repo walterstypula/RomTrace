@@ -153,6 +153,7 @@ public sealed class ReplaySession : IDisposable
     public void Dispose()
     {
         // With the gate, so a tick or command that's running finishes first, and none starts.
+        // It's never released on purpose: nothing may run after this.
         _gate.Wait();
         StopTicking();
     }

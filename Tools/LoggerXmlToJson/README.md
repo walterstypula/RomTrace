@@ -281,6 +281,10 @@ protocol with `"id": "SSM"`:
 | `LoggerJson.cs`         | Writes the records as JSON, and reads them back.                |
 | `JsonFormatter.cs`      | Indents the JSON, keeping short objects and lists on one line.  |
 
+`ElementReader.cs` and `JsonFormatter.cs` are the same as in RomDefsXmlToJson, apart from the
+namespace and the exception type (each tool is kept self-contained). A fix to one should go
+into the other too.
+
 From this folder:
 
 ```

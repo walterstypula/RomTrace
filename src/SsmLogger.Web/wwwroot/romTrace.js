@@ -11,6 +11,7 @@
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
+import { cellAt, placeInGrid } from "./gridGeometry.js";
 
 const fadeSeconds = 30;         // how long the line stays, fading as it goes
 const pointsApart = 200;        // milliseconds between points kept on the line, so it stays quick to draw
@@ -29,7 +30,6 @@ export function startTrace(key, columnCount) {
   columns = columnCount;
   trail = [];
   lastTrace = null;
-  $("traceTools").hidden = key === "";
   $("traceValues").replaceChildren();
 }
 
@@ -72,10 +72,6 @@ function addToTrail(position) {
   }
 }
 
-function cellAt(column, row) {
-  return $("romGrid").querySelector(`td[data-col="${column}"][data-row="${row}"]`);
-}
-
 // A light ring around the cell nearest to where the car is.
 function markCurrentCell() {
   for (const cell of $("romGrid").querySelectorAll("td.trace-cell")) {
@@ -83,7 +79,7 @@ function markCurrentCell() {
   }
   const position = lastTrace.position;
   if (!position) return;
-  cellAt(position.column, position.row)?.classList.add("trace-cell");
+  cellAt($("romGrid"), position.column, position.row)?.classList.add("trace-cell");
 }
 
 // Each cell is tinted by how often the car has been in it: the most visited one the most.
@@ -135,11 +131,11 @@ function drawTrail() {
 function pixelsAt(point) {
   const column = Math.floor(point.x);
   const row = Math.floor(point.y);
-  const cell = cellAt(column, row);
+  const cell = cellAt($("romGrid"), column, row);
   const start = middleOf(cell);
   // On the last column (or row) there's no next one, and nothing to go between.
-  const across = middleOf(cellAt(column + 1, row) ?? cell);
-  const down = middleOf(cellAt(column, row + 1) ?? cell);
+  const across = middleOf(cellAt($("romGrid"), column + 1, row) ?? cell);
+  const down = middleOf(cellAt($("romGrid"), column, row + 1) ?? cell);
   return {
     x: start.x + (point.x - column) * (across.x - start.x),
     y: start.y + (point.y - row) * (down.y - start.y),
@@ -147,13 +143,8 @@ function pixelsAt(point) {
 }
 
 function middleOf(cell) {
-  const grid = $("romGrid");
-  const gridBox = grid.getBoundingClientRect();
   const box = cell.getBoundingClientRect();
-  return {
-    x: box.left + box.width / 2 - gridBox.left - grid.clientLeft + grid.scrollLeft,
-    y: box.top + box.height / 2 - gridBox.top - grid.clientTop + grid.scrollTop,
-  };
+  return placeInGrid($("romGrid"), box.left + box.width / 2, box.top + box.height / 2);
 }
 
 // The latest values, in a row below the table.

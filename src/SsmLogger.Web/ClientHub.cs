@@ -9,16 +9,17 @@ using SsmLogger.Session;
 namespace SsmLogger.Web;
 
 /// <summary>
-/// Connects web pages to the <see cref="LoggerSession"/> and the <see cref="RomSession"/>:
-/// commands come in over each page's WebSocket, and every message from either session goes out
-/// to every open page.
+/// Connects web pages to the <see cref="LoggerSession"/>, the <see cref="RomSession"/> and the
+/// <see cref="ReplaySession"/>: commands come in over each page's WebSocket, and every message
+/// from any of them goes out to every open page.
 /// </summary>
 /// <remarks>
 /// Messages are JSON text. Each page has an outbox and a loop that sends from it, because a
 /// WebSocket can only send one message at a time while the sessions send from several
 /// threads (rows come from the reader's thread).
 ///
-/// Commands whose type starts with "rom." are for the ROM editor; the rest are for the logger.
+/// Commands whose type starts with "rom." are for the ROM editor, those starting "replay." are
+/// for the replay, and the rest are for the logger.
 /// </remarks>
 public sealed class ClientHub
 {
@@ -275,8 +276,16 @@ public sealed class ClientHub
         }
     }
 
+    // Each session's messages are a type of their own, so each has a method to hand to its
+    // Send event. They all do the same.
+    private void SendToPages(UiMessage message) => SendToPagesSafely(message, message.Type);
+
+    private void SendRomMessageToPages(RomMessage message) => SendToPagesSafely(message, message.Type);
+
+    private void SendReplayMessageToPages(ReplayMessage message) => SendToPagesSafely(message, message.Type);
+
     // Runs on whichever thread the session sends from. A failure here must not reach the session.
-    private void SendToPages(UiMessage message)
+    private void SendToPagesSafely(object message, string type)
     {
         try
         {
@@ -284,33 +293,7 @@ public sealed class ClientHub
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
-        }
-    }
-
-    // The same, for the ROM editor's messages.
-    private void SendRomMessageToPages(RomMessage message)
-    {
-        try
-        {
-            Broadcast(Serialize(message), CanSkip(message));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
-        }
-    }
-
-    // The same, for the replay's messages.
-    private void SendReplayMessageToPages(ReplayMessage message)
-    {
-        try
-        {
-            Broadcast(Serialize(message), CanSkip(message));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", message.Type);
+            _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", type);
         }
     }
 

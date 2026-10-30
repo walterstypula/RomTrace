@@ -28,7 +28,7 @@ namespace SsmLogger.RomEditor;
 /// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
 /// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, from 0 to 1.</item>
 /// </list>
-/// A combined table (see <see cref="RomTableMessage.Iam"/>) can be shown and its cells changed
+/// A combined table (see <see cref="RomTableMessage.Combined"/>) can be shown and its cells changed
 /// like any other; the change goes to its base table.
 /// Interpolate copies cells onto the open table's own axes, rather than each value to the same
 /// place, so they still line up when the axes differ. The axes themselves are left as they are.
@@ -134,7 +134,8 @@ public sealed record RomTableMessage(
     double FineIncrement,
     double CoarseIncrement,
     CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
-    double? Iam = null)                     // for a combined table (base + advance × IAM), the IAM it's worked out with; null for any other
+    bool Combined = false,                  // worked out from other tables (base + advance × IAM), not stored in the ROM
+    double? Iam = null)                     // for a combined table, the IAM it's worked out with; null for any other
     : RomMessage("romTable");
 
 /// <summary>

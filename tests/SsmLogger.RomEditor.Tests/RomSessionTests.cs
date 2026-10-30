@@ -128,18 +128,6 @@ public sealed class RomSessionTests : IDisposable
         Assert.Null(LastState.Rom);
     }
 
-    [Theory]
-    [InlineData(512 * 1024, "512kb", "")]
-    [InlineData(1024 * 1024, "1mb", "")]
-    [InlineData(1024 * 1024, "1024KB", "")]
-    [InlineData(512 * 1024, "1mb", " This file is 512 KB, but the definition says 1mb, so it may not be the ROM the definition is for.")]
-    [InlineData(512 * 1024, "", "")]
-    [InlineData(512 * 1024, "big", "")]
-    public void SizeWarning_ReadsKilobytesAndMegabytes(int length, string fileSize, string expected)
-    {
-        Assert.Equal(expected, RomSession.SizeWarning(length, fileSize));
-    }
-
     [Fact]
     public async Task OpenTable_SendsItsValues()
     {
@@ -154,6 +142,8 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(["0.50", "1.00", "1.50"], table.X!.Labels);
         Assert.Equal((0.2, 2.0), (table.FineIncrement, table.CoarseIncrement));
         Assert.Empty(table.Changed);
+        Assert.False(table.Combined); // so the page shows the compare tools, not the IAM
+        Assert.Null(table.Iam);
     }
 
     [Fact]

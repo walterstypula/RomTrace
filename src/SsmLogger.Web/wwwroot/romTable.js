@@ -2,10 +2,14 @@
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
-// coarseIncrement, compare, iam }. An axis is { name, units, labels, colours, editable, logParam }.
+// coarseIncrement, compare, combined, iam }. An axis is { name, units, labels, colours, editable, logParam }.
 // compare is the same table in the ROM being compared with (see romCompare.js).
-// iam is null, except for a combined table (base + advance × IAM): then it's the IAM used, which
-// the user can change. Its cells are changed like any others; SsmLogger changes the base for them.
+// combined is true for a table worked out from others (base + advance × IAM); then iam is the
+// IAM used, which the user can change. Its cells are changed like any others; SsmLogger
+// changes the base for them.
+//
+// The grid itself is drawn by romGridDrawing.js; this file puts it on the page, and handles
+// picking and changing values.
 //
 // Each number is drawn in its colour, from blue (the table's lowest) to red (its highest).
 //
@@ -20,8 +24,10 @@
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace } from "./romTrace.js";
-import { showCompare, askHowToCopy, compareRomNumber, valueKey } from "./romCompare.js";
-import { makeGraphCell, watchGraphs, stopWatchingGraphs } from "./romGraph.js";
+import { showCompare, askHowToCopy, compareRomNumber } from "./romCompare.js";
+import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
+import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
+import { placeInGrid } from "./gridGeometry.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -64,9 +70,11 @@ export function renderRomTable(message) {
   const isSwitch = table.kind === "Switch";
   $("editTools").hidden = isSwitch || !table.editable;
   $("gridHelp").hidden = isSwitch || !table.editable;
-  $("iamTools").hidden = table.iam === null;
+  // Graphs and the heat map are for a grid of values, not a switch's buttons.
+  $("tableViewTools").hidden = isSwitch;
+  $("iamTools").hidden = !table.combined;
   // Not while the user is typing a new one in it.
-  if (table.iam !== null && document.activeElement !== $("iamValue")) {
+  if (table.combined && document.activeElement !== $("iamValue")) {
     $("iamValue").value = String(table.iam);
   }
   // The axes' names are in the grid; this says what the values themselves are.
@@ -109,6 +117,7 @@ export function clearRomTable() {
   $("editTools").hidden = true;
   $("gridHelp").hidden = true;
   $("iamTools").hidden = true;
+  $("tableViewTools").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
   stopWatchingGraphs();
@@ -133,12 +142,6 @@ function valuesToFollow() {
   return values;
 }
 
-// e.g. "Engine Speed (rpm)". Some definitions give an axis no name: then just its units.
-function nameWithUnits(axis) {
-  if (!axis.name) return axis.units;
-  return axis.units ? `${axis.name} (${axis.units})` : axis.name;
-}
-
 // ---- Drawing ----
 
 // Tab stops at the grid only when it has cells to move around and type into. -1 still lets
@@ -149,166 +152,15 @@ function setGridTabStop(hasCells) {
 
 function drawGrid() {
   setGridTabStop(true);
-  // What each marked value was in the file, and what the ROM being compared with has there.
-  const marks = { changed: new Map(), differs: new Map() };
-  for (const value of table.changed) {
-    marks.changed.set(valueKey(value.part, value.index), value.original);
-  }
-  for (const value of table.compare?.different ?? []) {
-    marks.differs.set(valueKey(value.part, value.index), value.theirs);
-  }
-
-  const grid = document.createElement("table");
-  grid.className = "rom-grid";
-  // Without a side axis there's no column for its name, so the grid is moved in by the same
-  // amount: with no graph to the left, every table then starts the same distance from the left.
-  if (!table.y) grid.classList.add("no-side-axis");
-
-  // A line across the columns needs more than one column, and a line down the rows more than
-  // one row.
-  const showGraphs = $("showGraphs").checked;
-  const rowGraph = showGraphs && table.sizeX > 1;
-  const columnGraph = showGraphs && table.sizeY > 1;
-
-  // Before the values, the grid can have: the graph of the columns, then (with a side axis) the
-  // side axis's name, written sideways, then its labels. Rows above the values leave those
-  // columns blank.
-  const head = document.createElement("thead");
-  const blankColumns = (columnGraph ? 1 : 0) + (table.y ? 2 : 0);
-
-  if (rowGraph) {
-    const graphRow = document.createElement("tr");
-    if (blankColumns > 0) graphRow.append(blankHeadCell(blankColumns));
-    graphRow.append(makeGraphCell("th", "rows", table.sizeX));
-    head.append(graphRow);
-  }
-
-  if (table.x) {
-    // The top axis's name, in a row of its own above its labels.
-    const nameRow = document.createElement("tr");
-    if (blankColumns > 0) nameRow.append(blankHeadCell(blankColumns));
-    nameRow.append(makeAxisName(table.x, "top", table.sizeX));
-    head.append(nameRow);
-
-    const labelRow = document.createElement("tr");
-    if (columnGraph) labelRow.append(blankHeadCell(1)); // above the graph
-    if (table.y) {
-      const corner = document.createElement("th");
-      corner.className = "corner"; // above the side axis's labels
-      labelRow.append(blankHeadCell(1), corner); // the blank is above the side axis's name
-    }
-    table.x.labels.forEach((label, col) => {
-      labelRow.append(makeCell("th", "x", col, 0, label, table.x.colours[col], marks));
-    });
-    head.append(labelRow);
-  }
-  if (head.children.length > 0) grid.append(head);
-
-  const body = document.createElement("tbody");
-  for (let row = 0; row < table.sizeY; row++) {
-    const tr = document.createElement("tr");
-    // The graph of the columns is one tall cell, next to every row.
-    if (columnGraph && row === 0) tr.append(makeGraphCell("td", "columns", table.sizeY));
-    // The side axis's name is one tall cell, next to all of its labels.
-    if (table.y && row === 0) tr.append(makeAxisName(table.y, "side", table.sizeY));
-    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], marks));
-    for (let col = 0; col < table.sizeX; col++) {
-      const index = row * table.sizeX + col;
-      tr.append(makeCell("td", "cells", col, row, table.cells[index], table.cellColours[index], marks));
-    }
-    body.append(tr);
-  }
-  grid.append(body);
-
+  const grid = makeGrid(table, $("showGraphs").checked);
   $("romGrid").replaceChildren(grid);
   watchGraphs(grid, table);
   markSelection();
 }
 
-// An empty header cell, over the columns in front of the values.
-function blankHeadCell(colSpan) {
-  const blank = document.createElement("th");
-  blank.className = "axis-name";
-  blank.colSpan = colSpan;
-  return blank;
-}
-
-// An axis's name and units, as a header cell as long as the axis: across the top, or down
-// the side.
-function makeAxisName(axis, where, length) {
-  const cell = document.createElement("th");
-  cell.className = `axis-name ${where}`;
-  // The text is in a span of its own, so the stylesheet can place it apart from the cell:
-  // kept in view on a wide table, or cut short down the side of a short one.
-  const text = document.createElement("span");
-  text.textContent = nameWithUnits(axis);
-  cell.append(text);
-  cell.title = text.textContent; // the whole name, when it's cut short
-  if (where === "top") {
-    cell.colSpan = length;
-  } else {
-    cell.rowSpan = length;
-  }
-  return cell;
-}
-
-// colour is like "#60a5fa", or "" or undefined for none (an axis with fixed labels, say).
-// marks is what drawGrid made.
-function makeCell(tag, part, col, row, text, colour, marks) {
-  const cell = document.createElement(tag);
-  cell.textContent = text;
-  cell.dataset.part = part;
-  cell.dataset.col = col;
-  cell.dataset.row = row;
-  if (part !== "cells") cell.classList.add("axis");
-  // With no side axis, the first cell of each row is the table's left edge.
-  if (!table.y && col === 0) cell.classList.add("first-in-row");
-  if (colour) {
-    // Set as a CSS variable rather than as the colour itself, so the stylesheet can still
-    // show picked cells in plain text.
-    cell.style.setProperty("--value-colour", colour);
-    cell.classList.add("coloured");
-  }
-
-  // Shown when the mouse is over the value.
-  const notes = [];
-  const key = valueKey(part, indexOf(part, col, row));
-  const original = marks.changed.get(key);
-  if (original !== undefined) {
-    cell.classList.add("changed");
-    notes.push(`Was ${original}`);
-  }
-  const theirs = marks.differs.get(key);
-  if (theirs !== undefined) {
-    cell.classList.add("differs");
-    notes.push(`${table.compare.file} has ${theirs}`);
-  }
-  if (notes.length > 0) cell.title = notes.join(". ");
-  return cell;
-}
-
-// A switch is on or off (or one of a few states): one radio button for each.
 function drawSwitch() {
-  const list = document.createElement("div");
-  list.className = "switch-states";
-  for (const state of table.states) {
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = "switchState";
-    input.checked = state === table.state;
-    input.disabled = !table.editable;
-    input.onchange = () => sendChange("rom.setSwitch", { table: table.name, state });
-    const label = document.createElement("label");
-    label.append(input, " ", state);
-    list.append(label);
-  }
-  if (table.state === null) {
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.textContent = "Its bytes in this ROM match none of these.";
-    list.append(note);
-  }
-  $("romGrid").replaceChildren(list);
+  const states = makeSwitchStates(table, state => sendChange("rom.setSwitch", { table: table.name, state }));
+  $("romGrid").replaceChildren(states);
   stopWatchingGraphs();
   setGridTabStop(false);
 }
@@ -343,10 +195,6 @@ function sizeOf(part) {
   if (part === "x") return { cols: table.sizeX, rows: 1 };
   if (part === "y") return { cols: 1, rows: table.sizeY };
   return { cols: table.sizeX, rows: table.sizeY };
-}
-
-function indexOf(part, col, row) {
-  return row * sizeOf(part).cols + col;
 }
 
 function valueOf(part, index) {
@@ -396,7 +244,7 @@ function selectedIndexes() {
   const indexes = [];
   for (let row = b.top; row <= b.bottom; row++) {
     for (let col = b.left; col <= b.right; col++) {
-      indexes.push(indexOf(selection.part, col, row));
+      indexes.push(indexIn(table, selection.part, col, row));
     }
   }
   return indexes;
@@ -584,12 +432,11 @@ function openQuickBox(kindName) {
   };
 
   // Placed in the grid's scrolling area, below the active cell, so it scrolls with the values.
-  // Positions inside the grid are measured from inside its border, hence clientTop and clientLeft.
   const grid = $("romGrid");
-  const gridEdge = grid.getBoundingClientRect();
   const cellEdge = cell.getBoundingClientRect();
-  const top = cellEdge.bottom - gridEdge.top - grid.clientTop + grid.scrollTop;
-  let left = cellEdge.left - gridEdge.left - grid.clientLeft + grid.scrollLeft;
+  const corner = placeInGrid(grid, cellEdge.left, cellEdge.bottom);
+  const top = corner.y;
+  let left = corner.x;
   quickBox.style.top = `${top}px`;
   grid.append(quickBox);
   // Near the right edge, moved left so it doesn't stick out past the values.
@@ -658,7 +505,7 @@ function selectionAsText() {
   for (let row = b.top; row <= b.bottom; row++) {
     const values = [];
     for (let col = b.left; col <= b.right; col++) {
-      values.push(valueOf(selection.part, indexOf(selection.part, col, row)));
+      values.push(valueOf(selection.part, indexIn(table, selection.part, col, row)));
     }
     lines.push(values.join("\t"));
   }
@@ -732,7 +579,7 @@ function onKeyDown(event) {
     // So - steps down rather than starting a negative number: type one with Ctrl+F or F2.
     step(-1, false);
   } else if (key === "Enter" || key === "F2") {
-    openEditor(valueOf(selection.part, indexOf(selection.part, selection.endCol, selection.endRow)));
+    openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
   } else if (!ctrl && /^[0-9.]$/.test(key)) {
     openEditor(key); // typing a number starts a new value
   } else {
@@ -749,7 +596,7 @@ export function setUpRomGrid() {
     // A double-click in the text box picks a word in it, as usual.
     if (editor && event.target === editor) return;
     if (event.target.closest("[data-part]") && selection) {
-      openEditor(valueOf(selection.part, indexOf(selection.part, selection.endCol, selection.endRow)));
+      openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
     }
   });
   grid.addEventListener("keydown", onKeyDown);
@@ -773,7 +620,7 @@ export function setUpRomGrid() {
     if (rows.length === 0) return;
     // The pasted values go with their top left at the selection's top left.
     const b = bounds();
-    sendEdit("rom.paste", { rows, indexes: [indexOf(selection.part, b.left, b.top)] });
+    sendEdit("rom.paste", { rows, indexes: [indexIn(table, selection.part, b.left, b.top)] });
   });
 
   $("setCells").onclick = () => {

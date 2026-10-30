@@ -219,8 +219,8 @@ SsmLogger keeps a log of what it did and what went wrong, to help work out probl
 for two weeks. Every error the page shows is in it, with the details behind it. (These aren't
 the CSV log files of live values: those go in the log folder.)
 
-SsmLogger.Core and SsmLogger.Session write to the standard .NET `ILogger`. SsmLogger.Web
-sends that to the file with [Serilog](https://serilog.net).
+SsmLogger.Core, SsmLogger.Session, SsmLogger.RomEditor and SsmLogger.Replay write to the
+standard .NET `ILogger`. SsmLogger.Web sends that to the file with [Serilog](https://serilog.net).
 
 ## Cables
 
@@ -312,15 +312,22 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 
 | File                        | What it does                                                         |
 |-----------------------------|----------------------------------------------------------------------|
-| `RomSession.cs`             | Everything the ROM tab does, without the UI. **Read this one first.** |
+| `RomSession.cs`             | What each ROM tab command does, without the UI. **Read this one first.** |
+| `OpenTableTrace.cs`         | Follows the car across the open table, on the reader's thread.       |
+| `TableMessages.cs`          | Builds the message for the table being shown.                        |
 | `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |
+| `RomDefinitionFile.cs`      | The definition JSON, as records.                                     |
 | `RomDefinitionFinder.cs`    | Finds the definition whose ID is in the ROM, and the ones it's based on. |
 | `TableResolver.cs`          | Joins a ROM's tables with the ones they're based on.                 |
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
+| `StorageType.cs`            | How a number is stored: uint8, int16, float and so on.               |
+| `Scaling.cs`                | Turns stored numbers into values, and back, with the definition's formulas. |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
+| `RomFileSize.cs`            | Checks a ROM file is the size its definition says.                   |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
 | `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
+| `TableInterpolation.cs`     | Works out a table's value between its cells.                         |
 | `TableStacks.cs`            | The recipes for combined tables.                                     |
 | `CombinedTable.cs`          | A combined table: base + advance × IAM, worked out from the ROM.     |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
@@ -357,7 +364,8 @@ whatever SsmLogger sends back:
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
 - **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
-  `romCompare.js` for comparing with another ROM),
+  `romGridDrawing.js` drawing the grid, `romGraph.js` its graphs, and `romCompare.js` for
+  comparing with another ROM),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
   in the open table (`romTrace.js`),
 - **replayState** messages for replaying logs (`replay.js`).
