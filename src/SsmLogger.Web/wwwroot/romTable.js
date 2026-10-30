@@ -1,7 +1,10 @@
 // The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it.
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
-// editable, sizeX, sizeY, x, y, cells, changed, states, state, fineIncrement, coarseIncrement }.
+// editable, sizeX, sizeY, x, y, cells, cellColours, changed, states, state, fineIncrement,
+// coarseIncrement }. An axis is { name, units, labels, colours, editable }.
+//
+// Each number is drawn in its colour, from blue (the table's lowest) to red (its highest).
 //
 // Every change sends the table's romNumber, so SsmLogger can refuse it if another ROM has
 // been opened since.
@@ -114,7 +117,7 @@ function drawGrid() {
     const row = document.createElement("tr");
     if (table.y) row.append(document.createElement("th")); // the corner above the side axis
     table.x.labels.forEach((label, col) => {
-      row.append(makeCell("th", "x", col, 0, label, changed));
+      row.append(makeCell("th", "x", col, 0, label, table.x.colours[col], changed));
     });
     head.append(row);
     grid.append(head);
@@ -123,9 +126,10 @@ function drawGrid() {
   const body = document.createElement("tbody");
   for (let row = 0; row < table.sizeY; row++) {
     const tr = document.createElement("tr");
-    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], changed));
+    if (table.y) tr.append(makeCell("th", "y", 0, row, table.y.labels[row], table.y.colours[row], changed));
     for (let col = 0; col < table.sizeX; col++) {
-      tr.append(makeCell("td", "cells", col, row, table.cells[row * table.sizeX + col], changed));
+      const index = row * table.sizeX + col;
+      tr.append(makeCell("td", "cells", col, row, table.cells[index], table.cellColours[index], changed));
     }
     body.append(tr);
   }
@@ -135,13 +139,20 @@ function drawGrid() {
   markSelection();
 }
 
-function makeCell(tag, part, col, row, text, changed) {
+// colour is like "#60a5fa", or "" or undefined for none (an axis with fixed labels, say).
+function makeCell(tag, part, col, row, text, colour, changed) {
   const cell = document.createElement(tag);
   cell.textContent = text;
   cell.dataset.part = part;
   cell.dataset.col = col;
   cell.dataset.row = row;
   if (part !== "cells") cell.classList.add("axis");
+  if (colour) {
+    // Set as a CSS variable rather than as the colour itself, so the stylesheet can still
+    // show picked cells in plain text.
+    cell.style.setProperty("--value-colour", colour);
+    cell.classList.add("coloured");
+  }
 
   const original = changed.get(`${part}:${indexOf(part, col, row)}`);
   if (original !== undefined) {

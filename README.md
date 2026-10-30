@@ -44,9 +44,7 @@ there in a Debug build; in a Release build, turn it on with `"showSimulator": tr
    **● REC** shows while it's written. A CSV file's columns can't change, so changing the
    ticks while logging also starts a new file. The status line says where each file was saved.
 
-The page follows your computer's light or dark setting. **Light** and **Dark** in the top bar
-choose one instead, and **System** follows the computer again. The browser remembers your
-choice, and whether you picked Table, Tiles or Gauges.
+The page is always dark. The browser remembers whether you picked Table, Tiles or Gauges.
 
 If the ECU stops answering, SsmLogger stops reading and disconnects from it. Click **Connect**
 to carry on: the same parameters are still ticked.
@@ -100,8 +98,11 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    - Ctrl+Z and Ctrl+Y undo and redo.
 
    A value is stored as a whole number of steps, so it becomes the nearest one the ROM can
-   hold, and never goes beyond what it can store. Changed values are in colour; hover over
-   one to see what it was. A switch (on or off, or a few choices) is a set of buttons.
+   hold, and never goes beyond what it can store. Each number is drawn in a colour from blue
+   (the table's lowest) to red (its highest), and each axis the same way. Changed values
+   are bold, with a mark in the corner; hover over one to see what it was. Picked values are
+   shown in plain text, on a blue background. A switch (on or off, or a few choices) is a set
+   of buttons.
 4. **Save as...** saves it as a new file, with its checksums fixed: in the Save As window on
    Windows, or by its full path elsewhere. It suggests a name next to the ROM you opened. It
    never overwrites a file, so the one you opened stays as it was. After saving, Undo starts
@@ -251,6 +252,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
+| `HeatMap.cs`                | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |
 

@@ -1,5 +1,5 @@
-// Light or dark, table, tiles or gauges, and the Logger or ROM tab. These are remembered by the
-// browser, not SsmLogger: they're only about how this page looks.
+// Table, tiles or gauges, and the Logger or ROM tab. These are remembered by the browser, not
+// SsmLogger: they're only about how this page looks.
 
 import { $ } from "./dom.js";
 
@@ -25,29 +25,6 @@ function saveSetting(name, value) {
 function markPressed(buttons, isPicked) {
   for (const button of buttons) {
     button.setAttribute("aria-pressed", isPicked(button));
-  }
-}
-
-// "system" follows the computer's own light or dark setting. The script at the top of
-// index.html sets the theme too, before the page is drawn; this marks which button is picked.
-function useTheme(choice) {
-  if (choice === "light" || choice === "dark") {
-    document.documentElement.dataset.theme = choice;
-  } else {
-    choice = "system";
-    delete document.documentElement.dataset.theme;
-  }
-  const buttons = document.querySelectorAll("[data-theme-choice]");
-  markPressed(buttons, button => button.dataset.themeChoice === choice);
-}
-
-export function setUpThemeButtons() {
-  useTheme(loadSetting("theme"));
-  for (const button of document.querySelectorAll("[data-theme-choice]")) {
-    button.onclick = () => {
-      useTheme(button.dataset.themeChoice);
-      saveSetting("theme", button.dataset.themeChoice);
-    };
   }
 }
 

@@ -4,16 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SSM Logger</title>
-  <script>
-    // Set the light or dark theme the user picked before the page is drawn, so it doesn't
-    // flash in the other one first. With nothing picked, the page follows the computer.
-    try {
-      const theme = localStorage.getItem("theme");
-      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-    } catch {
-      // The browser doesn't allow storage here: follow the computer.
-    }
-  </script>
   <link rel="stylesheet" href="app.css">
   <!-- A module: app.js loads the page's other .js files itself. Modules wait for the page, like defer. -->
   <script type="module" src="app.js"></script>
@@ -49,12 +39,6 @@
       <button id="connectDevice" class="primary" disabled>Connect device</button>
       <button id="disconnectDevices" disabled>Disconnect devices</button>
       <span id="devices" class="badge">No devices connected</span>
-    </div>
-
-    <div class="theme" role="group" aria-label="Theme">
-      <button type="button" data-theme-choice="system">System</button>
-      <button type="button" data-theme-choice="light">Light</button>
-      <button type="button" data-theme-choice="dark">Dark</button>
     </div>
   </header>
 

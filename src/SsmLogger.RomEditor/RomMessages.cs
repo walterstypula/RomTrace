@@ -97,6 +97,7 @@ public sealed record RomTableMessage(
     RomAxisInfo? X,
     RomAxisInfo? Y,
     IReadOnlyList<string> Cells,
+    IReadOnlyList<string> CellColours,      // a colour for each cell, like "#60a5fa", from the lowest value (blue) to the highest (red)
     IReadOnlyList<ChangedValue> Changed,    // values that differ from the file, and what they were
     IReadOnlyList<string> States,
     string? State,
@@ -107,8 +108,9 @@ public sealed record RomTableMessage(
 /// <summary>
 /// An axis: its labels as text, one per row or column.
 /// </summary>
+/// <param name="Colours">a colour for each label, as for the cells; none for an axis with fixed labels</param>
 /// <param name="Editable">false for an axis with fixed labels, or one whose definition can't turn values back into stored numbers</param>
-public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, bool Editable);
+public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, IReadOnlyList<string> Colours, bool Editable);
 
 /// <summary>
 /// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".

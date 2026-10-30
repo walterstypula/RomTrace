@@ -1,63 +1,7 @@
 /* ---- Colours ----
-   Light is the default. Dark is used when the user picks it, or when they pick System (no
-   data-theme) and the computer is set to dark. CSS can't say "this or that" for those two
-   cases in one rule, so the dark colours are written out twice: keep both copies the same. */
+   The page is always dark, whatever the computer is set to. */
 
 :root {
-  color-scheme: light;
-  --bg: #f5f6f8;
-  --panel: #ffffff;
-  --panel-alt: #f3f5f8;
-  --text: #16181d;
-  --muted: #667085;
-  --border: #dfe3e8;
-  --accent: #2563eb;
-  --on-accent: #ffffff;
-  --button: #2563eb;           /* filled buttons: dark enough for white text on them */
-  --button-hover: #1d4ed8;
-  --switch-off: #98a2b3;
-  --ok-bg: #dcfce7;
-  --ok-text: #166534;
-  --danger: #dc2626;
-  --rec: #dc2626;
-  --error-bg: #fde2e2;
-  --error-text: #8a1c1c;
-  --notice-bg: #fff4d6;
-  --notice-text: #6b4e00;
-  --selected: #dbe7fe;         /* picked cells in the ROM grid */
-  --changed: #b45309;          /* the text of a ROM value that isn't saved yet */
-  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-alt: #1d212a;
-    --text: #e6e8ec;
-    --muted: #9aa3b2;
-    --border: #2a2f3a;
-    --accent: #4f8cff;
-    --on-accent: #ffffff;
-    --button: #2563eb;
-    --button-hover: #1d4ed8;
-    --switch-off: #4b5363;
-    --ok-bg: #12351f;
-    --ok-text: #86efac;
-    --danger: #f87171;
-    --rec: #f87171;
-    --error-bg: #4a1d1d;
-    --error-text: #fecaca;
-    --notice-bg: #3d3214;
-    --notice-text: #fde68a;
-    --selected: #1e3a6e;
-    --changed: #fbbf24;
-    --shadow: 0 1px 3px rgb(0 0 0 / 40%);
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0f1115;
   --panel: #171a21;
@@ -67,7 +11,7 @@
   --border: #2a2f3a;
   --accent: #4f8cff;
   --on-accent: #ffffff;
-  --button: #2563eb;
+  --button: #2563eb;           /* filled buttons: dark enough for white text on them */
   --button-hover: #1d4ed8;
   --switch-off: #4b5363;
   --ok-bg: #12351f;
@@ -78,8 +22,8 @@
   --error-text: #fecaca;
   --notice-bg: #3d3214;
   --notice-text: #fde68a;
-  --selected: #1e3a6e;
-  --changed: #fbbf24;
+  --selected: #1e3a6e;         /* picked cells in the ROM grid */
+  --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
   --shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
@@ -195,15 +139,15 @@ button.danger { color: var(--danger); }
   .switch input::after { display: none; }
 }
 
-/* A few buttons side by side, where one is picked: the theme, and table or tiles. */
-.theme, .view {
+/* A few buttons side by side, where one is picked: table, tiles or gauges. */
+.view {
   display: inline-flex;
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
 }
 
-.theme button, .view button {
+.view button {
   min-height: 26px;
   padding: 2px 10px;
   border: none;
@@ -212,19 +156,18 @@ button.danger { color: var(--danger); }
   color: var(--muted);
 }
 
-.theme button + button, .view button + button { border-left: 1px solid var(--border); }
+.view button + button { border-left: 1px solid var(--border); }
 
-.theme button[aria-pressed="true"], .view button[aria-pressed="true"] {
+.view button[aria-pressed="true"] {
   background: var(--button);
   color: var(--on-accent);
 }
 
 /* The group's rounded corners cut off anything outside these buttons, so draw the focus
    outline inside them. */
-.theme button:focus-visible, .view button:focus-visible { outline-offset: -2px; }
+.view button:focus-visible { outline-offset: -2px; }
 
 /* The picked button is already blue, so its focus outline is white to show up on it. */
-.theme button[aria-pressed="true"]:focus-visible,
 .view button[aria-pressed="true"]:focus-visible { outline-color: var(--on-accent); }
 
 /* A small rounded label, like "Not connected". */
@@ -273,8 +216,6 @@ button.danger { color: var(--danger); }
   letter-spacing: 0.04em;
   color: var(--muted);
 }
-
-.topbar .theme { margin-left: auto; }
 
 /* ---- The two panes ---- */
 
@@ -666,21 +607,44 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   cursor: cell;
 }
 
+/* Each value is its own layer, so the text box's z-index lifts it above the mark in that cell,
+   but not above the axes that stay in view. */
+.rom-grid td { z-index: 0; }
+
 .rom-grid tbody tr:nth-child(even) { background: none; }
 
-/* The axes stay in view while the values scroll: the top one by the generic th rule, and the
-   side one here. The corner stays above both. */
+/* The axes stay in view while the values scroll. These need saying here, because
+   ".rom-grid td, .rom-grid th" makes every cell relative. The corner stays above both axes. */
 .rom-grid th { background: var(--panel-alt); color: var(--text); font-weight: 600; }
+.rom-grid thead th { position: sticky; top: 0; z-index: 1; }
 .rom-grid tbody th { position: sticky; left: 0; z-index: 1; }
 .rom-grid thead th:first-child:not([data-part]) { left: 0; z-index: 2; }
 
-.rom-grid .selected { background: var(--selected); }
+/* A value that isn't saved yet: bold, with a mark in its top right corner. Its number keeps
+   its own colour. */
+.rom-grid .changed { font-weight: 700; }
+.rom-grid .changed::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 8px 8px 0;
+  border-color: transparent var(--changed) transparent transparent;
+}
+
+/* Each number is drawn in its own colour, which the page puts in --value-colour. */
+.rom-grid .coloured { color: var(--value-colour); }
+
+/* Picked cells have plain text, so it can be read on the blue. These rules come after the
+   ones above so they win. */
+.rom-grid .selected { background: var(--selected); color: var(--text); }
 .rom-grid .active { outline: 2px solid var(--accent); outline-offset: -2px; }
-.rom-grid .changed { color: var(--changed); font-weight: 700; }
 
 input.cell-editor {
   position: absolute;
   inset: 0;
+  z-index: 1; /* above the mark in the corner of a changed value */
   width: 100%;
   min-height: 0;
   padding: 0 6px;
@@ -696,7 +660,6 @@ input.cell-editor {
 
 @media (max-width: 700px) {
   main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-  .topbar .theme { margin-left: 0; }
 }
 
 /* Someone who asked their computer for less movement doesn't get the blinking or sliding. */

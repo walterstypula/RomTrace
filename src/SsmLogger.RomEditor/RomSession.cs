@@ -526,6 +526,7 @@ public sealed class RomSession
             X: AxisInfo(rom, table.XAxis, table.SizeX, "x", changed),
             Y: AxisInfo(rom, table.YAxis, table.SizeY, "y", changed),
             Cells: cells,
+            CellColours: HeatMap.ColoursFor(ReadAll(rom, table.Cells)),
             Changed: changed,
             States: table.States.Select(state => state.Name).ToList(),
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
@@ -551,7 +552,25 @@ public sealed class RomSession
         }
 
         bool editable = axis.Values is not null && axis.Values.Scaling.CanConvertBack;
-        return new RomAxisInfo(axis.Name, axis.Units, labels, editable);
+        // No colours for an axis with fixed labels: it has no values to read.
+        List<string> colours = HeatMap.ColoursFor(ReadAll(rom, axis.Values));
+        return new RomAxisInfo(axis.Name, axis.Units, labels, colours, editable);
+    }
+
+    // Every value, as a number (none for a part with no values, like a switch's cells).
+    private static List<double> ReadAll(RomImage rom, StoredValues? values)
+    {
+        var numbers = new List<double>();
+        if (values is null)
+        {
+            return numbers;
+        }
+
+        for (int i = 0; i < values.Count; i++)
+        {
+            numbers.Add(rom.ReadValue(values, i));
+        }
+        return numbers;
     }
 
     // Every value as text, and each one that's changed added to changed.

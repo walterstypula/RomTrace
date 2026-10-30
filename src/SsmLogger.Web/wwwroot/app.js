@@ -12,7 +12,7 @@
 
 import { $ } from "./dom.js";
 import { connect, send, quit } from "./connection.js";
-import { setUpThemeButtons, setUpViewButtons, setUpTabButtons } from "./choices.js";
+import { setUpViewButtons, setUpTabButtons } from "./choices.js";
 import { renderParameters, applyFilter } from "./parameters.js";
 import { renderLive, useLiveView, resetMinMax, showRow } from "./live.js";
 import { renderProfiles, setUpProfileButtons } from "./profiles.js";
@@ -143,7 +143,6 @@ $("quit").onclick = () => {
 
 // ---- Starting ----
 
-setUpThemeButtons();
 setUpViewButtons(useLiveView);
 setUpProfileButtons();
 setUpSettingsDialog();

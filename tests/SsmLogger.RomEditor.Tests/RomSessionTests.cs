@@ -155,6 +155,21 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenTable_ColoursTheCellsAndAxes_FromTheirLowestToTheirHighest()
+    {
+        await OpenTimingAsync();
+
+        // The cells go 0, 5, 10, 15, 20, 25 degrees: blue, then towards cyan, either side of
+        // green, towards red from yellow, and red.
+        Assert.Equal(["#60a5fa", "#2ecaf0", "#3adaac", "#90d755", "#faba27", "#f87171"], LastTable.CellColours);
+        Assert.Equal(["#60a5fa", "#f87171"], LastTable.Y!.Colours);
+
+        // An axis with fixed labels has none.
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Limit"));
+        Assert.Empty(LastTable.Y!.Colours);
+    }
+
+    [Fact]
     public async Task OpenTable_AStaticAxis_IsntEditable_AndASwitchHasItsStates()
     {
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
@@ -167,6 +182,7 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(["on", "off"], LastTable.States);
         Assert.Equal("on", LastTable.State);
         Assert.Empty(LastTable.Cells);
+        Assert.Empty(LastTable.CellColours);
         Assert.True(LastTable.Editable);
 
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Checksum Fix"));
