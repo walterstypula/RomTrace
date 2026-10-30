@@ -34,7 +34,7 @@ public sealed class CombinedTableTests : IDisposable
 
         Assert.Equal([1, 1.5, 2, 3, 3.5, 4], total.AddedValues(rom, iam: 1));
         Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], total.AddedValues(rom, iam: 0.5));
-        Assert.Equal([1, 6.5, 12, 18, 23.5, 29], total.Totals(rom, iam: 1));
+        Assert.Equal([1, 6.5, 12, 18, 23.5, 29], total.Totals(rom, total.AddedValues(rom, iam: 1)));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class CombinedTableTests : IDisposable
         // Cell 1 adds 1.5, so a total of 10 needs a base of 8.5.
         ValueEditor.Set(rom, total.Base.Cells!, [1], 10, added);
         Assert.Equal(8.5, rom.ReadValue(total.Base.Cells!, 1));
-        Assert.Equal(10, total.Totals(rom, iam: 1)[1]);
+        Assert.Equal(10, total.Totals(rom, total.AddedValues(rom, iam: 1))[1]);
 
         // Doubling cell 0's total of 1 makes it 2: a base of 1.
         ValueEditor.MultiplyPercent(rom, total.Base.Cells!, [0], 200, added);

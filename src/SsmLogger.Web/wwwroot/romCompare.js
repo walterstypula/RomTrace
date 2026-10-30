@@ -8,6 +8,7 @@
 // { part, index, theirs }, counted as the open table counts them.
 
 import { $ } from "./dom.js";
+import { valueKey } from "./romGridDrawing.js";
 
 let compareFile = null;     // the ROM being compared with, or null when there's none
 let compareNumber = null;   // its number, sent with each copy so SsmLogger can refuse one meant for another
@@ -20,11 +21,6 @@ export function setCompareRom(compare) {
 
 export function compareRomNumber() {
   return compareNumber;
-}
-
-// Names one value of a table, to look it up in a Map or Set: "cells:4" is the fifth cell.
-export function valueKey(part, index) {
-  return `${part}:${index}`;
 }
 
 // Says how the open table (null for none) compares, and draws the other ROM's beside it if asked.
@@ -67,7 +63,8 @@ function describe(table, compare) {
 }
 
 // The other ROM's table as a plain grid, only to look at. Its values that differ are marked,
-// as they are in the open table.
+// as they are in the open table. It's drawn here on purpose, apart from the open table's grid:
+// it has no selection, graphs, colours or trace, so it needs none of that drawing code.
 function drawSideBySide(compare) {
   const show = compare !== null && $("sideBySide").checked;
   $("compareGrid").hidden = !show;

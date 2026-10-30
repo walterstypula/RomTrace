@@ -48,9 +48,8 @@ internal static class TableMessages
         RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
         StoredValues baseCells = combined.Base.Cells!;
         Scaling scaling = baseCells.Scaling;
-        List<double> totals = combined.Totals(rom, iam);
-        // Needed on its own too, for what the changed values were.
         List<double> added = combined.AddedValues(rom, iam);
+        List<double> totals = combined.Totals(rom, added);
 
         var cells = new List<string>();
         foreach (double total in totals)
@@ -74,6 +73,8 @@ internal static class TableMessages
             }
         }
 
+        // Everything not set here stays as the base table's: its kind, size, units, whether it
+        // can be changed, its axes' labels, and how far each step goes.
         return baseMessage with
         {
             Name = combined.Name,

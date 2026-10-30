@@ -27,13 +27,11 @@ import { startTrace, drawTrace } from "./romTrace.js";
 import { showCompare, askHowToCopy, compareRomNumber } from "./romCompare.js";
 import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
-import { placeInGrid } from "./gridGeometry.js";
+import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
 let dragging = false;    // the mouse button is down, picking cells
-let editor = null;       // the text box for typing a value into a cell, while it's open
-let quickBox = null;     // the small box for Ctrl+F, Ctrl+U or Ctrl+M, while it's open
 let busy = false;        // SsmLogger is opening a ROM, or waiting in an Open or Save As window
 
 // While SsmLogger is busy, the table stays on show but can't be changed: a change would only
@@ -41,8 +39,7 @@ let busy = false;        // SsmLogger is opening a ROM, or waiting in an Open or
 export function setRomTableBusy(isBusy) {
   busy = isBusy;
   if (busy) {
-    closeEditor();
-    closeQuickBox();
+    closeValueBox();
   }
 }
 
@@ -59,8 +56,7 @@ export function renderRomTable(message) {
   // Another ROM can have a table of the same name, so the ROM must match too.
   const sameTable = table?.romNumber === message.romNumber && table?.name === message.name;
   table = message;
-  closeEditor();
-  closeQuickBox();
+  closeValueBox();
 
   $("tableTitle").textContent = table.name;
   $("tableInfo").textContent = describeTable();
@@ -108,8 +104,7 @@ export function clearRomTable() {
   if (table !== null) send("tickForTable", { values: [] });
   table = null;
   selection = null;
-  closeEditor();
-  closeQuickBox();
+  closeValueBox();
   $("tableTitle").textContent = "No table open";
   $("tableInfo").textContent = "";
   $("tableDescription").textContent = "";
@@ -305,90 +300,33 @@ function step(amount, coarse) {
   sendEdit("rom.step", { amount, coarse });
 }
 
-// The number in some text, or null (and a message on the page) if it isn't one. Infinity and
-// numbers too big to store count as not a number.
-function numberIn(text) {
-  const trimmed = text.trim();
-  const number = Number(trimmed);
-  if (trimmed === "") {
-    $("romStatus").textContent = "Type a number first.";
-    return null;
-  }
-  if (!Number.isFinite(number)) {
-    $("romStatus").textContent = `"${trimmed}" isn't a number.`;
-    return null;
-  }
-  return number;
-}
-
 // The number in the toolbar's box, or null (and a message) if it isn't one.
 function toolbarNumber() {
-  const number = numberIn($("editValue").value);
+  const number = numberOrSayWhy($("editValue").value);
   if (number === null) $("editValue").focus();
   return number;
 }
 
-// A text box over the active cell. Enter sets every selected value to what's typed; Escape,
-// or clicking away, leaves them as they were.
+// A text box over the active cell. Enter sets every selected value to what's typed.
 function openEditor(startText) {
-  closeEditor(); // only ever one
+  closeValueBox();
   const cell = activeCell();
   if (busy || !cell || !canChange(selection.part)) return;
-
-  editor = document.createElement("input");
-  editor.type = "text";
-  editor.inputMode = "decimal";
-  editor.className = "cell-editor";
-  editor.value = startText;
-  editor.setAttribute("aria-label", "New value");
-  editor.onkeydown = event => {
-    event.stopPropagation(); // these keys are for the text box, not the grid
-    if (event.key === "Enter") {
-      const text = editor.value.trim();
-      closeEditor();
-      if (text !== "") sendEdit("rom.set", { value: text });
-      $("romGrid").focus();
-    } else if (event.key === "Escape") {
-      closeEditor();
-      $("romGrid").focus();
-    }
-  };
-  editor.onblur = () => closeEditor();
-  cell.append(editor);
-  editor.focus();
-  editor.setSelectionRange(editor.value.length, editor.value.length);
+  openCellEditor($("romGrid"), cell, startText, text => sendEdit("rom.set", { value: text }));
 }
 
-function closeEditor() {
-  if (!editor) return;
-  const closing = editor;
-  editor = null; // first, because removing it fires blur, which comes back here
-  closing.remove();
-}
-
-// The small boxes that Ctrl+F, Ctrl+U and Ctrl+M open: what each asks for, and the command it
-// sends for the selected values.
+// The small boxes that Ctrl+F, Ctrl+U and Ctrl+M open: what each asks for, and what it does
+// with the number to the selected values. Setting takes the value as text; adding and
+// multiplying take it as an amount.
 const quickBoxKinds = {
-  fill: { label: "Fill with:", type: "rom.set" },
-  add: { label: "Add (− to subtract):", type: "rom.add" },
-  multiply: { label: "Multiply by % (105 is 5% more):", type: "rom.multiply" },
+  fill: { label: "Fill with:", send: number => sendEdit("rom.set", { value: String(number) }) },
+  add: { label: "Add (− to subtract):", send: number => sendEdit("rom.add", { amount: number }) },
+  multiply: { label: "Multiply by % (105 is 5% more):", send: number => sendEdit("rom.multiply", { amount: number }) },
 };
 
-// Sends a quick box's command. Setting takes the value as text; adding and multiplying take
-// it as an amount.
-function sendQuickBoxChange(type, number) {
-  if (type === "rom.set") {
-    sendEdit(type, { value: String(number) });
-  } else {
-    sendEdit(type, { amount: number });
-  }
-}
-
-// A small box just below the active cell, asking for a number. Enter does it to every selected
-// value; Escape, or clicking away, closes it without changing anything.
+// A small box just below the active cell, asking for a number to do to every selected value.
 function openQuickBox(kindName) {
-  closeEditor();
-  closeQuickBox(); // only ever one
+  closeValueBox();
   const cell = activeCell();
   if (!cell) return;
   if (busy) {
@@ -400,57 +338,7 @@ function openQuickBox(kindName) {
     return;
   }
   const kind = quickBoxKinds[kindName];
-
-  const input = document.createElement("input");
-  input.type = "text";
-  input.inputMode = "decimal";
-  input.onkeydown = event => {
-    event.stopPropagation(); // these keys are for the box, not the grid
-    if (event.key === "Enter") {
-      const number = numberIn(input.value);
-      if (number === null) return; // the box stays open, to put it right
-      closeQuickBox();
-      sendQuickBoxChange(kind.type, number);
-      $("romGrid").focus();
-    } else if (event.key === "Escape") {
-      closeQuickBox();
-      $("romGrid").focus();
-    }
-  };
-  input.onblur = () => closeQuickBox();
-
-  // The label wraps the input, so it's what a screen reader says for it.
-  const label = document.createElement("label");
-  label.append(kind.label, " ", input);
-  quickBox = document.createElement("div");
-  quickBox.className = "quick-box";
-  quickBox.append(label);
-  // A click on the label or the box's edge would otherwise take the focus out of the input,
-  // and losing the focus closes the box.
-  quickBox.onmousedown = event => {
-    if (event.target !== input) event.preventDefault();
-  };
-
-  // Placed in the grid's scrolling area, below the active cell, so it scrolls with the values.
-  const grid = $("romGrid");
-  const cellEdge = cell.getBoundingClientRect();
-  const corner = placeInGrid(grid, cellEdge.left, cellEdge.bottom);
-  const top = corner.y;
-  let left = corner.x;
-  quickBox.style.top = `${top}px`;
-  grid.append(quickBox);
-  // Near the right edge, moved left so it doesn't stick out past the values.
-  const furthestLeft = grid.scrollWidth - quickBox.offsetWidth;
-  if (left > furthestLeft) left = Math.max(furthestLeft, 0);
-  quickBox.style.left = `${left}px`;
-  input.focus();
-}
-
-function closeQuickBox() {
-  if (!quickBox) return;
-  const closing = quickBox;
-  quickBox = null; // first, because removing it fires blur, which comes back here
-  closing.remove();
+  openNumberBox($("romGrid"), cell, kind.label, kind.send);
 }
 
 // ---- Copying from the ROM being compared with ----
@@ -528,7 +416,7 @@ function gridHasFocus() {
 function onMouseDown(event) {
   // A click in the text box moves the caret there. Selecting the cell would close the box,
   // losing what was typed.
-  if (editor && event.target === editor) return;
+  if (isInValueBox(event.target)) return;
   const cell = event.target.closest("[data-part]");
   if (!cell || !selection || event.button !== 0) return;
   event.preventDefault(); // no text selection while dragging
@@ -594,7 +482,7 @@ export function setUpRomGrid() {
   grid.addEventListener("mouseover", onMouseOver);
   grid.addEventListener("dblclick", event => {
     // A double-click in the text box picks a word in it, as usual.
-    if (editor && event.target === editor) return;
+    if (isInValueBox(event.target)) return;
     if (event.target.closest("[data-part]") && selection) {
       openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
     }
@@ -637,7 +525,7 @@ export function setUpRomGrid() {
   };
 
   $("setIam").onclick = () => {
-    const number = numberIn($("iamValue").value);
+    const number = numberOrSayWhy($("iamValue").value);
     if (number !== null) sendChange("rom.setIam", { amount: number });
   };
   $("iamValue").addEventListener("keydown", event => {

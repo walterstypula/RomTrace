@@ -119,7 +119,7 @@ public sealed class RomSessionTests : IDisposable
     {
         using (FileStream big = File.Create(RomPath("big.bin")))
         {
-            big.SetLength(RomSession.MaxRomFileLength + 1);
+            big.SetLength(RomFiles.MaxRomFileLength + 1);
         }
 
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("big.bin")));

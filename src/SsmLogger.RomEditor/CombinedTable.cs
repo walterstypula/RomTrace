@@ -169,12 +169,11 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, TableD
     }
 
     /// <summary>
-    /// The combined values: each base cell plus what's added to it.
+    /// The combined values: each base cell plus what's added to it (from <see cref="AddedValues"/>).
     /// </summary>
-    public List<double> Totals(RomImage rom, double iam)
+    public List<double> Totals(RomImage rom, List<double> added)
     {
         List<double> baseValues = rom.ReadAllValues(Base.Cells!);
-        List<double> added = AddedValues(rom, iam);
         var totals = new List<double>();
         for (int index = 0; index < baseValues.Count; index++)
         {

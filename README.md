@@ -323,7 +323,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `StorageType.cs`            | How a number is stored: uint8, int16, float and so on.               |
 | `Scaling.cs`                | Turns stored numbers into values, and back, with the definition's formulas. |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
-| `RomFileSize.cs`            | Checks a ROM file is the size its definition says.                   |
+| `RomFiles.cs`               | Reading ROM files, the paths typed for them, and where to save.      |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
 | `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
@@ -364,8 +364,8 @@ whatever SsmLogger sends back:
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
 - **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
-  `romGridDrawing.js` drawing the grid, `romGraph.js` its graphs, and `romCompare.js` for
-  comparing with another ROM),
+  `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
+  `romGraph.js` its graphs, and `romCompare.js` for comparing with another ROM),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
   in the open table (`romTrace.js`),
 - **replayState** messages for replaying logs (`replay.js`).

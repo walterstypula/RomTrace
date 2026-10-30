@@ -5,8 +5,12 @@
 // Every value in the grid has data-part ("cells", "x" or "y"), data-col and data-row, so the
 // code that picks and changes values can find it.
 
-import { valueKey } from "./romCompare.js";
 import { makeGraphCell } from "./romGraph.js";
+
+// Names one value of a table, to look it up in a Map or Set: "cells:4" is the fifth cell.
+export function valueKey(part, index) {
+  return `${part}:${index}`;
+}
 
 // A value's index in its part, counting row by row: in the cells, (col, row) is
 // row * sizeX + col. Each axis is a single row (across the top) or column (down the side).

@@ -22,9 +22,6 @@ namespace SsmLogger.RomEditor;
 /// </remarks>
 public sealed class RomSession
 {
-    // The biggest file Open reads, in bytes.
-    internal const long MaxRomFileLength = 8 * 1024 * 1024;
-
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<string> _definitionFolder;
     private readonly IFileDialogs? _dialogs;
@@ -250,8 +247,11 @@ public sealed class RomSession
             return; // cancelled
         }
 
-        LoadedRom loaded = LoadRom(path);
-        string file = loaded.Rom.FileName;
+        byte[] bytes = RomFiles.Read(path);
+        string file = Path.GetFileName(path);
+        // Finding the definition can take a second or two the first time, so show that it's busy.
+        ShowBusy($"Opening {file}...");
+        LoadedRom loaded = MakeLoadedRom(file, bytes);
         FoundDefinition found = loaded.Found;
         ResolvedTables resolved = loaded.Resolved;
         // Worked out before anything is changed, so the old ROM's combined tables can never
@@ -261,7 +261,7 @@ public sealed class RomSession
         _rom = loaded.Rom;
         _romNumber++;
         _romPath = path;
-        _opened = new OpenedRom(found.RomId.XmlId ?? "", Car(found.RomId), found.File);
+        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File);
         _checksums = _rom.CheckChecksums().Text;
         _openTable = null;
         _combined = combined;
@@ -281,7 +281,7 @@ public sealed class RomSession
         {
             _status += $" Other definitions have this ROM too, but {found.File} was used.";
         }
-        _status += RomFileSize.SizeWarning(loaded.Length, found.RomId.FileSize);
+        _status += RomFiles.SizeWarning(bytes.Length, found.RomId.FileSize);
         _status += stacksProblem;
     }
 
@@ -327,33 +327,25 @@ public sealed class RomSession
     }
 
     /// <summary>
-    /// Reads a ROM file and finds its definition and tables.
+    /// Finds a ROM's definition and tables, and makes the ROM from its bytes with them.
     /// </summary>
-    private LoadedRom LoadRom(string path)
+    /// <param name="file">the ROM's file name</param>
+    private LoadedRom MakeLoadedRom(string file, byte[] bytes)
     {
-        if (!File.Exists(path))
-        {
-            throw new FileNotFoundException($"There's no file {path}.");
-        }
-        string file = Path.GetFileName(path);
-
-        // ROMs are 1 MB or so. A much bigger file is the wrong one, and reading it all could
-        // run SsmLogger out of memory.
-        long length = new FileInfo(path).Length;
-        if (length > MaxRomFileLength)
-        {
-            throw new IOException($"{file} is {length / (1024 * 1024)} MB, which is too big to be a ROM.");
-        }
-
-        // Finding the definition can take a second or two the first time, so show that it's busy.
-        _busy = true;
-        _status = $"Opening {file}...";
-        SendState();
-
-        byte[] bytes = File.ReadAllBytes(path);
         FoundDefinition found = _finder.Find(_definitionFolder(), bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        return new LoadedRom(new RomImage(file, bytes, resolved.Tables), bytes.Length, found, resolved);
+        return new LoadedRom(new RomImage(file, bytes, resolved.Tables), found, resolved);
+    }
+
+    /// <summary>
+    /// Shows the page that a command is waiting, on something slow or on the user. The state
+    /// sent after the command says it's finished.
+    /// </summary>
+    private void ShowBusy(string status)
+    {
+        _busy = true;
+        _status = status;
+        SendState();
     }
 
     /// <param name="sentPath">The full path the page sent, or null to ask the user in the Open window.</param>
@@ -366,11 +358,16 @@ public sealed class RomSession
             return; // cancelled
         }
 
-        LoadedRom loaded = LoadRom(path);
+        byte[] bytes = RomFiles.Read(path);
+        string file = Path.GetFileName(path);
+        // Finding the definition can take a second or two the first time, so show that it's busy.
+        ShowBusy($"Opening {file}...");
+        LoadedRom loaded = MakeLoadedRom(file, bytes);
         DefinitionRomId romId = loaded.Found.RomId;
-        _compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", Car(romId));
+        string car = RomFiles.Car(romId);
+        _compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", car);
         _compareNumber++;
-        _status = $"Comparing with {loaded.Rom.FileName}: {Car(romId)}.";
+        _status = $"Comparing with {file}: {car}.";
         _logger.LogInformation("Comparing with {File}: {XmlId} from {Definition}", loaded.Rom.FileName, romId.XmlId, loaded.Found.File);
     }
 
@@ -502,7 +499,7 @@ public sealed class RomSession
     private void SaveAs(string? sentPath)
     {
         RomImage rom = OpenRom();
-        string suggestedPath = SuggestedSavePath(rom);
+        string suggestedPath = RomFiles.SuggestedSavePath(OpenRomPath());
         string folder = Path.GetDirectoryName(suggestedPath) ?? "";
         string suggestedName = Path.GetFileName(suggestedPath);
         string? path = PathFromUser(sentPath, "Pick where to save the ROM, in the Save As window.",
@@ -512,23 +509,8 @@ public sealed class RomSession
             return; // cancelled
         }
 
-        if (Path.GetFileName(path).Length == 0)
-        {
-            throw new ArgumentException("Type a name for the new file.");
-        }
-
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is not (".bin" or ".hex"))
-        {
-            path += ".bin";
-        }
-
+        path = RomFiles.SavePathFor(path);
         string name = Path.GetFileName(path);
-        if (File.Exists(path))
-        {
-            throw new IOException($"There's already a file called {name} there. Pick another name: saving never overwrites a file.");
-        }
-
         ChecksumReport report = rom.SaveAs(path);
         _romPath = path;
         _checksums = report.Text;
@@ -547,16 +529,7 @@ public sealed class RomSession
     {
         if (!string.IsNullOrWhiteSpace(sentPath))
         {
-            // Windows' "Copy as path" puts quotes round the path, so they're taken off.
-            string path = sentPath.Trim().Trim('"');
-
-            // A path that doesn't start at a drive or / would depend on the folder SsmLogger
-            // happens to run in.
-            if (!Path.IsPathFullyQualified(path))
-            {
-                throw new ArgumentException($"\"{path}\" isn't a whole path. Type it from the start, like {ExamplePath()}.");
-            }
-            return path;
+            return RomFiles.CleanTypedPath(sentPath);
         }
 
         if (_dialogs is null)
@@ -566,9 +539,7 @@ public sealed class RomSession
 
         // The window stays open until the user picks, so say what SsmLogger is waiting for.
         string statusBefore = _status;
-        _busy = true;
-        _status = waitingStatus;
-        SendState();
+        ShowBusy(waitingStatus);
 
         string? picked = pick(_dialogs);
         if (picked is null)
@@ -578,21 +549,11 @@ public sealed class RomSession
         return picked;
     }
 
-    private static string ExamplePath() =>
-        OperatingSystem.IsWindows() ? @"C:\ROMs\my rom.bin" : "/home/me/roms/my rom.bin";
-
     // The folder the open ROM is in, or null with no ROM open.
     private string? OpenRomFolder() => _romPath is null ? null : Path.GetDirectoryName(_romPath);
 
-    /// <summary>
-    /// The name Save As suggests for the open ROM: "&lt;its name&gt;-changed.bin", next to it.
-    /// </summary>
-    private string SuggestedSavePath(RomImage rom)
-    {
-        // _romPath is set whenever a ROM is opened or saved, so it's there whenever rom is.
-        string folder = OpenRomFolder() ?? throw new InvalidOperationException("The open ROM has no path.");
-        return Path.Combine(folder, Path.GetFileNameWithoutExtension(rom.FileName) + "-changed.bin");
-    }
+    // _romPath is set whenever a ROM is opened or saved, so it's there whenever _rom is.
+    private string OpenRomPath() => _romPath ?? throw new InvalidOperationException("Open a ROM first.");
 
     private RomImage OpenRom() => _rom ?? throw new InvalidOperationException("Open a ROM first.");
 
@@ -650,14 +611,6 @@ public sealed class RomSession
             ? number
             : throw new FormatException($"\"{text}\" isn't a number.");
 
-    // e.g. "2005 USDM Subaru Forester XT MT"
-    private static string Car(DefinitionRomId romId)
-    {
-        string?[] parts = [romId.Year, romId.Market, romId.Make, romId.Model, romId.SubModel, romId.Transmission];
-        string car = string.Join(" ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
-        return car.Length > 0 ? car : romId.XmlId ?? "an unknown car";
-    }
-
     private static string ErrorTitle(string type) => type switch
     {
         "rom.open" => "Couldn't open the ROM",
@@ -677,7 +630,7 @@ public sealed class RomSession
         OpenRomInfo? info = null;
         if (_rom is not null && _opened is not null)
         {
-            info = new OpenRomInfo(_rom.FileName, _romPath ?? "", SuggestedSavePath(_rom), _opened.XmlId, _opened.Car,
+            info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
                 _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges);
             foreach (TableDefinition table in _rom.Tables)
             {
@@ -812,8 +765,7 @@ public sealed class RomSession
     /// <summary>
     /// A ROM file just read, with what its definition says about it.
     /// </summary>
-    /// <param name="Length">the file's length in bytes</param>
-    private sealed record LoadedRom(RomImage Rom, int Length, FoundDefinition Found, ResolvedTables Resolved);
+    private sealed record LoadedRom(RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
     /// The values a command changes. Added is null, except for a combined table.
