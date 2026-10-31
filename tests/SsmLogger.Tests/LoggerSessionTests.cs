@@ -59,6 +59,23 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Connect_ToTheSimulator_TellsItWhichValueIsWhere()
+    {
+        // Named as the simulator expects, so it gives the pretend drive's rpm at that address.
+        string loggerJson = Path.Combine(_folder, "logger.json");
+        File.WriteAllText(loggerJson, File.ReadAllText(loggerJson).Replace("\"Test Speed\"", "\"Engine Speed\""));
+        var ecu = new SimulatedEcuConnection(() => 27);
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = () => ecu;
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        byte[] raw = ecu.ReadAddresses([0x104, 0x105]);
+        double rpm = (raw[0] * 256 + raw[1]) / 8.0; // the made-up formula, x/8
+        Assert.Equal(SimulatedDrive.At(27).EngineSpeed, rpm, tolerance: 0.125);
+    }
+
+    [Fact]
     public async Task Connect_WithoutLoggerJson_SaysWhereToPutIt()
     {
         File.Delete(Path.Combine(_folder, "logger.json"));

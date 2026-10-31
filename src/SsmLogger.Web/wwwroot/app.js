@@ -69,8 +69,6 @@ function render() {
   fillSelect($("device"), s.deviceTypes, "No device plugins installed");
   fillSelect($("port"), s.ports, "No COM ports");
 
-  $("ecu").textContent = s.ecu === null ? "Not connected" : `Connected · ${s.ecu}`;
-  $("ecu").classList.toggle("ok", s.ecu !== null);
   $("devices").textContent = s.devices.length ? "Connected: " + s.devices.join(", ") : "No devices connected";
   $("devices").classList.toggle("ok", s.devices.length > 0);
   showConnectionChip(s);

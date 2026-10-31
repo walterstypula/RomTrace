@@ -31,7 +31,7 @@
       </button>
       <div id="connectionPanel" class="popup connection-panel" hidden>
         <h3 class="group-title">Car</h3>
-        <div class="toolbar">
+        <div class="toolbar list-row">
           <select id="cable" aria-label="Cable" disabled></select>
           <button id="refresh" type="button" class="icon-button" title="Look for cables again" aria-label="Look for cables again" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
@@ -40,11 +40,10 @@
         <div class="toolbar">
           <button id="connect" class="primary" disabled>Connect</button>
           <button id="disconnect" disabled>Disconnect</button>
-          <span id="ecu" class="badge">Not connected</span>
         </div>
 
         <h3 class="group-title">Other devices <span class="muted">(plugins, like a wideband)</span></h3>
-        <div class="toolbar">
+        <div class="toolbar list-row">
           <select id="device" aria-label="Device" disabled></select>
           <span class="muted">on</span>
           <select id="port" aria-label="Port" disabled></select>

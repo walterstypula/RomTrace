@@ -463,6 +463,11 @@ public sealed class LoggerSession : IDisposable
 
             EcuInfo ecuInfo = await Task.Run(ecu.ReadEcuInfo);
             _ecuParameters = await Task.Run(() => ParameterDatabase.Load(definitionsPath, ecuInfo));
+            // The simulator needs to know which value is where, to make each one believable.
+            if (ecu is SimulatedEcuConnection simulator)
+            {
+                simulator.Describe(_ecuParameters);
+            }
 
             _ecuDescription = $"ROM ID: {ecuInfo.RomId}";
             _logger.LogInformation("Connected to ROM ID {RomId}. {Count} parameters available.", ecuInfo.RomId, _ecuParameters.Count);

@@ -268,7 +268,11 @@ button.danger { color: var(--danger); }
 
 .connection-panel { width: 380px; }
 .connection-panel h3 { margin: 0 0 8px; }
-.connection-panel h3 + .toolbar select { flex: 1; }
+/* The lists share their row: the cable or device list takes what the other things leave. */
+.connection-panel .list-row { flex-wrap: nowrap; }
+.connection-panel select { min-width: 0; }
+#cable, #device { flex: 1; }
+#port { width: 7em; }
 .connection-panel .toolbar + h3 { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .connection-panel h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
 
@@ -765,8 +769,11 @@ main.rom { grid-template-columns: auto 1fr; }
 
 /* The other ROM's grid is only to look at. */
 #compareGrid .rom-grid td, #compareGrid .rom-grid th { cursor: default; }
-/* "Below" puts the other ROM's table under the open one, so their columns line up. */
-#grids.below { flex-direction: column; }
+/* "Below" puts the other ROM's table under the open one, so their columns line up. Each is
+   drawn in full and only the space around them scrolls, both ways, so the two move as one
+   and each table's axis labels still stay in view while it scrolls past. */
+#grids.below { flex-direction: column; overflow: auto; }
+#grids.below > div { flex: none; overflow: visible; width: max-content; min-width: 100%; }
 
 /* With an active cell, its blue outline shows the grid has the focus, so the usual outline
    around the whole grid isn't needed. Without one (no cells to pick) the usual one stays. */
@@ -969,6 +976,8 @@ input.cell-editor {
 #traceValues .tile { padding: 6px 10px; }
 #traceValues .tile.axis { border-color: var(--accent); }
 #traceValues .number { line-height: 1.15; }
+/* A long name wraps onto another line rather than being cut short, even where it has no spaces. */
+#traceValues .name { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 
 /* The small box for Ctrl+F, Ctrl+U and Ctrl+M, just below the active cell. Above everything
    in the grid, the axes that stay in view among them. */

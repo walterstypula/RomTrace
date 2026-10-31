@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 
 namespace SsmLogger.Core;
@@ -5,16 +6,74 @@ namespace SsmLogger.Core;
 /// <summary>
 /// A pretend ECU, so you can run and debug the app without a car.
 /// </summary>
+/// <remarks>
+/// Once it's told which parameter is at which address (<see cref="Describe"/>), the values it
+/// knows, like engine speed, boost and coolant temperature, follow a pretend drive. Every other
+/// address gives a slow wave, so its number still moves on screen.
+/// </remarks>
 public sealed class SimulatedEcuConnection : IEcuConnection
 {
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Func<double> _secondsSinceStart;
     private int[]? _fastPollAddresses; // null unless fast polling
+
+    // The parameter each address belongs to, for the parameters the drive has a value for.
+    // Replaced as a whole by Describe, before reading starts, so the reading thread never sees
+    // it half filled.
+    private Dictionary<int, Parameter> _parameterAt = [];
+
+    public SimulatedEcuConnection()
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        _secondsSinceStart = () => clock.Elapsed.TotalSeconds;
+    }
+
+    /// <summary>
+    /// For tests: a pretend ECU whose time is whatever <paramref name="secondsSinceStart"/> says,
+    /// so a test can look at any moment of the drive.
+    /// </summary>
+    public SimulatedEcuConnection(Func<double> secondsSinceStart)
+    {
+        _secondsSinceStart = secondsSinceStart;
+    }
 
     public EcuInfo ReadEcuInfo()
     {
         // A real SSM ID and ROM ID (2F12785206 has extended parameters in logger.json), then every "supported" bit set.
         byte[] data = [0xA2, 0x10, 0x11, 0x2F, 0x12, 0x78, 0x52, 0x06, .. Enumerable.Repeat((byte)0xFF, 48)];
         return EcuInfo.FromInitResponse(data);
+    }
+
+    /// <summary>
+    /// Says which parameter is at which address, so the ones the pretend drive knows give
+    /// believable values. Call it after connecting, before reading.
+    /// </summary>
+    public void Describe(IEnumerable<Parameter> parameters)
+    {
+        var parameterAt = new Dictionary<int, Parameter>();
+        DriveState anyMoment = SimulatedDrive.At(0);
+        foreach (Parameter parameter in parameters)
+        {
+            // A switch is one bit of a byte other switches share, so it's left to the wave.
+            if (parameter.Bit is not null)
+            {
+                continue;
+            }
+            if (SimulatedValues.ValueFor(parameter.Name, parameter.Units, anyMoment) is null || !CanWorkOut(parameter))
+            {
+                continue;
+            }
+            // Two parameters can share bytes (one in C and one in F): the first one counts, for
+            // all its bytes. Mixing bytes from two of them would make nonsense of both.
+            if (parameter.Addresses.Any(parameterAt.ContainsKey))
+            {
+                continue;
+            }
+            foreach (int address in parameter.Addresses)
+            {
+                parameterAt.Add(address, parameter);
+            }
+        }
+        _parameterAt = parameterAt;
     }
 
     public byte[] ReadAddresses(IReadOnlyList<int> addresses)
@@ -50,15 +109,131 @@ public sealed class SimulatedEcuConnection : IEcuConnection
 
     private byte[] MakeValues(IReadOnlyList<int> addresses)
     {
-        double seconds = _clock.Elapsed.TotalSeconds;
+        double seconds = _secondsSinceStart();
+        DriveState state = SimulatedDrive.At(seconds);
+        Dictionary<int, Parameter> parameterAt = _parameterAt;
+
+        // Each parameter's bytes, worked out once even when it has several addresses.
+        var bytesOf = new Dictionary<Parameter, byte[]>();
         var values = new byte[addresses.Count];
         for (int i = 0; i < values.Length; i++)
         {
-            // A slow wave between 32 and 96, different for each address, so the numbers move
-            // on screen. That range gives believable values, e.g. 2000-6000 rpm.
-            values[i] = (byte)(64 + 32 * Math.Sin(seconds + addresses[i]));
+            int address = addresses[i];
+            if (parameterAt.TryGetValue(address, out Parameter? parameter))
+            {
+                if (!bytesOf.TryGetValue(parameter, out byte[]? bytes))
+                {
+                    // Describe only kept the parameters the drive has a value for, so there is one.
+                    double value = SimulatedValues.ValueFor(parameter.Name, parameter.Units, state)!.Value;
+                    bytes = RawBytesFor(parameter, value);
+                    bytesOf[parameter] = bytes;
+                }
+                values[i] = bytes[address - parameter.Address];
+            }
+            else
+            {
+                // A slow wave between 32 and 96, different for each address, so the numbers move
+                // on screen.
+                values[i] = (byte)(64 + 32 * Math.Sin(seconds + address));
+            }
         }
 
         return values;
+    }
+
+    // Whether the parameter's formula can be worked out from a raw number alone. One that uses
+    // other parameters' values, say, can't.
+    private static bool CanWorkOut(Parameter parameter)
+    {
+        if (parameter.Length is not (1 or 2 or 4))
+        {
+            return false;
+        }
+        // A float is always 4 bytes: one said to be shorter can't be written.
+        if (parameter.IsFloat && parameter.Length != 4)
+        {
+            return false;
+        }
+        try
+        {
+            ExpressionEvaluator.Evaluate(parameter.Expression, 0);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    // The bytes the ECU would send for this value: the raw number whose formula gives it, found
+    // by halving the range again and again. (The formulas only say how to go from raw to value,
+    // not back.) This works because a formula like "x/4" or "(x-40)*9/5+32" only ever goes up,
+    // or only ever goes down, as the raw number grows.
+    private static byte[] RawBytesFor(Parameter parameter, double value)
+    {
+        var bytes = new byte[parameter.Length];
+        if (parameter.IsFloat)
+        {
+            // A float could be anything, but no car value is anywhere near 100,000 either way.
+            float raw = (float)FindRaw(parameter.Expression, value, -100_000, 100_000, wholeNumbers: false);
+            BinaryPrimitives.WriteSingleBigEndian(bytes, raw);
+            return bytes;
+        }
+
+        double largest = Math.Pow(256, parameter.Length) - 1;
+        long whole = (long)FindRaw(parameter.Expression, value, 0, largest, wholeNumbers: true);
+        for (int i = parameter.Length - 1; i >= 0; i--)
+        {
+            bytes[i] = (byte)(whole & 0xFF); // big-endian: the last byte is the lowest
+            whole >>= 8;
+        }
+        return bytes;
+    }
+
+    // The raw number between low and high whose formula comes closest to the value. A value
+    // beyond what the formula can give comes out as the nearest end.
+    private static double FindRaw(string expression, double value, double low, double high, bool wholeNumbers)
+    {
+        bool goesUp = ExpressionEvaluator.Evaluate(expression, high) >= ExpressionEvaluator.Evaluate(expression, low);
+
+        // Stop when low and high are next to each other (whole numbers), or as good as the same.
+        double closeEnough = wholeNumbers ? 1 : 1e-6;
+        // Each step halves the range. A 4-byte number needs 32 halvings, and the floats' range
+        // about 40, so 64 steps is always enough; the limit only guards against a loop forever.
+        for (int step = 0; step < 64; step++)
+        {
+            if (high - low <= closeEnough)
+            {
+                break;
+            }
+            double middle = wholeNumbers ? Math.Floor((low + high) / 2) : (low + high) / 2;
+            double atMiddle = ExpressionEvaluator.Evaluate(expression, middle);
+
+            // Keep the half the value is in: above the middle if the formula goes up and the
+            // middle gives too little, or if it goes down and the middle gives too much.
+            bool valueIsAboveMiddle;
+            if (goesUp)
+            {
+                valueIsAboveMiddle = atMiddle < value;
+            }
+            else
+            {
+                valueIsAboveMiddle = atMiddle > value;
+            }
+
+            if (valueIsAboveMiddle)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        // For whole numbers, low and high are next to each other: take the closer one.
+        double lowError = Math.Abs(ExpressionEvaluator.Evaluate(expression, low) - value);
+        double highError = Math.Abs(ExpressionEvaluator.Evaluate(expression, high) - value);
+        return lowError <= highError ? low : high;
     }
 }

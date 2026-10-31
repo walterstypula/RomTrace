@@ -26,8 +26,12 @@ here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with
 LoggerXmlToJson tool, and put it in `.ssmlogger` in your home folder, or in another folder
 you add in [Settings](#settings).
 
-No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU. It's
-there in a Debug build; in a Release build, turn it on with `"showSimulator": true` in
+No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU on a
+minute-long drive, round and round: idle, pulling away, a full-throttle pull in third (with
+boost and a little knock), cruising, coasting and stopping. Engine speed, throttle, road speed,
+boost, temperatures, airflow, load, timing, knock, A/F, injector duty, battery and gear follow
+the drive, each in its own units; anything else just drifts up and down. It's there in a
+Debug build; in a Release build, turn it on with `"showSimulator": true` in
 [settings.json](#settings).
 
 1. Click the connection button at the top right (it says **Not connected**), pick your cable and
@@ -312,6 +316,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `SerialEcuConnection.cs`    | Sends packets through a COM port at 4800 baud.                       |
 | `J2534EcuConnection.cs`     | Sends packets through a J2534 cable, using the `J2534` library.      |
 | `SimulatedEcuConnection.cs` | A fake ECU for testing at your desk.                                 |
+| `SimulatedDrive.cs`         | The fake ECU's pretend drive, second by second.                      |
+| `SimulatedValues.cs`        | Matches a parameter to the pretend drive by its name, in its units.  |
 | `ParameterDatabase.cs`      | Reads `logger.json` to find out what can be logged and where it is.  |
 | `ILogParameter.cs`          | Anything you can tick and log: an ECU parameter or a device value.   |
 | `Parameter.cs`              | One value from the ECU, and how to turn raw bytes into a real number. |
