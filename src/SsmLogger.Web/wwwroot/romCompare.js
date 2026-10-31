@@ -32,6 +32,7 @@ export function showCompare(table) {
   // it with.
   const nothingToCompare = compareFile === null || table === null || table.combined;
   $("compareTools").hidden = nothingToCompare;
+  $("compareViewChoice").hidden = nothingToCompare;
   if (nothingToCompare) {
     drawOtherTable(null, null);
     return;

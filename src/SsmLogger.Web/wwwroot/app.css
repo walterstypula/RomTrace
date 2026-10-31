@@ -203,13 +203,6 @@ button.danger { color: var(--danger); }
 
 .brand { font-size: 16px; font-weight: 700; }
 
-.topbar .group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-}
-
 .group-title {
   font-size: 12px;
   font-weight: 600;
@@ -217,6 +210,113 @@ button.danger { color: var(--danger); }
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+
+/* The connection in short: a dot that turns green when connected, and what's connected. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  background: var(--panel-alt);
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.chip.ok .dot { background: var(--ok-text); }
+
+/* A button with only an icon in it. Its title says what it does. */
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.icon-button:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Pop-ups: panels that open over the page from a button, or at the mouse ---- */
+
+.popup-anchor { position: relative; }
+
+.popup,
+.context-menu {
+  z-index: 20;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+
+/* Below its button, lined up with the button's right edge. */
+.popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  margin: 0;
+}
+
+.connection-panel { width: 380px; }
+.connection-panel h3 { margin: 0 0 8px; }
+.connection-panel h3 + .toolbar select { flex: 1; }
+.connection-panel .toolbar + h3 { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.connection-panel h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+.view-menu { display: grid; gap: 10px; min-width: 200px; }
+.view-menu label[for] { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.view-menu select { width: 100%; }
+
+/* The keys and mouse: what to do on the left, how on the right. */
+.help-panel {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 16px;
+  width: max-content;
+  max-width: 520px;
+  font-size: 13px;
+}
+.help-panel dt { color: var(--muted); }
+.help-panel dd { margin: 0; }
+
+/* The table's description: opens to the right of its button, as the button is on the left. */
+.about-panel {
+  left: 0;
+  right: auto;
+  width: 440px;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+
+/* The right-click menu, put where the mouse is by the page. */
+.context-menu {
+  position: fixed;
+  min-width: 260px;
+  padding: 6px;
+}
+.context-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.context-menu kbd { font: 12px ui-monospace, monospace; color: var(--muted); }
+.context-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.context-menu .compare-item { color: var(--differs); }
 
 /* ---- The two panes ---- */
 
@@ -527,7 +627,28 @@ fieldset > label:not(.switch) { display: block; margin-bottom: 6px; }
 
 /* ---- ROM tab ---- */
 
-main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
+main.rom { grid-template-columns: auto 1fr; }
+
+/* The side bar. Folded, only its button shows, and the table has the room. */
+#romSidebar { width: 300px; overflow: auto; padding: 6px 12px 12px; }
+#romSidebar.folded { width: 52px; padding: 6px; }
+#romSidebar.folded #sidebarParts { display: none; }
+#romSidebar.folded #sidebarToggle svg { transform: rotate(180deg); }
+.sidebar-head { display: flex; justify-content: flex-end; }
+
+/* Each part of the side bar folds shut by its heading. */
+.side-part { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px; }
+.side-part:last-child { border-bottom: none; }
+.side-part > summary {
+  padding: 8px 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+#tableFilter { width: 100%; margin-bottom: 6px; }
 
 /* The tables are buttons, but look like rows of a list. */
 #romTables .table-item {
@@ -549,12 +670,11 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
   font-weight: 600;
 }
 
-#romInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; } /* a long path wraps */
+#romInfo { margin: 6px 0 8px; font-size: 12px; overflow-wrap: anywhere; } /* a long path wraps */
 
-#tableFilter { flex: 1; min-width: 8em; }
-
+/* A long list scrolls by itself, so the parts below it stay in reach. */
 #romTables {
-  flex: 1;
+  max-height: 50vh;
   overflow: auto;
   border-top: 1px solid var(--border);
 }
@@ -594,9 +714,7 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #compareRomInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
 #compareRomInfo:empty { display: none; }
 
-/* The logs to replay, below the tables: a short list of its own, so the tables keep most of
-   the room. */
-.replay-head { margin-top: 12px; }
+/* The logs to replay: a short list of its own, so the tables keep most of the room. */
 #replayLogs {
   max-height: 9em;
   overflow: auto;
@@ -606,15 +724,25 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #replayLogs label { display: block; padding: 2px 8px; white-space: nowrap; cursor: pointer; }
 #replayStatus { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 
-/* Play, speed and the place in the log, below the table while replaying. */
-#replayBar { margin-top: 8px; }
+/* Play, speed and the place in the log, along the bottom while replaying. The button shows
+   pause while playing. */
+#replayPlay .pause-icon,
+#replayPlay.playing .play-icon { display: none; }
+#replayPlay.playing .pause-icon { display: block; }
+#replayPlay .play-icon { fill: currentColor; }
+#replaySpeed { min-width: 0; }
 #replaySlider { flex: 1; min-width: 8em; }
 
 #romTablePane { min-width: 0; }
-#tableDescription { margin: 0 0 8px; white-space: pre-wrap; }
-#valuesCaption { margin: 0 0 6px; font-size: 12px; }
-#editValue { width: 8em; }
-#gridHelp { margin: 8px 0 0; font-size: 12px; }
+.table-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; min-height: 30px; }
+.table-head h2 { font-size: 16px; }
+#editValue { width: 7em; }
+
+/* The one row of tools above the table, in groups with a line between them. */
+.table-toolbar { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.tool-group { display: flex; align-items: center; gap: 2px; padding-right: 8px; border-right: 1px solid var(--border); }
+.compare-tools .icon-button { color: var(--differs); }
+#compareInfo { color: var(--differs); font-size: 12px; margin-left: 6px; }
 
 /* The open table's grid, and the other ROM's beside it or below it when asked for. They share
    the room, and scroll together. */
@@ -639,8 +767,6 @@ main.rom { grid-template-columns: minmax(260px, 1fr) 3fr; }
 #compareGrid .rom-grid td, #compareGrid .rom-grid th { cursor: default; }
 /* "Below" puts the other ROM's table under the open one, so their columns line up. */
 #grids.below { flex-direction: column; }
-
-#compareTools { margin-bottom: 8px; }
 
 /* With an active cell, its blue outline shows the grid has the focus, so the usual outline
    around the whole grid isn't needed. Without one (no cells to pick) the usual one stays. */
@@ -826,18 +952,23 @@ input.cell-editor {
 /* The line would cross the text box while a value is typed in, so it's hidden till then. */
 #romGrid:has(.cell-editor) .trace-line { display: none; }
 
-#tableViewTools { margin-top: 8px; }
-
-/* The latest live values, below the table. */
-#traceValues {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 6px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+/* The live or replayed values along the bottom, as tiles: a big number, its name small. The
+   ones the axes follow have a blue edge. Nothing shows when there are no values to show. */
+#romLogger {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
-#traceValues .muted { margin-right: 4px; }
+#romLogger:has(#traceValues:empty):has(#replayBar[hidden]) { display: none; }
+#romLogger #replayBar { flex-wrap: nowrap; }
+#traceValues {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+#traceValues .tile { padding: 6px 10px; }
+#traceValues .tile.axis { border-color: var(--accent); }
+#traceValues .number { line-height: 1.15; }
 
 /* The small box for Ctrl+F, Ctrl+U and Ctrl+M, just below the active cell. Above everything
    in the grid, the axes that stay in view among them. */

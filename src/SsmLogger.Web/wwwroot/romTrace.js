@@ -1,6 +1,6 @@
 // The trace on the ROM table, from live values or a log being replayed: where the car is
 // now, where it has been in the last half minute (a line that fades), and how often it has
-// been in each cell (the heat map). Below the table, the latest values.
+// been in each cell (the heat map). Along the bottom, the latest values, each in a tile.
 //
 // From SsmLogger, for every row of values while a table is shown:
 //   { type: "romTrace", romNumber, table, position, hits, values }
@@ -22,12 +22,15 @@ let columns = 0;                // how many columns it has
 let trail = [];                 // { x, y, time }: where the car has been, oldest first
 let lastTrace = null;           // the latest romTrace message for the table shown
 let lastTraceTime = 0;          // when it came, from Date.now()
+let axisIds = [];               // the logged values the table's axes follow, whose tiles are marked
 
 // A new table is shown: forget the last one's trace. key is "romNumber/name", or "" for a
-// switch or no table, which have nothing to trace.
-export function startTrace(key, columnCount) {
+// switch or no table, which have nothing to trace. followed are the ids of the logged values
+// the table's axes follow.
+export function startTrace(key, columnCount, followed = []) {
   tracedTable = key;
   columns = columnCount;
+  axisIds = followed;
   trail = [];
   lastTrace = null;
   $("traceValues").replaceChildren();
@@ -147,21 +150,25 @@ function middleOf(cell) {
   return placeInGrid($("romGrid"), box.left + box.width / 2, box.top + box.height / 2);
 }
 
-// The latest values, in a row below the table.
+// The latest values along the bottom: a tile for each, with a big number to read at a glance
+// and its name small underneath. The tiles of the values the axes follow are marked.
 function showValues(values) {
-  const shown = [];
+  const tiles = [];
   for (const value of values) {
-    const item = document.createElement("span");
-    const name = document.createElement("span");
-    name.className = "muted";
-    name.textContent = value.name;
-    const units = document.createElement("span");
-    units.className = "unit";
-    units.textContent = value.units;
-    item.append(name, ` ${value.text}`, units);
-    shown.push(item);
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    tile.classList.toggle("axis", axisIds.includes(value.id));
+    const number = document.createElement("div");
+    number.className = "number";
+    number.textContent = value.text;
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = value.units ? `${value.name} · ${value.units}` : value.name;
+    name.title = name.textContent; // a long name is cut short in the tile
+    tile.append(number, name);
+    tiles.push(tile);
   }
-  $("traceValues").replaceChildren(...shown);
+  $("traceValues").replaceChildren(...tiles);
 }
 
 export function setUpTrace() {

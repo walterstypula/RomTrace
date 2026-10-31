@@ -15,7 +15,8 @@ dotnet run --project src/SsmLogger.Web
 ```
 
 It opens `http://localhost:5280/` in your browser (`dotnet run --project src/SsmLogger.Web -- --no-browser` stops that). Running it
-again while it's running just opens the page. **Quit** on the page, or Ctrl+C, stops it.
+again while it's running just opens the page. The off button at the top right of the page, or
+Ctrl+C, stops it.
 
 On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
 (ASP.NET Core). On macOS and Linux it runs as usual.
@@ -29,7 +30,8 @@ No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be 
 there in a Debug build; in a Release build, turn it on with `"showSimulator": true` in
 [settings.json](#settings).
 
-1. Pick your cable and click **Connect**.
+1. Click the connection button at the top right (it says **Not connected**), pick your cable and
+   click **Connect**. The button then shows the ECU's ID and a green dot, on both tabs.
 2. Tick the parameters you want. Their values update live on screen straight away. You can
    tick and untick parameters at any time. A value that comes in more than one units, like a
    temperature in C and F, is one row: pick the units from its list, even while it's ticked.
@@ -76,6 +78,11 @@ They're JSON files in `.ssmlogger/profiles` in your home folder, one per profile
 The **ROM** tab in the top bar opens a ROM file, changes its tables, and saves it as a new
 file. It doesn't flash the car. Live values keep coming in while it's showing.
 
+On the left is a side bar: the ROM, its tables, the ROM to compare with, and logs to replay.
+Each part folds shut by its heading, and the arrow at the top folds the whole bar away to give
+the table more room. Above the table is one row of tools, with **View** for what's drawn. The
+**i** button next to the table's name shows what the table is for, when its definition says.
+
 It needs the ECU definitions, which aren't included here. Convert RomRaider's ECU definitions
 (see [Credits](#credits)) to JSON with the RomDefsXmlToJson tool
 ([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)), into the ECU
@@ -100,9 +107,12 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    - Ctrl+F fills them with a number, Ctrl+U adds one (a minus number takes it off), and
      Ctrl+M multiplies them by a percentage. Each opens a small box: type the number and
      press Enter, or Escape to leave them as they were.
-   - **Set**, **Add** and **× %** use the number in the box: × % with 105 makes them 5% bigger.
+   - The **=**, **+** and **%** buttons above the table set, add or multiply by the number in
+     the box next to them: % with 105 makes them 5% bigger.
    - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
-   - Ctrl+Z and Ctrl+Y undo and redo.
+   - Ctrl+Z and Ctrl+Y undo and redo, as do the arrows above the table.
+   - Right-click the picked cells for a menu of the most used of these. The **?** button above
+     the table lists the keys.
 
    A value is stored as a whole number of steps, so it becomes the nearest one the ROM can
    hold, and never goes beyond what it can store. Each number is drawn in a colour from blue
@@ -112,7 +122,7 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    beside it for the one down the side. A 2D table is one row, with its axis across the top.
    A switch (on or off, or a few choices) is a set of buttons.
 
-   **Graphs**, below the table next to **Heat map**, draws a line for each row above the
+   **Graphs**, in the **View** menu above the table, draws a line for each row above the
    table, and one for each column to its left, each point next to its cell, in a colour of
    its own (red for the first row or column, through to blue for the last). A bump in a line
    points at the cell that makes it. The lines through the selection are drawn thicker, and
@@ -125,11 +135,12 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a
 minute. **Heat map** tints each cell by how often the car has been in it, from opening the
-table until **Reset heat map**. The latest values are below the table, the axes' first.
+table until **Reset heat map** (both in the **View** menu). The latest values are in tiles along
+the bottom, the ones the axes follow first, with a blue edge.
 
-**Replay logs**, below the tables, plays logs from the log folder on the open table instead.
+**Replay logs**, in the side bar, plays logs from the log folder on the open table instead.
 Tick one or more and click **Replay**: the first one ticked plays, and the heat map has all of
-them. Below the table are play and pause, the speed (half speed to 8 times), and a slider to
+them. Along the bottom are play and pause, the speed (half speed to 8 times), and a slider to
 jump to any place in the log. **Back to live values** stops replaying. Old logs work too:
 SsmLogger finds each column's parameter by its name in logger.json. Up to 10 MB of logs
 (about 45 minutes) can be replayed at once. While replaying, the heat map is just the logs,
@@ -140,15 +151,16 @@ Tables are matched by name. In the list, a table that differs has a purple dot a
 and so does its category; one the other ROM hasn't got is faded. The ROM's details say how many
 tables differ, and **Different only** shows just those. In the grid, a value that differs has
 a purple mark in its top left corner; hover over it to see the other ROM's value.
-**Their table** shows the other ROM's table **Beside** this one (the rows line up) or
-**Below** it, with its colours and graphs. The two scroll together, up and down and across,
-the cells you pick are marked in both, and their graphs share one scale, so the lines can be
-compared by eye. (The colours are each table's own: blue for its lowest value, red for its
-highest.)
+**Their table**, in the **View** menu, shows the other ROM's table **Beside** this one (the
+rows line up) or **Below** it, with its colours and graphs. The two scroll together, up and
+down and across, the cells you pick are marked in both, and their graphs share one scale, so
+the lines can be compared by eye. (The colours are each table's own: blue for its lowest
+value, red for its highest.)
 
-**Copy selection** and **Copy whole table** copy its values into the open ROM, as one step for
-Undo. A switch is put in the other ROM's state, and picked axis values are always copied as
-they are. When the axes differ, it asks how to copy cells:
+The two purple copy buttons above the table, or the right-click menu, copy the selected values
+or the whole table into the open ROM, as one step for Undo. A switch is put in the other ROM's
+state, and picked axis values are always copied as they are. When the axes differ, it asks how
+to copy cells:
 
 - **Onto this table's axes** works out each cell from the other table at this table's own
   axis values (between the four cells around that place), so the values still go with the same
@@ -184,9 +196,9 @@ Opening another ROM or quitting asks first if there are changes that aren't save
 
 ## Settings
 
-**Settings...** says where SsmLogger finds things. It saves them in `.ssmlogger/settings.json`
-in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and Linux), which you can also
-edit by hand.
+The gear button at the top right says where SsmLogger finds things. It saves them in
+`.ssmlogger/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
+Linux), which you can also edit by hand.
 
 | Setting                 | Default                               | Notes                                    |
 |-------------------------|---------------------------------------|------------------------------------------|
@@ -212,8 +224,9 @@ variables like `%USERPROFILE%`:
 ```
 
 A setting the file leaves out keeps its default. Two are only in the file, not in the Settings
-window. You can edit them while SsmLogger is running: click **Refresh** to use the change
-(**Save** in the Settings window does too, and keeps them as the file has them).
+window. You can edit them while SsmLogger is running: click the refresh button next to the
+Cable list, in the connection panel, to use the change (**Save** in the Settings window does
+too, and keeps them as the file has them).
 
 | Setting         | Default                          | Notes                                        |
 |-----------------|----------------------------------|----------------------------------------------|
@@ -255,7 +268,7 @@ plugin DLL, installed in a folder of its own in a plugin folder (see [Settings](
 C:\Users\<you>\.ssmlogger\plugins\MyWideband\MyWideband.dll
 ```
 
-Then, in the **Device** row:
+Then, in the connection panel (the connection button at the top right), under **Other devices**:
 
 1. Pick the device and the COM port its adapter is on, and click **Connect device**.
 2. Its values appear in the parameter list, after the ECU's. Tick them like any other. A

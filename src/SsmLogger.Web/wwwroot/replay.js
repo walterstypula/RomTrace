@@ -1,5 +1,6 @@
-// Replaying logs on the ROM tab: the list of logs (left), and play, speed and the place in the
-// log (below the table). The table follows the replayed values just as it follows live ones.
+// Replaying logs on the ROM tab: the list of logs (in the side bar), and play, speed and the
+// place in the log (along the bottom). The table follows the replayed values just as it follows
+// live ones.
 //
 // From SsmLogger: { type: "replayState", logFiles, open, playing, speed, positionMs,
 // durationMs, status }. logFiles are the logs in the log folder, newest first. open are the
@@ -30,7 +31,11 @@ export function renderReplayState(message) {
   $("replayStatus").textContent = state.status;
 
   $("replayBar").hidden = !replaying;
-  $("replayPlay").textContent = state.playing ? "Pause" : "Play";
+  // The button shows pause while playing, and play otherwise (the stylesheet picks the icon).
+  const playLabel = state.playing ? "Pause" : "Play";
+  $("replayPlay").classList.toggle("playing", state.playing);
+  $("replayPlay").title = playLabel;
+  $("replayPlay").setAttribute("aria-label", playLabel);
   // Not while the user is choosing one, or the list would jump back.
   if (document.activeElement !== $("replaySpeed")) $("replaySpeed").value = String(state.speed);
   $("replaySlider").max = state.durationMs;

@@ -139,7 +139,7 @@ public sealed class MyWidebandDevice : IExternalDataSource
 
 Build it, and copy everything in its output folder (e.g. `bin\Release\net10.0`) into a
 folder named after the DLL in one of SsmLogger's plugin folders. By default that's
-`.ssmlogger\plugins` in your home folder; **Settings...** in SsmLogger can add others.
+`.ssmlogger\plugins` in your home folder; the gear button in SsmLogger (Settings) can add others.
 
 ```
 C:\Users\<you>\.ssmlogger\plugins\MyWideband\MyWideband.dll

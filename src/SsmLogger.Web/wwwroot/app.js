@@ -24,6 +24,7 @@ import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js"
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
 import { showTrace, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
+import { setUpPopups, setUpPopup } from "./popups.js";
 
 let state = null;                // the last state message
 
@@ -72,6 +73,7 @@ function render() {
   $("ecu").classList.toggle("ok", s.ecu !== null);
   $("devices").textContent = s.devices.length ? "Connected: " + s.devices.join(", ") : "No devices connected";
   $("devices").classList.toggle("ok", s.devices.length > 0);
+  showConnectionChip(s);
 
   const hasDeviceTypes = s.deviceTypes.length > 0;
   $("cable").disabled = !idle;
@@ -101,6 +103,16 @@ function render() {
   if (!s.reading) $("rate").hidden = true;
 
   renderNotices(s.notices);
+}
+
+// The connection in short, on the chip in the top bar: the ECU, and how many other devices.
+function showConnectionChip(s) {
+  let text = s.ecu === null ? "Not connected" : `Connected · ${s.ecu}`;
+  if (s.busy) text = "Connecting...";
+  if (s.devices.length === 1) text += " · 1 device";
+  if (s.devices.length > 1) text += ` · ${s.devices.length} devices`;
+  $("connectionText").textContent = text;
+  $("connectionChip").classList.toggle("ok", s.ecu !== null);
 }
 
 // Fills a drop-down list. With no options, it shows emptyText instead (with the value "",
@@ -153,6 +165,8 @@ $("quit").onclick = () => {
 
 // ---- Starting ----
 
+setUpPopups();
+setUpPopup($("connectionChip"), $("connectionPanel"));
 setUpViewButtons(useLiveView);
 setUpProfileButtons();
 setUpSettingsDialog();

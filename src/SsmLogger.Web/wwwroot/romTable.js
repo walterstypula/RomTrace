@@ -1,4 +1,5 @@
-// The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it.
+// The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it:
+// the toolbar above it, the keys, and the menu a right-click on the cells opens.
 //
 // From SsmLogger: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
@@ -28,6 +29,7 @@ import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling } fr
 import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
+import { setUpPopup, openPopupAt, closePopup } from "./popups.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -61,7 +63,7 @@ export function renderRomTable(message) {
   $("tableTitle").textContent = table.name;
   $("tableInfo").textContent = describeTable();
   $("tableDescription").textContent = table.description;
-  $("tableDescription").hidden = table.description === "";
+  $("tableAbout").hidden = table.description === "";
 
   const isSwitch = table.kind === "Switch";
   $("editTools").hidden = isSwitch || !table.editable;
@@ -73,15 +75,14 @@ export function renderRomTable(message) {
   if (table.combined && document.activeElement !== $("iamValue")) {
     $("iamValue").value = String(table.iam);
   }
-  // The axes' names are in the grid; this says what the values themselves are.
-  $("valuesCaption").textContent = !isSwitch && table.units ? `Values: ${table.units}.` : "";
-
   // A table just opened: ask the logger to tick what its axes follow, so it can show where
   // the car is.
   if (!sameTable) {
-    send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: valuesToFollow() });
+    const followed = valuesToFollow();
+    send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: followed });
     // A switch has no cells for the car to be in.
-    startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX);
+    startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX, followed.map(value => value.id));
+    closeTablePopups();
   }
 
   // Keep what was selected when the same table comes back after a change.
@@ -108,7 +109,8 @@ export function clearRomTable() {
   $("tableTitle").textContent = "No table open";
   $("tableInfo").textContent = "";
   $("tableDescription").textContent = "";
-  $("valuesCaption").textContent = "";
+  $("tableAbout").hidden = true;
+  closeTablePopups();
   $("editTools").hidden = true;
   $("gridHelp").hidden = true;
   $("iamTools").hidden = true;
@@ -121,9 +123,20 @@ export function clearRomTable() {
   showCompare(null);
 }
 
+// Closes whichever of the table's pop-ups is open: they're about the table that was shown, and
+// their buttons may be hidden for the next one.
+function closeTablePopups() {
+  closePopup($("tableDescription"));
+  closePopup($("viewMenu"));
+  closePopup($("helpPanel"));
+  closePopup($("cellMenu"));
+}
+
 function describeTable() {
   let text = table.kind === "Switch" ? "Switch" : `${table.kind} · ${table.sizeX} × ${table.sizeY}`;
   if (table.category) text += ` · ${table.category}`;
+  // The axes' names are in the grid; this says what the values themselves are.
+  if (table.kind !== "Switch" && table.units) text += ` · values in ${table.units}`;
   if (!table.editable) text += " · can't be changed";
   return text;
 }
@@ -433,8 +446,154 @@ function textAsRows(text) {
   return lines.map(line => line.split("\t"));
 }
 
+// The pasted values go with their top left at the selection's top left.
+function pasteText(text) {
+  const rows = textAsRows(text);
+  if (rows.length === 0) return;
+  const b = bounds();
+  sendEdit("rom.paste", { rows, indexes: [indexIn(table, selection.part, b.left, b.top)] });
+}
+
 function gridHasFocus() {
   return table !== null && selection !== null && document.activeElement === $("romGrid");
+}
+
+// ---- The right-click menu ----
+
+// What each of the menu's entries does to the selected values.
+const cellMenuActions = {
+  fill: () => openQuickBox("fill"),
+  add: () => openQuickBox("add"),
+  multiply: () => openQuickBox("multiply"),
+  stepUp: () => step(1, false),
+  stepDown: () => step(-1, false),
+  copy: copyToClipboard,
+  paste: pasteFromClipboard,
+  copyFromCompare: () => copyFromCompare(false),
+  copyTableFromCompare: () => copyFromCompare(true),
+  undo: () => sendChange("rom.undo", {}),
+  redo: () => sendChange("rom.redo", {}),
+};
+
+// The entries that change the selected values, greyed out when they can't be changed. Copying
+// the whole table, undo and redo aren't about the selection: they're greyed out when their
+// buttons above the table are.
+const changingActions = ["fill", "add", "multiply", "stepUp", "stepDown", "paste", "copyFromCompare"];
+
+function onContextMenu(event) {
+  if (!table || !selection || isInValueBox(event.target)) return;
+  const clicked = event.target.closest("[data-part]");
+  if (clicked) {
+    event.preventDefault();
+    const part = clicked.dataset.part;
+    const col = Number(clicked.dataset.col);
+    const row = Number(clicked.dataset.row);
+    // A right-click outside the selection picks that cell instead, as in a spreadsheet.
+    if (!isSelected(part, col, row)) select(part, col, row, false);
+    openCellMenu(event.clientX, event.clientY);
+  } else if (event.target === $("romGrid") && activeCell()) {
+    // The menu key (or Shift+F10) opens it on the grid itself, as does a right-click on the space
+    // around the cells: then it's for the active cell.
+    event.preventDefault();
+    const box = activeCell().getBoundingClientRect();
+    openCellMenu(box.right, box.top);
+  }
+  // Anywhere else, like on an axis's name, the browser's own menu opens.
+}
+
+function openCellMenu(x, y) {
+  const changeable = !busy && canChange(selection.part);
+  for (const entry of $("cellMenu").querySelectorAll("[data-action]")) {
+    entry.disabled = changingActions.includes(entry.dataset.action) && !changeable;
+  }
+  // Copying from the other ROM only while comparing, and only when the buttons above the table
+  // for it can be used.
+  $("cellMenuCompare").hidden = $("compareTools").hidden;
+  if ($("copySelection").disabled || $("copySelection").hidden) {
+    menuEntry("copyFromCompare").disabled = true;
+  }
+  menuEntry("copyTableFromCompare").disabled = $("copyTable").disabled;
+  menuEntry("undo").disabled = $("romUndo").disabled;
+  menuEntry("redo").disabled = $("romRedo").disabled;
+
+  openPopupAt($("cellMenu"), x, y);
+  // So the arrow keys and Enter work in it straight away.
+  $("cellMenu").querySelector("button:not(:disabled)")?.focus();
+}
+
+function menuEntry(action) {
+  return $("cellMenu").querySelector(`[data-action="${action}"]`);
+}
+
+// The menu can't use the browser's own copy and paste, so it asks for the clipboard. A browser
+// can refuse; then Ctrl+C and Ctrl+V still work.
+async function copyToClipboard() {
+  try {
+    await navigator.clipboard.writeText(selectionAsText());
+  } catch {
+    $("romStatus").textContent = "The browser wouldn't let the page copy. Use Ctrl+C.";
+  }
+}
+
+async function pasteFromClipboard() {
+  // Kept now: the browser can ask the user first, and another table can be opened meanwhile.
+  const asked = { romNumber: table.romNumber, name: table.name };
+  let text;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    $("romStatus").textContent = "The browser wouldn't let the page paste. Use Ctrl+V.";
+    return;
+  }
+  if (table?.romNumber !== asked.romNumber || table?.name !== asked.name || !selection) {
+    $("romStatus").textContent = "Another table was opened meanwhile, so nothing was pasted.";
+    return;
+  }
+  pasteText(text);
+}
+
+function setUpCellMenu() {
+  const menu = $("cellMenu");
+  $("romGrid").addEventListener("contextmenu", onContextMenu);
+  menu.addEventListener("click", event => {
+    const entry = event.target.closest("[data-action]");
+    if (!entry || entry.disabled) return;
+    closePopup();
+    // The table can have gone while the menu was open (another browser tab opened another ROM).
+    if (!table || !selection) return;
+    $("romGrid").focus(); // back where the keys work, and where the small boxes open
+    cellMenuActions[entry.dataset.action]();
+  });
+  menu.addEventListener("keydown", event => {
+    // Escape, or Tab out of it, goes back to the grid, so its keys work again. (The menu closes
+    // as the focus leaves it.) Tab would otherwise go on to the bottom of the page.
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      $("romGrid").focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    // Up and down go round the entries that can be used: not greyed out, and not in a hidden
+    // group (the copying from the other ROM, when there's none).
+    const entries = [...menu.querySelectorAll("button")].filter(entry => !entry.disabled && !entry.closest("[hidden]"));
+    if (entries.length === 0) return;
+    let next;
+    const here = entries.indexOf(document.activeElement);
+    if (here === -1) {
+      // Not on an entry yet: down goes to the first, up to the last.
+      next = event.key === "ArrowDown" ? 0 : entries.length - 1;
+    } else {
+      next = event.key === "ArrowDown" ? here + 1 : here - 1;
+    }
+    entries[(next + entries.length) % entries.length].focus();
+  });
+  // A click on a line or a greyed-out entry would take the focus away from the menu, and close it.
+  menu.addEventListener("mousedown", event => event.preventDefault());
+  // Like other menus, it closes when the focus leaves it (Tab out of it, say).
+  menu.addEventListener("focusout", event => {
+    if (!menu.contains(event.relatedTarget)) closePopup(menu);
+  });
 }
 
 // ---- Mouse and keyboard ----
@@ -530,12 +689,9 @@ export function setUpRomGrid() {
   document.addEventListener("paste", event => {
     if (!gridHasFocus()) return;
     event.preventDefault();
-    const rows = textAsRows(event.clipboardData.getData("text/plain"));
-    if (rows.length === 0) return;
-    // The pasted values go with their top left at the selection's top left.
-    const b = bounds();
-    sendEdit("rom.paste", { rows, indexes: [indexIn(table, selection.part, b.left, b.top)] });
+    pasteText(event.clipboardData.getData("text/plain"));
   });
+  setUpCellMenu();
 
   $("setCells").onclick = () => {
     const number = toolbarNumber();
@@ -560,6 +716,9 @@ export function setUpRomGrid() {
 
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);
+  setUpPopup($("tableAbout"), $("tableDescription"));
+  setUpPopup($("viewButton"), $("viewMenu"));
+  setUpPopup($("helpButton"), $("helpPanel"));
   $("compareView").onchange = showCompareWithSelection;
   setUpCompareScrolling();
   $("showGraphs").onchange = () => {

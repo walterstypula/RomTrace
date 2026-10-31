@@ -1,5 +1,6 @@
-// The ROM tab's left side: the open ROM, Open, Undo, Redo and Save as, and the ROM's tables by
-// category. The table being shown is drawn by romTable.js.
+// The ROM tab's side bar: the open ROM with Open and Save as, the ROM's tables by category, and
+// the ROM to compare with. Undo and Redo (above the table) are here too, as they undo changes
+// anywhere in the ROM. The table being shown is drawn by romTable.js.
 //
 // From SsmLogger: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
 // canUndo, canRedo, busy, status }. compare is the ROM being compared with, or null. Each table
@@ -223,6 +224,16 @@ export function setUpRomButtons() {
   $("tableFilter").oninput = applyTableFilter;
   $("modifiedOnly").onchange = applyTableFilter;
   $("differentOnly").onchange = applyTableFilter;
+  $("sidebarToggle").onclick = toggleSidebar;
+}
+
+// Folds the side bar away to give the table more room, or brings it back.
+function toggleSidebar() {
+  const folded = $("romSidebar").classList.toggle("folded");
+  const label = folded ? "Show the side bar" : "Hide the side bar";
+  $("sidebarToggle").title = label;
+  $("sidebarToggle").setAttribute("aria-label", label);
+  $("sidebarToggle").setAttribute("aria-expanded", String(!folded));
 }
 
 // Saving always makes a new file, so the one that was opened is never changed. As with opening,
