@@ -129,6 +129,11 @@ public sealed class LoggerSession : IDisposable
     public event Action? QuitRequested;
 
     /// <summary>
+    /// Raised after the user saves new settings, which <see cref="Settings"/> then has.
+    /// </summary>
+    public event Action? SettingsSaved;
+
+    /// <summary>
     /// The settings in use now, for other parts of SsmLogger to read, from any thread. Saving
     /// settings swaps in a whole new object, so the folders read from it are all old or all new,
     /// never a mix.
@@ -1071,6 +1076,9 @@ public sealed class LoggerSession : IDisposable
         {
             _status += " The new plugin folders are used from the next time SsmLogger starts.";
         }
+
+        // Last, once everything here is done, so a handler that fails can't leave it half done.
+        SettingsSaved?.Invoke();
     }
 
     /// <summary>
@@ -1519,6 +1527,7 @@ public sealed class LoggerSession : IDisposable
             Status: _status,
             Settings: _settings,
             SettingsPath: _settingsPath,
+            KnockPresets: KnockSettings.Presets,
             Notices: _notices,
             Profiles: _profiles.Names(),
             Profile: _profiles.CurrentProfile);

@@ -1,21 +1,39 @@
+using System.Globalization;
 using SsmLogger.Trace;
 
 namespace SsmLogger.RomEditor;
 
 /// <summary>
-/// Follows the car across the table being shown on the ROM tab, and counts its heat map and knocks.
+/// Follows the car across the table being shown on the ROM tab, counts its heat map, and shows
+/// where the ECU heard knock in it.
 /// </summary>
 /// <remarks>
 /// Rows of values come in on the logger's reader thread (or the replay's), while the table
 /// being shown is changed by the ROM tab's commands. So everything here is done under one lock.
 /// Each row is answered with a <see cref="RomTraceMessage"/>, through the send given when this
-/// was made.
+/// was made. Knocks are kept from every live row, whatever table is shown (or none), and even
+/// while logs are being replayed, so a table opened after a drive still shows them. They're
+/// sent in a <see cref="RomKnocksMessage"/> each time a table is drawn, and when they change.
 /// </remarks>
-internal sealed class OpenTableTrace(Action<RomMessage> send)
+internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings> knockSettings, TimeProvider clock)
 {
+    // The most knocks in a cell described in full: the page shows only the latest few.
+    private const int KnocksToDescribe = 5;
+
+    // Live rows come several times a second. A longer gap means SsmLogger was disconnected or
+    // nothing was ticked, so the next row isn't compared with the last one before the gap.
+    private static readonly TimeSpan GapBetweenDrives = TimeSpan.FromSeconds(5);
+
     private readonly object _lock = new();
     private TracedTable? _traced;           // null when no table is shown, or it's a switch
     private IReadOnlyList<LogRows> _replayedLogs = []; // the logs being replayed
+    private readonly KnockCollector _liveKnocks = new();     // from live values, since SsmLogger started or the last reset
+    private IReadOnlyList<KnockEvent> _replayedKnocks = [];  // from the logs being replayed
+    private DateTimeOffset? _lastLiveRowTime;                // null before the first live row
+    // The version of the last RomKnocksMessage made. It starts from the time now, in
+    // milliseconds, so after SsmLogger restarts the versions carry on above the ones an open
+    // page already has, and that page doesn't ignore the new messages.
+    private long _knocksVersion = clock.GetUtcNow().ToUnixTimeMilliseconds();
 
     /// <summary>
     /// Starts following the car across the table being shown. After a change to the same
@@ -34,19 +52,25 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
 
         TracedAxis? x = TracedAxisFor(rom, table.XAxis);
         TracedAxis? y = TracedAxisFor(rom, table.YAxis);
+        RomKnocksMessage knocks;
         lock (_lock)
         {
             if (_traced is not null && _traced.RomNumber == romNumber && _traced.Name == name)
             {
                 _traced.Trace.ChangeAxes(x, y);
-                return;
             }
-
-            string units = table.Cells?.Scaling.Units ?? "";
-            var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
-            CountReplayedRows(trace);
-            _traced = new TracedTable(romNumber, name, trace);
+            else
+            {
+                string units = table.Cells?.Scaling.Units ?? "";
+                var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
+                CountReplayedRows(trace);
+                _traced = new TracedTable(romNumber, name, trace);
+            }
+            // Another table, or this one drawn again after a change that may have moved its
+            // axis values: either way the knocks can fall in other cells.
+            knocks = BuildKnocksMessage(_traced);
         }
+        send(knocks);
     }
 
     /// <summary>
@@ -60,27 +84,83 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
         }
     }
 
+    /// <summary>
+    /// Starts the heat map again, and forgets the knocks heard so far. While replaying, both
+    /// are just the logs, so nothing changes.
+    /// </summary>
     public void ResetHeatMap()
     {
+        RomKnocksMessage? knocks = null;
         lock (_lock)
         {
+            if (_replayedLogs.Count == 0)
+            {
+                _liveKnocks.Clear();
+            }
             if (_traced is not null)
             {
-                _traced.Trace.ResetCounts();
+                _traced.Trace.ResetHits();
                 // While replaying, the heat map is just the logs, as it is for any table opened.
                 CountReplayedRows(_traced.Trace);
+                knocks = BuildKnocksMessage(_traced);
             }
+        }
+        if (knocks is not null)
+        {
+            send(knocks);
         }
     }
 
     /// <summary>
-    /// Shows where a row of values puts the car in the table being shown, with the row's values
-    /// in the order to show them by it.
+    /// Shows where a row of live values puts the car in the table being shown, with the row's
+    /// values in the order to show them by it, and watches it for knock.
     /// </summary>
-    /// <param name="countInHeatMap">
-    /// false for a row of a log being replayed: the heat map already has every row of the logs.
-    /// </param>
-    public void ShowRow(IReadOnlyList<LiveValue> row, bool countInHeatMap)
+    public void ShowLiveRow(IReadOnlyList<LiveValue> row)
+    {
+        RomTraceMessage message;
+        RomKnocksMessage? knocks = null;
+        lock (_lock)
+        {
+            // Every live row is watched for knock, even with no table shown.
+            bool heardKnock = WatchForKnock(row);
+            if (_traced is null)
+            {
+                return;
+            }
+            TableTrace trace = _traced.Trace;
+            TracePoint? point = trace.Add(row);
+            // The hits are copied: the next row changes them while this message waits to be sent.
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
+            if (heardKnock)
+            {
+                knocks = BuildKnocksMessage(_traced);
+            }
+        }
+        // Sent outside the lock, so a slow page can't hold up the next row.
+        send(message);
+        if (knocks is not null)
+        {
+            send(knocks);
+        }
+    }
+
+    /// <summary>
+    /// Watches a row of live values for knock, while logs are being replayed on the table
+    /// instead. A knock heard now shows once the replay is closed.
+    /// </summary>
+    public void WatchLiveRow(IReadOnlyList<LiveValue> row)
+    {
+        lock (_lock)
+        {
+            WatchForKnock(row);
+        }
+    }
+
+    /// <summary>
+    /// Shows where a row of a log being replayed puts the car in the table being shown. It isn't
+    /// counted in the heat map or watched for knock: they already have every row of the logs.
+    /// </summary>
+    public void ShowReplayedRow(IReadOnlyList<LiveValue> row)
     {
         RomTraceMessage message;
         lock (_lock)
@@ -90,43 +170,85 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
                 return;
             }
             TableTrace trace = _traced.Trace;
-            TracePoint? point;
-            if (countInHeatMap)
-            {
-                point = trace.Add(row);
-            }
-            else
-            {
-                point = trace.Locate(row);
-            }
-            // The counts are copied: the next row changes them while this message waits to be sent.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.Knocks.ToList(), trace.InTableOrder(row));
+            TracePoint? point = trace.Locate(row);
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
         }
-        // Sent outside the lock, so a slow page can't hold up the next row.
         send(message);
     }
 
     /// <summary>
-    /// The logs opened for replaying, all their rows counted in the heat map of each table
-    /// shown from now on. An empty list (the replay closed) starts the heat map again, for
-    /// live values.
+    /// The logs opened for replaying, all their rows counted in the heat map and the knocks of
+    /// each table shown from now on. An empty list (the replay closed) starts the heat map
+    /// again, for live values, and brings back the knocks heard live.
     /// </summary>
     public void UseReplayedLogs(IReadOnlyList<LogRows> logs)
     {
         RomTraceMessage message;
+        RomKnocksMessage knocks;
         lock (_lock)
         {
             _replayedLogs = logs;
+            _replayedKnocks = KnocksIn(logs, knockSettings());
             if (_traced is null)
             {
                 return;
             }
-            _traced.Trace.ResetCounts();
+            _traced.Trace.ResetHits();
             CountReplayedRows(_traced.Trace);
             // Sent with no place and no values, so the page shows the new heat map straight away.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), _traced.Trace.Knocks.ToList(), []);
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), []);
+            knocks = BuildKnocksMessage(_traced);
         }
         send(message);
+        send(knocks);
+    }
+
+    /// <summary>
+    /// For when the user has changed which values say the ECU heard knock, or which to show with
+    /// it. The logs being replayed are looked through again; knocks already heard live stay.
+    /// </summary>
+    public void KnockSettingsChanged()
+    {
+        RomKnocksMessage? knocks = null;
+        lock (_lock)
+        {
+            _replayedKnocks = KnocksIn(_replayedLogs, knockSettings());
+            if (_traced is not null)
+            {
+                knocks = BuildKnocksMessage(_traced);
+            }
+        }
+        if (knocks is not null)
+        {
+            send(knocks);
+        }
+    }
+
+    /// <summary>
+    /// The knocks in the table being shown, for a page that has just connected. Null when no
+    /// table is shown.
+    /// </summary>
+    public RomKnocksMessage? CurrentKnocks()
+    {
+        lock (_lock)
+        {
+            return _traced is null ? null : BuildKnocksMessage(_traced);
+        }
+    }
+
+    // Looks at a live row for knock, and returns whether the ECU heard it. Only called while
+    // holding _lock.
+    private bool WatchForKnock(IReadOnlyList<LiveValue> row)
+    {
+        // The gap is measured in UTC, so the clocks changing for summer time isn't taken for one.
+        DateTimeOffset now = clock.GetUtcNow();
+        if (_lastLiveRowTime is not null && now - _lastLiveRowTime.Value > GapBetweenDrives)
+        {
+            _liveKnocks.StartNewLog();
+        }
+        _lastLiveRowTime = now;
+        string when = clock.GetLocalNow().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        return _liveKnocks.Add(row, when, knockSettings());
     }
 
     // Only called while holding _lock.
@@ -134,12 +256,84 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
     {
         foreach (LogRows log in _replayedLogs)
         {
-            trace.StartNewLog();
             foreach (IReadOnlyList<LiveValue> row in log.Rows)
             {
                 trace.Add(row);
             }
         }
+    }
+
+    // The cells of the table where the ECU heard knock, each with how many times and the latest
+    // few knocks in it. Only knocks read with the values the table's axes follow can be placed.
+    // Only called while holding _lock.
+    private RomKnocksMessage BuildKnocksMessage(TracedTable traced)
+    {
+        IReadOnlyList<KnockEvent> events = _replayedLogs.Count > 0 ? _replayedKnocks : _liveKnocks.Events;
+        KnockSettings settings = knockSettings();
+
+        // The cells in the order their latest knock was heard, newest first.
+        var cells = new List<KnockCell>();
+        var cellsByPlace = new Dictionary<(int Column, int Row), KnockCell>();
+        for (int i = events.Count - 1; i >= 0; i--)
+        {
+            KnockEvent knock = events[i];
+            TracePoint? point = traced.Trace.Locate(knock.Values);
+            if (point is null)
+            {
+                continue;
+            }
+            if (!cellsByPlace.TryGetValue((point.Column, point.Row), out KnockCell? cell))
+            {
+                cell = new KnockCell(point.Column, point.Row);
+                cellsByPlace.Add((point.Column, point.Row), cell);
+                cells.Add(cell);
+            }
+            cell.Count++;
+            if (cell.Latest.Count < KnocksToDescribe)
+            {
+                cell.Latest.Add(new KnockDetail(knock.When, ValuesToShow(traced.Trace, knock, settings)));
+            }
+        }
+
+        var marks = new List<KnockMark>();
+        foreach (KnockCell cell in cells)
+        {
+            marks.Add(new KnockMark(cell.Column, cell.Row, cell.Count, cell.Latest));
+        }
+        _knocksVersion++;
+        return new RomKnocksMessage(traced.RomNumber, traced.Name, _knocksVersion, marks);
+    }
+
+    // The table's own values first, then the knock values and the others the user asked to see
+    // with each knock.
+    private static List<LiveValue> ValuesToShow(TableTrace trace, KnockEvent knock, KnockSettings settings)
+    {
+        var shown = new List<LiveValue>();
+        foreach (LiveValue value in trace.InTableOrder(knock.Values))
+        {
+            if (trace.Follows(value) || settings.IsWorthShowing(value.Name))
+            {
+                shown.Add(value);
+            }
+        }
+        return shown;
+    }
+
+    // Every knock in the logs. Each log is watched on its own, so the end of one log is never
+    // compared with the start of the next.
+    private static List<KnockEvent> KnocksIn(IReadOnlyList<LogRows> logs, KnockSettings settings)
+    {
+        var collector = new KnockCollector();
+        foreach (LogRows log in logs)
+        {
+            collector.StartNewLog();
+            for (int i = 0; i < log.Rows.Count; i++)
+            {
+                TimeSpan time = log.Times[i];
+                collector.Add(log.Rows[i], $"{log.File} at {(int)time.TotalMinutes}:{time.Seconds:00}", settings);
+            }
+        }
+        return collector.Events.ToList();
     }
 
     // What the trace needs to know about an axis. One with fixed labels has no values to follow.
@@ -157,4 +351,15 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
     /// The table the car is being followed across, and which ROM it's in.
     /// </summary>
     private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace);
+
+    /// <summary>
+    /// A cell where knock was heard, while the knocks message is being built.
+    /// </summary>
+    private sealed class KnockCell(int column, int row)
+    {
+        public int Column { get; } = column;
+        public int Row { get; } = row;
+        public int Count { get; set; }
+        public List<KnockDetail> Latest { get; } = [];
+    }
 }

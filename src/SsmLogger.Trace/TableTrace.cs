@@ -18,8 +18,8 @@ public sealed record TracedAxis(string? LogParam, string Units, IReadOnlyList<do
 public sealed record TracePoint(double X, double Y, int Column, int Row);
 
 /// <summary>
-/// Follows the car across one table, from rows of live values: where it is now, how many rows
-/// have fallen in each cell (the heat map), and how often the ECU heard knock in each cell.
+/// Follows the car across one table, from rows of live values: where it is now, and how many
+/// rows have fallen in each cell (the heat map).
 /// </summary>
 /// <remarks>
 /// It isn't safe to use from two threads at once.
@@ -31,8 +31,6 @@ public sealed class TableTrace
     private readonly string? _valueLogParam;
     private readonly string _valueUnits;
     private readonly int[] _hits;      // rows that fell in each cell, row by row like the cells
-    private readonly int[] _knocks;    // knocks heard in each cell, the same way
-    private readonly KnockWatcher _knockWatcher = new();
     private TracedAxis? _x;
     private TracedAxis? _y;
 
@@ -51,18 +49,12 @@ public sealed class TableTrace
         _valueLogParam = valueLogParam;
         _valueUnits = valueUnits;
         _hits = new int[sizeX * sizeY];
-        _knocks = new int[sizeX * sizeY];
     }
 
     /// <summary>
     /// How many rows have fallen in each cell, row by row like the cells.
     /// </summary>
     public IReadOnlyList<int> Hits => _hits;
-
-    /// <summary>
-    /// How many times the ECU heard knock in each cell, row by row like the cells.
-    /// </summary>
-    public IReadOnlyList<int> Knocks => _knocks;
 
     /// <summary>
     /// Puts in the axes' new values, after one was changed. The heat map is kept.
@@ -74,45 +66,35 @@ public sealed class TableTrace
     }
 
     /// <summary>
-    /// Starts the heat map and the knocks again.
+    /// Starts the heat map again.
     /// </summary>
-    public void ResetCounts()
+    public void ResetHits()
     {
         Array.Clear(_hits);
-        Array.Clear(_knocks);
-        _knockWatcher.Forget();
     }
 
     /// <summary>
-    /// For when the next row is the first of another log: it isn't compared with the row
-    /// before, from the log before, to tell whether the ECU heard knock.
-    /// </summary>
-    public void StartNewLog()
-    {
-        _knockWatcher.Forget();
-    }
-
-    /// <summary>
-    /// Where this row of live values puts the car in the table, and counts it in the heat map,
-    /// and in the knocks if the ECU has just heard knock. Null when it can't be told: an axis
-    /// follows nothing, or its value isn't in the row.
+    /// Where this row of live values puts the car in the table, and counts it in the heat map.
+    /// Null when it can't be told: an axis follows nothing, or its value isn't in the row.
     /// </summary>
     public TracePoint? Add(IReadOnlyList<LiveValue> row)
     {
         TracePoint? point = Locate(row);
-        // Every row is watched, even one that doesn't say where the car is, so each row is
-        // compared with the one just before it.
-        bool heardKnock = _knockWatcher.HeardKnock(row);
         if (point is not null)
         {
-            int cell = point.Row * _sizeX + point.Column;
-            _hits[cell]++;
-            if (heardKnock)
-            {
-                _knocks[cell]++;
-            }
+            _hits[point.Row * _sizeX + point.Column]++;
         }
         return point;
+    }
+
+    /// <summary>
+    /// Whether this value is one an axis follows, or the table's own value.
+    /// </summary>
+    public bool Follows(LiveValue value)
+    {
+        return IsValueOf(value, _x?.LogParam, _x?.Units ?? "")
+            || IsValueOf(value, _y?.LogParam, _y?.Units ?? "")
+            || IsValueOf(value, _valueLogParam, _valueUnits);
     }
 
     /// <summary>
@@ -186,18 +168,20 @@ public sealed class TableTrace
     // -1 when it hasn't.
     private static int IndexOfValue(IReadOnlyList<LiveValue> row, string? logParam, string units)
     {
-        if (logParam is null)
-        {
-            return -1;
-        }
         for (int i = 0; i < row.Count; i++)
         {
-            if (row[i].Id == logParam && UnitsMatch.Matches(units, row[i].Units))
+            if (IsValueOf(row[i], logParam, units))
             {
                 return i;
             }
         }
         return -1;
+    }
+
+    // Whether the value is this logger parameter's, in units the table accepts.
+    private static bool IsValueOf(LiveValue value, string? logParam, string units)
+    {
+        return logParam is not null && value.Id == logParam && UnitsMatch.Matches(units, value.Units);
     }
 
     // Adds the row's value at index, unless it's been added already (or index is -1).

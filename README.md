@@ -140,10 +140,13 @@ While live values are coming in (from the Logger tab), the open table shows wher
 a ring around the nearest cell, and a line through where it's been, which fades over half a
 minute. **Heat map** tints each cell by how often the car has been in it, and
 **Knock marks** puts a red mark in the bottom left corner of each cell where the ECU heard
-knock (hover for how many times). Both count from opening the table until **Reset heat map
-and knocks** (all in the **View** menu). Knock is seen when a knock correction falls, or a
-knock count or signal goes up, so tick one of those to see the marks. The latest values are
-in tiles along the bottom, the ones the axes follow first, with a blue edge.
+knock. Knock is kept from when SsmLogger starts, not just while a table is open (or even while
+logs are being replayed), and shows on any table whose axes were logged: timing, fuel, MAF
+scaling, whatever is open. Hover over a mark for how many times, and the values at the latest
+knocks (engine speed, load, boost, A/F and so on). Which values tell of knock, and which are
+shown with it, are in [Settings](#knock). The heat map counts from opening the table; **Reset
+heat map and knocks** (in the **View** menu, like the two switches) starts both again. The
+latest values are in tiles along the bottom, the ones the axes follow first, with a blue edge.
 
 **Replay logs**, in the side bar, plays logs from the log folder on the open table instead.
 Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
@@ -151,7 +154,8 @@ marks have all of them. Along the bottom are play and pause, the speed (half spe
 times), and a slider to jump to any place in the log. **Back to live values** stops
 replaying. Old logs work too: SsmLogger finds each column's parameter by its name in
 logger.json. Up to 10 MB of logs (about 45 minutes) can be replayed at once. While
-replaying, the heat map is just the logs, so there's no **Reset heat map and knocks**.
+replaying, the heat map and knock marks are just the logs, so there's no **Reset heat map
+and knocks**. A knock in a replayed log says which log and how far in.
 
 **Compare with...** opens a second ROM beside the open one. It's only read, never changed.
 Tables are matched by name. In the list, a table that differs has a purple dot after its name,
@@ -226,7 +230,12 @@ variables like `%USERPROFILE%`:
   "romDefinitionFolder": "~\\.ssmlogger\\ecu",
   "fastPolling": true,
   "showSimulator": false,
-  "logRawPackets": false
+  "logRawPackets": false,
+  "knock": {
+    "fallingValues": [ "Feedback Knock Correction" ],
+    "risingValues": [ "Knock Sum", "Knock Count" ],
+    "detailValues": [ "Engine Speed", "Engine Load", "IAM" ]
+  }
 }
 ```
 
@@ -239,6 +248,22 @@ too, and keeps them as the file has them).
 |-----------------|----------------------------------|----------------------------------------------|
 | `showSimulator` | On in a Debug build, off in a Release build | Offer the simulator in the Cable list. |
 | `logRawPackets` | Off                              | Write the packets to and from the ECU to the [application log](#application-log), in hex. J2534 cables log whole packets. Serial cables log what's sent and the data from good answers; a bad answer's bytes are in the warning about it. It writes a lot, so turn it on only while chasing a cable or ECU problem. Used from the next Connect. |
+
+### Knock
+
+The **Knock** part of the Settings window says which logged values tell that the ECU heard
+knock, one per line. A value counts when its name has the text in it, ignoring capitals.
+
+- **A knock when one of these falls** (`fallingValues` in settings.json): like a knock
+  correction pulling timing.
+- **A knock when one of these goes up** (`risingValues`): like a knock count.
+- **Show these with each knock** (`detailValues`): shown when you hover over a knock mark,
+  after the open table's own axes and value.
+
+**Start from** Subaru and **Use** fill them in for a Subaru: Feedback Knock Correction falls,
+a knock sum or count rises, and engine speed, load, boost, A/F, timing, throttle and IAM are
+shown. It's also what you get until you change it. Tick the knock values in the Logger tab,
+so they're logged.
 
 ## Application log
 
@@ -335,7 +360,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-----------------------------|----------------------------------------------------------------------|
 | `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
-| `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are. |
+| `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are, and the knock values. |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
 
 ## Where to look in SsmLogger.RomEditor
@@ -368,8 +393,11 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 
 | File                        | What it does                                                         |
 |-----------------------------|----------------------------------------------------------------------|
-| `TableTrace.cs`             | Where live values put the car in a table, the heat map, the knocks.  |
+| `TableTrace.cs`             | Where live values put the car in a table, and the heat map.          |
+| `KnockSettings.cs`          | Which values tell of knock and which are shown with it; the presets. |
 | `KnockWatcher.cs`           | Tells from the knock values when the ECU has just heard knock.       |
+| `KnockCollector.cs`         | Keeps each knock heard, with the values at the time.                 |
+| `KnockEvent.cs`             | One knock: when, and the values at the time.                         |
 | `LogRows.cs`                | The rows of one log, kept apart from the next log's.                 |
 | `AxisPosition.cs`           | Where a value falls along an axis, between two of its labels.        |
 | `UnitsMatch.cs`             | Whether a logged value's units are the ones a table uses.          |
@@ -400,6 +428,8 @@ whatever SsmLogger sends back:
   `romGraph.js` its graphs, and `romCompare.js` for comparing with another ROM),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
   in the open table (`romTrace.js`),
+- a **romKnocks** message with the knock marks for the open table, each time a table is drawn and
+  when they change (`romTrace.js`),
 - **replayState** messages for replaying logs (`replay.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`

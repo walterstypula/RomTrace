@@ -46,12 +46,14 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 // so a change in the Settings window counts straight away. Windows has its own Open and Save As
 // windows built in; elsewhere, the page asks for the file's path instead, so nothing extra
 // has to be installed. The user's own combined tables, if any, are in the configuration folder.
+// Which values say the ECU heard knock are in the settings too.
 IFileDialogs? fileDialogs = OperatingSystem.IsWindows() ? new WindowsFileDialogs() : null;
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     fileDialogs,
     loggerFactory,
-    Path.Combine(AppSettings.ConfigFolder, TableStacks.FileName));
+    Path.Combine(AppSettings.ConfigFolder, TableStacks.FileName),
+    () => session.Settings.Knock);
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
 // which in a log.
@@ -61,18 +63,23 @@ using var replaySession = new ReplaySession(
     loggerFactory);
 
 // Every row of live values also goes to the ROM tab, to show where the car is in the open
-// table. While logs are being replayed, the table follows them instead. (A row read just as a
-// replay opens can still get through. It's one row, and can add at most one heat map hit
-// or knock mark.)
+// table. While logs are being replayed, the table follows them instead, but live rows are
+// still watched for knock, so none heard while replaying is lost. (A row read just as a
+// replay opens can still be shown. It's one row, and can add at most one heat map hit.)
 session.RowShown += row =>
 {
-    if (!replaySession.IsOpen)
+    if (replaySession.IsOpen)
+    {
+        romSession.WatchLiveValues(row);
+    }
+    else
     {
         romSession.ShowLiveValues(row);
     }
 };
 replaySession.RowReplayed += romSession.ShowReplayedValues;
 replaySession.LogsChanged += romSession.UseReplayedLogs;
+session.SettingsSaved += romSession.KnockSettingsChanged;
 
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions

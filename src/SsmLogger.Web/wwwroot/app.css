@@ -62,12 +62,12 @@ body {
 
 /* ---- Buttons, lists and text boxes ---- */
 
-button, select, input {
+button, select, input, textarea {
   font: inherit;
   color: inherit;
 }
 
-button, select, input[type=text], input[type=search] {
+button, select, input[type=text], input[type=search], textarea {
   min-height: 30px;
   padding: 4px 10px;
   border: 1px solid var(--border);
@@ -593,6 +593,8 @@ dialog::backdrop { background: rgb(0 0 0 / 45%); }
 dialog h2 { font-size: 16px; margin-bottom: 12px; }
 dialog p { margin: 0 0 8px; }
 dialog input[type=text] { width: 100%; }
+/* One name a line; tall enough for a few, and the user can make it taller. */
+dialog textarea { display: block; width: 100%; margin-bottom: 10px; resize: vertical; }
 
 fieldset {
   margin: 0 0 14px;

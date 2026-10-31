@@ -7,4 +7,7 @@ namespace SsmLogger.Trace;
 /// Logs are kept apart rather than run together, so the last row of one log is never taken
 /// for the row just before the first row of the next.
 /// </remarks>
-public sealed record LogRows(IReadOnlyList<IReadOnlyList<LiveValue>> Rows);
+/// <param name="File">the log's file name</param>
+/// <param name="Times">how far into the log each row was read, one for each row</param>
+/// <param name="Rows">the rows</param>
+public sealed record LogRows(string File, IReadOnlyList<TimeSpan> Times, IReadOnlyList<IReadOnlyList<LiveValue>> Rows);

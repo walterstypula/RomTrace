@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SsmLogger.Session;
+using SsmLogger.Trace;
 
 namespace SsmLogger.Tests;
 
@@ -47,6 +48,12 @@ public sealed class AppSettingsTests : IDisposable
             FastPolling = false,
             ShowSimulator = false,
             LogRawPackets = true,
+            Knock = new KnockSettings
+            {
+                FallingValues = ["Test Correction"],
+                RisingValues = ["Test Count"],
+                DetailValues = ["Test Speed", "Test Load"],
+            },
         };
 
         saved.Save(SettingsPath);
@@ -59,6 +66,9 @@ public sealed class AppSettingsTests : IDisposable
         Assert.False(loaded.FastPolling);
         Assert.False(loaded.ShowSimulator);
         Assert.True(loaded.LogRawPackets);
+        Assert.Equal(saved.Knock.FallingValues, loaded.Knock.FallingValues);
+        Assert.Equal(saved.Knock.RisingValues, loaded.Knock.RisingValues);
+        Assert.Equal(saved.Knock.DetailValues, loaded.Knock.DetailValues);
     }
 
     [Fact]
@@ -80,6 +90,8 @@ public sealed class AppSettingsTests : IDisposable
     [InlineData("")]
     [InlineData("null")]
     [InlineData("""{ "pluginFolders": null }""")]
+    [InlineData("""{ "knock": null }""")]
+    [InlineData("""{ "knock": { "fallingValues": null } }""")]
     public void Load_ABrokenFile_Throws(string json)
     {
         File.WriteAllText(SettingsPath, json);

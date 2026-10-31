@@ -456,7 +456,7 @@ public sealed class RomSessionTests : IDisposable
 
         _session.SendLastState(newPage.Add);
 
-        Assert.Equal(2, newPage.Count);
+        Assert.Equal(["romState", "romTable", "romKnocks"], newPage.Select(message => message.Type));
         Assert.Empty(_sent);
     }
 
@@ -535,7 +535,6 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(LastTable.RomNumber, trace.RomNumber);
         Assert.Equal(new TracePoint(1.5, 0.75, 2, 1), trace.Position);
         Assert.Equal([0, 0, 0, 0, 0, 1], trace.Hits);
-        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
         // The axes' values first, then the rest.
         Assert.Equal(["P1", "P2", "P9"], trace.Values.Select(value => value.Id));
     }
@@ -577,7 +576,7 @@ public sealed class RomSessionTests : IDisposable
     {
         await OpenTimingAsync();
 
-        _session.UseReplayedLogs([new LogRows([LiveRow(load: 0.5, speed: 1000), LiveRow(load: 0.5, speed: 1000)]), new LogRows([LiveRow(load: 1.5, speed: 2000)])]);
+        _session.UseReplayedLogs([Log("first.csv", LiveRow(load: 0.5, speed: 1000), LiveRow(load: 0.5, speed: 1000)), Log("second.csv", LiveRow(load: 1.5, speed: 2000))]);
         Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
 
         _session.ShowReplayedValues(LiveRow(load: 0.5, speed: 1000));
@@ -600,35 +599,251 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal([0, 0, 0, 0, 0, 0], LastTrace.Hits);
     }
 
-    [Fact]
-    public async Task KnocksInReplayedLogs_AreMarkedWhereTheyWereHeard_AndAReset_KeepsThem()
+    // A row of live values with the Subaru knock value in it: the knock settings to start with.
+    private static List<LiveValue> KnockRow(double load, double speed, double correction)
     {
-        await OpenTimingAsync();
-        List<LiveValue> before = LiveRow(load: 0.5, speed: 1000);
-        before.Add(new LiveValue("P20", "Knock Correction", "degrees", "0", 0));
-        List<LiveValue> knocking = LiveRow(load: 1.5, speed: 2000);
-        knocking.Add(new LiveValue("P20", "Knock Correction", "degrees", "-1.4", -1.4));
+        List<LiveValue> row = LiveRow(load, speed);
+        row.Add(new LiveValue("P20", "Feedback Knock Correction", "degrees", $"{correction}", correction));
+        return row;
+    }
 
-        _session.UseReplayedLogs([new LogRows([before, knocking])]);
-        Assert.Equal([0, 0, 0, 0, 0, 1], LastTrace.Knocks);
+    // A log of rows, one a second.
+    private static LogRows Log(string file, params List<LiveValue>[] rows)
+    {
+        var times = new List<TimeSpan>();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            times.Add(TimeSpan.FromSeconds(i));
+        }
+        return new LogRows(file, times, rows);
+    }
 
-        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
-        _session.ShowReplayedValues(before);
-        Assert.Equal([0, 0, 0, 0, 0, 1], LastTrace.Knocks);
+    private RomKnocksMessage LastKnocks => _sent.OfType<RomKnocksMessage>().Last();
+
+    // A clock the test moves on by hand, in UTC so the times shown don't depend on the computer.
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     [Fact]
-    public async Task ALogStartingWithTheCorrectionPulled_IsntAKnock_AfterTheLogBefore()
+    public async Task AKnockHeard_WithNoTableOpen_IsMarkedWhenATableOpens_WithItsValues()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        _session.ShowLiveValues(KnockRow(load: 1.5, speed: 2000, correction: -1.4));
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        Assert.Equal("Sample Timing", LastKnocks.Table);
+        KnockMark mark = Assert.Single(LastKnocks.Marks);
+        Assert.Equal((2, 1), (mark.Column, mark.Row));
+        Assert.Equal(1, mark.Count);
+        KnockDetail knock = Assert.Single(mark.Latest);
+        Assert.NotEmpty(knock.When);
+        // The table's axes first, then the knock value; coolant isn't one to show.
+        Assert.Equal(["P1", "P2", "P20"], knock.Values.Select(value => value.Id));
+    }
+
+    [Fact]
+    public async Task ANewKnock_IsSentStraightAway_AndAResetForgetsTheKnocks()
     {
         await OpenTimingAsync();
-        List<LiveValue> endOfFirst = LiveRow(load: 0.5, speed: 1000);
-        endOfFirst.Add(new LiveValue("P20", "Knock Correction", "degrees", "0", 0));
-        List<LiveValue> startOfSecond = LiveRow(load: 1.5, speed: 2000);
-        startOfSecond.Add(new LiveValue("P20", "Knock Correction", "degrees", "-1.4", -1.4));
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        Assert.Empty(LastKnocks.Marks);
 
-        _session.UseReplayedLogs([new LogRows([endOfFirst]), new LogRows([startOfSecond])]);
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: -1.4));
+        Assert.Single(LastKnocks.Marks);
 
-        Assert.Equal([0, 0, 0, 0, 0, 0], LastTrace.Knocks);
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+        Assert.Empty(LastKnocks.Marks);
+    }
+
+    [Fact]
+    public async Task EachKnocksMessage_HasAHigherVersion_SoThePageCanTellTheNewest()
+    {
+        await OpenTimingAsync();
+        long first = LastKnocks.Version;
+
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+
+        Assert.True(LastKnocks.Version > first);
+    }
+
+    [Fact]
+    public async Task ACell_CountsEveryKnock_ButDescribesOnlyTheLatestFive_NewestFirst()
+    {
+        await OpenTimingAsync();
+        var rows = new List<List<LiveValue>>();
+        for (int i = 0; i < 7; i++)
+        {
+            rows.Add(KnockRow(load: 0.5, speed: 1000, correction: 0));
+            rows.Add(KnockRow(load: 0.5, speed: 1000, correction: -1.4)); // a knock every other second
+        }
+
+        _session.UseReplayedLogs([Log("drive.csv", rows.ToArray())]);
+
+        KnockMark mark = Assert.Single(LastKnocks.Marks);
+        Assert.Equal(7, mark.Count);
+        Assert.Equal(["drive.csv at 0:13", "drive.csv at 0:11", "drive.csv at 0:09", "drive.csv at 0:07", "drive.csv at 0:05"],
+            mark.Latest.Select(knock => knock.When));
+    }
+
+    [Fact]
+    public async Task AKnock_ThatCantBePlacedInTheTable_IsLeftOut()
+    {
+        await OpenTimingAsync();
+        // Engine load, which an axis follows, isn't logged at all.
+        List<LiveValue> before = [new LiveValue("P2", "Engine Speed", "rpm", "1000", 1000), new LiveValue("P20", "Feedback Knock Correction", "degrees", "0", 0)];
+        List<LiveValue> after = [new LiveValue("P2", "Engine Speed", "rpm", "1000", 1000), new LiveValue("P20", "Feedback Knock Correction", "degrees", "-1.4", -1.4)];
+
+        _session.ShowLiveValues(before);
+        _session.ShowLiveValues(after);
+
+        Assert.Empty(LastKnocks.Marks);
+    }
+
+    [Fact]
+    public async Task ChangingAnAxisValue_MovesTheKnocksToTheirNewCells()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(KnockRow(load: 1.5, speed: 2000, correction: 0));
+        _session.ShowLiveValues(KnockRow(load: 1.5, speed: 2000, correction: -1.4));
+        Assert.Equal(2, Assert.Single(LastKnocks.Marks).Column);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "x", Indexes: [2], Value: "2.5"));
+
+        Assert.Equal(1, Assert.Single(LastKnocks.Marks).Column);
+    }
+
+    [Fact]
+    public async Task KnocksInReplayedLogs_AreShownWhileReplaying_EachLogOnItsOwn()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: -1.4)); // a live knock
+
+        _session.UseReplayedLogs([
+            Log("first.csv", KnockRow(load: 0.5, speed: 1000, correction: 0), KnockRow(load: 1.5, speed: 2000, correction: -1.4)),
+            // Starts pulled: not a knock, though the first log ended with less pulled.
+            Log("second.csv", KnockRow(load: 0.5, speed: 1000, correction: -2.8)),
+        ]);
+        KnockMark replayed = Assert.Single(LastKnocks.Marks);
+        Assert.Equal("first.csv at 0:01", Assert.Single(replayed.Latest).When);
+        Assert.Equal((2, 1), (replayed.Column, replayed.Row));
+
+        // Closing the replay brings back the knocks heard live.
+        _session.UseReplayedLogs([]);
+        KnockMark live = Assert.Single(LastKnocks.Marks);
+        Assert.Equal((0, 0), (live.Column, live.Row));
+    }
+
+    [Fact]
+    public async Task LiveKnocks_HeardWhileReplaying_AreShownWhenTheReplayCloses()
+    {
+        await OpenTimingAsync();
+        _session.UseReplayedLogs([Log("quiet.csv", KnockRow(load: 0.5, speed: 1000, correction: 0))]);
+
+        _session.WatchLiveValues(KnockRow(load: 1.5, speed: 2000, correction: 0));
+        _session.WatchLiveValues(KnockRow(load: 1.5, speed: 2000, correction: -1.4));
+        Assert.Empty(LastKnocks.Marks); // the replay is being shown
+
+        _session.UseReplayedLogs([]);
+        KnockMark live = Assert.Single(LastKnocks.Marks);
+        Assert.Equal((2, 1), (live.Column, live.Row));
+    }
+
+    [Fact]
+    public async Task AResetWhileReplaying_KeepsBothTheReplayedAndTheLiveKnocks()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: -1.4)); // a live knock
+        _session.UseReplayedLogs([Log("first.csv", KnockRow(load: 1.5, speed: 2000, correction: 0), KnockRow(load: 1.5, speed: 2000, correction: -1.4))]);
+
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+        KnockMark replayed = Assert.Single(LastKnocks.Marks);
+        Assert.Equal((2, 1), (replayed.Column, replayed.Row));
+
+        _session.UseReplayedLogs([]);
+        KnockMark live = Assert.Single(LastKnocks.Marks);
+        Assert.Equal((0, 0), (live.Column, live.Row));
+    }
+
+    [Fact]
+    public async Task ALiveKnock_SaysWhenItWasHeard_AndAGapInTheRows_IsntTakenForAKnock()
+    {
+        var clock = new TestClock();
+        var session = new RomSession(() => _testRom.DefinitionFolder, clock: clock);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        clock.Now += TimeSpan.FromSeconds(1);
+        session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: -1.4));
+        KnockMark mark = Assert.Single(LastKnocks.Marks);
+        Assert.Equal("10:00:01", Assert.Single(mark.Latest).When);
+
+        // Disconnected for a minute: the first row after isn't compared with the last one before.
+        session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        clock.Now += TimeSpan.FromMinutes(1);
+        session.ShowLiveValues(KnockRow(load: 1.5, speed: 2000, correction: -2.8));
+
+        Assert.Single(LastKnocks.Marks);
+    }
+
+    [Fact]
+    public async Task WhichValuesAreKnock_ComesFromTheSettings()
+    {
+        var settings = new KnockSettings { FallingValues = [], RisingValues = ["Test Count"], DetailValues = ["Coolant"] };
+        var session = new RomSession(() => _testRom.DefinitionFolder, knockSettings: () => settings);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        List<LiveValue> before = KnockRow(load: 0.5, speed: 1000, correction: 0);
+        before.Add(new LiveValue("", "Test Count", "", "3", 3));
+        List<LiveValue> after = KnockRow(load: 0.5, speed: 1000, correction: -1.4); // not a knock value here
+        after.Add(new LiveValue("", "Test Count", "", "4", 4));
+        session.ShowLiveValues(before);
+        session.ShowLiveValues(after);
+
+        KnockDetail knock = Assert.Single(Assert.Single(LastKnocks.Marks).Latest);
+        Assert.Equal(["Engine Load", "Engine Speed", "Coolant", "Test Count"], knock.Values.Select(value => value.Name));
+    }
+
+    [Fact]
+    public async Task ChangedKnockSettings_AreUsedForTheLogsBeingReplayed()
+    {
+        var settings = new KnockSettings { FallingValues = [], RisingValues = [], DetailValues = [] };
+        var session = new RomSession(() => _testRom.DefinitionFolder, knockSettings: () => settings);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        session.UseReplayedLogs([Log("first.csv", KnockRow(load: 0.5, speed: 1000, correction: 0), KnockRow(load: 0.5, speed: 1000, correction: -1.4))]);
+        Assert.Empty(LastKnocks.Marks);
+
+        settings = new KnockSettings { FallingValues = ["Feedback Knock Correction"], RisingValues = [], DetailValues = [] };
+        session.KnockSettingsChanged();
+
+        Assert.Single(LastKnocks.Marks);
+    }
+
+    [Fact]
+    public async Task APageThatConnects_GetsTheKnocksToo()
+    {
+        await OpenTimingAsync();
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: 0));
+        _session.ShowLiveValues(KnockRow(load: 0.5, speed: 1000, correction: -1.4));
+
+        var sentToNewPage = new List<RomMessage>();
+        _session.SendLastState(sentToNewPage.Add);
+
+        RomKnocksMessage knocks = Assert.Single(sentToNewPage.OfType<RomKnocksMessage>());
+        Assert.Single(knocks.Marks);
     }
 
     [Fact]

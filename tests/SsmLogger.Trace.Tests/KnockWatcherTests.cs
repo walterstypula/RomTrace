@@ -2,90 +2,100 @@ namespace SsmLogger.Trace.Tests;
 
 public sealed class KnockWatcherTests
 {
-    private static LiveValue Value(string name, double? number)
+    // Made-up settings, so the tests don't depend on the Subaru ones.
+    private static readonly KnockSettings Settings = new()
     {
-        return new LiveValue("", name, "", number?.ToString() ?? "", number);
+        FallingValues = ["Test Knock Correction"],
+        RisingValues = ["Test Knock Count"],
+        DetailValues = [],
+    };
+
+    private static LiveValue Value(string name, double? number, string id = "")
+    {
+        return new LiveValue(id, name, "", number?.ToString() ?? "", number);
     }
 
     [Fact]
-    public void TheKnockCorrectionFalling_IsKnock_ButStayingPulledIsNot()
+    public void AFallingValueFalling_IsKnock_ButStayingPulledIsNot()
     {
         var watcher = new KnockWatcher();
 
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", 0)]));
-        Assert.True(watcher.HeardKnock([Value("Feedback Knock Correction", -1.4)]));
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", -1.4)])); // the same knock
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", -0.7)])); // coming back
-        Assert.True(watcher.HeardKnock([Value("Feedback Knock Correction", -2.1)]));
-    }
-
-    [Theory]
-    [InlineData("Knock Sum")]
-    [InlineData("Knock Count")]
-    [InlineData("Knock Signal 1")]
-    public void ACountOrSignalGoingUp_IsKnock(string name)
-    {
-        var watcher = new KnockWatcher();
-
-        Assert.False(watcher.HeardKnock([Value(name, 3)]));
-        Assert.False(watcher.HeardKnock([Value(name, 3)]));
-        Assert.True(watcher.HeardKnock([Value(name, 4)]));
-        Assert.False(watcher.HeardKnock([Value(name, 0)])); // starting again from nothing
-    }
-
-    [Theory]
-    [InlineData("Fine Learning Knock Correction")] // learned over many drives
-    [InlineData("Engine Speed")]
-    [InlineData("Knock Threshold")]
-    public void OtherValues_AreNotKnock(string name)
-    {
-        var watcher = new KnockWatcher();
-
-        watcher.HeardKnock([Value(name, 10)]);
-
-        Assert.False(watcher.HeardKnock([Value(name, -10)]));
-        Assert.False(watcher.HeardKnock([Value(name, 20)]));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", 0)], Settings));
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -1.4)], Settings));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -1.4)], Settings)); // the same knock
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -0.7)], Settings)); // coming back
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -2.1)], Settings));
     }
 
     [Fact]
-    public void ARowWithNoValue_IsSkipped_AndTheNextIsComparedWithTheLastNumber()
+    public void ARisingValueGoingUp_IsKnock()
     {
         var watcher = new KnockWatcher();
 
-        watcher.HeardKnock([Value("Feedback Knock Correction", 0)]);
+        Assert.False(watcher.HeardKnock([Value("Test Knock Count", 3)], Settings));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Count", 3)], Settings));
+        Assert.True(watcher.HeardKnock([Value("Test Knock Count", 4)], Settings));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Count", 0)], Settings)); // starting again from nothing
+    }
 
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", null)]));
-        Assert.True(watcher.HeardKnock([Value("Feedback Knock Correction", -1.4)]));
+    [Fact]
+    public void AValueNotInTheSettings_IsNeverKnock_WhateverItsName()
+    {
+        var watcher = new KnockWatcher();
+
+        watcher.HeardKnock([Value("Feedback Knock Correction", 0)], Settings);
+
+        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", -1.4)], Settings));
+    }
+
+    [Fact]
+    public void ARowWithNoNumber_KeepsTheLastNumber()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Correction", 0)], Settings);
+
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", null)], Settings));
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -1.4)], Settings));
     }
 
     [Fact]
     public void AValueMissingFromARow_IsForgotten()
     {
         var watcher = new KnockWatcher();
-        watcher.HeardKnock([Value("Knock Count", 3)]);
+        watcher.HeardKnock([Value("Test Knock Count", 3)], Settings);
 
-        watcher.HeardKnock([Value("Engine Speed", 2000)]); // unticked
-        Assert.False(watcher.HeardKnock([Value("Knock Count", 9)])); // ticked again: nothing to compare with
+        watcher.HeardKnock([Value("Engine Speed", 2000)], Settings); // unticked
+        Assert.False(watcher.HeardKnock([Value("Test Knock Count", 9)], Settings)); // ticked again: nothing to compare with
     }
 
     [Fact]
     public void TwoKnockValues_EitherOneCanShowKnock()
     {
         var watcher = new KnockWatcher();
-        watcher.HeardKnock([Value("Feedback Knock Correction", 0), Value("Knock Count", 3)]);
+        watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Count", 3)], Settings);
 
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", 0), Value("Knock Count", 3)]));
-        Assert.True(watcher.HeardKnock([Value("Feedback Knock Correction", 0), Value("Knock Count", 4)]));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Count", 3)], Settings));
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Count", 4)], Settings));
+    }
+
+    [Fact]
+    public void TheSameNameFromTheEcuAndADevice_AreKeptApart()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Count", 3, id: "P20"), Value("Test Knock Count", 7)], Settings);
+
+        // Each is the same as before; neither is compared with the other.
+        Assert.False(watcher.HeardKnock([Value("Test Knock Count", 3, id: "P20"), Value("Test Knock Count", 7)], Settings));
     }
 
     [Fact]
     public void Forget_StartsAgain()
     {
         var watcher = new KnockWatcher();
-        watcher.HeardKnock([Value("Feedback Knock Correction", 0)]);
+        watcher.HeardKnock([Value("Test Knock Correction", 0)], Settings);
 
         watcher.Forget();
 
-        Assert.False(watcher.HeardKnock([Value("Feedback Knock Correction", -1.4)])); // nothing to compare with
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -1.4)], Settings)); // nothing to compare with
     }
 }

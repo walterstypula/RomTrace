@@ -1,60 +1,63 @@
 namespace SsmLogger.Trace;
 
 /// <summary>
-/// Tells, row by row, when the ECU has just heard knock, from the knock values being logged.
+/// Tells, row by row, when the ECU has just heard knock, from the knock values the user picked
+/// in the settings.
 /// </summary>
 /// <remarks>
-/// Knock shows in the values as a change from the row before: the feedback knock correction
-/// pulls timing (it falls), or a knock count or knock signal goes up. A correction that stays
-/// pulled for a while after is the same knock, not a new one, so only the change counts.
-/// Learned corrections ("Fine Learning Knock Correction") change slowly over many drives, so
-/// they're left out. It isn't safe to use from two threads at once.
+/// Knock shows in the values as a change from the row before: a correction falls (the timing
+/// the ECU pulls), or a count goes up. A correction that stays pulled for a while after is the
+/// same knock, not a new one, so only the change counts. It isn't safe to use from two threads
+/// at once.
 /// </remarks>
 public sealed class KnockWatcher
 {
-    // Each knock value's number in the row before, by its name and units.
+    // Each knock value's number in the row before.
     private readonly Dictionary<string, double> _before = [];
 
     /// <summary>
     /// Whether this row shows a new knock, compared with the row before.
     /// </summary>
-    public bool HeardKnock(IReadOnlyList<LiveValue> row)
+    public bool HeardKnock(IReadOnlyList<LiveValue> row, KnockSettings settings)
     {
-        // A knock value that's no longer in the row (unticked, say) is forgotten, so when it
-        // comes back it isn't compared with a number from long before.
-        foreach (string key in _before.Keys.ToList())
-        {
-            if (!row.Any(value => KeyOf(value) == key))
-            {
-                _before.Remove(key);
-            }
-        }
-
         bool heard = false;
+        var inThisRow = new HashSet<string>();
         foreach (LiveValue value in row)
         {
-            // A value in the row with no number (one missed reading) keeps its last number, so
-            // a knock just after it is still seen.
-            KnockKind kind = KindOf(value.Name);
-            if (kind == KnockKind.NotKnock || value.Number is null)
+            bool falls = settings.FallsOnKnock(value.Name);
+            bool rises = settings.RisesOnKnock(value.Name);
+            if (!falls && !rises)
             {
                 continue;
             }
-
             string key = KeyOf(value);
+            inThisRow.Add(key);
+
+            // A value in the row with no number (one missed reading) keeps its last number, so
+            // a knock just after it is still seen.
+            if (value.Number is null)
+            {
+                continue;
+            }
             double now = value.Number.Value;
             if (_before.TryGetValue(key, out double before))
             {
-                if (kind == KnockKind.FallsOnKnock && now < before)
-                {
-                    heard = true;
-                }
-                if (kind == KnockKind.RisesOnKnock && now > before)
+                if ((falls && now < before) || (rises && now > before))
                 {
                     heard = true;
                 }
             }
             _before[key] = now;
+        }
+
+        // A knock value that's no longer in the row (unticked, say) is forgotten, so when it
+        // comes back it isn't compared with a number from long before.
+        foreach (string key in _before.Keys.ToList())
+        {
+            if (!inThisRow.Contains(key))
+            {
+                _before.Remove(key);
+            }
         }
         return heard;
     }
@@ -67,30 +70,10 @@ public sealed class KnockWatcher
         _before.Clear();
     }
 
-    private enum KnockKind { NotKnock, FallsOnKnock, RisesOnKnock }
-
-    // The same value logged in two units counts as two values.
+    // Two values with the same name, one from the ECU and one from a device say, are kept
+    // apart by their IDs; the same value logged in two units counts as two values.
     private static string KeyOf(LiveValue value)
     {
-        return value.Name + "|" + value.Units;
-    }
-
-    // Which way a value moves when the ECU hears knock, from the usual words in its name.
-    private static KnockKind KindOf(string name)
-    {
-        string lowerName = name.ToLowerInvariant();
-        if (!lowerName.Contains("knock") || lowerName.Contains("learn"))
-        {
-            return KnockKind.NotKnock;
-        }
-        if (lowerName.Contains("correction"))
-        {
-            return KnockKind.FallsOnKnock;
-        }
-        if (lowerName.Contains("count") || lowerName.Contains("sum") || lowerName.Contains("signal"))
-        {
-            return KnockKind.RisesOnKnock;
-        }
-        return KnockKind.NotKnock;
+        return value.Id + "|" + value.Name + "|" + value.Units;
     }
 }

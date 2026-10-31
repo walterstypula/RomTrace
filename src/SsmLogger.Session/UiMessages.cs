@@ -1,3 +1,5 @@
+using SsmLogger.Trace;
+
 namespace SsmLogger.Session;
 
 /// <summary>
@@ -70,6 +72,7 @@ public sealed record StateMessage(
     string Status,                          // a line of text about what's going on
     AppSettings Settings,
     string SettingsPath,
+    IReadOnlyList<KnockPreset> KnockPresets,// ready-made knock settings, for the Settings window
     IReadOnlyList<string> Notices,          // problems found at startup, like plugins that wouldn't load
     IReadOnlyList<string> Profiles,         // the named profiles, for the Profile list
     string? Profile)                        // the named profile last loaded or saved, or null

@@ -22,7 +22,7 @@ import { openSettings, setUpSettingsDialog } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
-import { showTrace, setUpTrace } from "./romTrace.js";
+import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
 
@@ -47,6 +47,9 @@ function receive(message) {
       break;
     case "romTable":
       renderRomTable(message);
+      break;
+    case "romKnocks":
+      showKnocks(message);
       break;
     case "romTrace":
       showTrace(message);

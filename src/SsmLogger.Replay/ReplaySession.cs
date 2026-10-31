@@ -227,7 +227,7 @@ public sealed class ReplaySession : IDisposable
         var logs = new List<LogRows>();
         foreach (LoggedRun run in runs)
         {
-            logs.Add(new LogRows(run.Rows));
+            logs.Add(new LogRows(run.File, run.Times, run.Rows));
         }
         Tell(LogsChanged, logs);
         ShowCurrentRow();

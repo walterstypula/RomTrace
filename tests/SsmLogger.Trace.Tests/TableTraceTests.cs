@@ -69,7 +69,7 @@ public sealed class TableTraceTests
     }
 
     [Fact]
-    public void ResetCounts_StartsTheHeatMapAgain_AndChangeAxesKeepsIt()
+    public void ResetHits_StartsTheHeatMapAgain_AndChangeAxesKeepsIt()
     {
         var trace = new TableTrace(3, 2, Load, Speed, null, "");
         trace.Add([Value("P1", "g/rev", 0.5), Value("P2", "rpm", 1000)]);
@@ -77,7 +77,7 @@ public sealed class TableTraceTests
         trace.ChangeAxes(Load, new TracedAxis("P2", "RPM", [2000, 4000]));
         Assert.Equal([1, 0, 0, 0, 0, 0], trace.Hits);
 
-        trace.ResetCounts();
+        trace.ResetHits();
         Assert.Equal([0, 0, 0, 0, 0, 0], trace.Hits);
     }
 
@@ -106,48 +106,14 @@ public sealed class TableTraceTests
     }
 
     [Fact]
-    public void Add_CountsAKnock_InTheCellWhereItWasHeard()
+    public void Follows_TheAxesValues_AndTheTablesOwn_InTheTablesUnits()
     {
-        var trace = new TableTrace(3, 2, Load, Speed, null, "");
+        var trace = new TableTrace(3, 2, Load, Speed, valueLogParam: "P3", valueUnits: "degrees");
 
-        trace.Add([Value("P2", "rpm", 1000), Value("P1", "g/rev", 0.5), Value("", "", 0, "Knock Correction")]);
-        trace.Add([Value("P2", "rpm", 3000), Value("P1", "g/rev", 1.5), Value("", "", -1.4, "Knock Correction")]);
-        trace.Add([Value("P2", "rpm", 3000), Value("P1", "g/rev", 1.5), Value("", "", -1.4, "Knock Correction")]);
-
-        Assert.Equal([0, 0, 0, 0, 0, 1], trace.Knocks);
-        Assert.Equal([1, 0, 0, 0, 0, 2], trace.Hits);
-
-        trace.ResetCounts();
-        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
-
-        // The correction still pulled after the reset isn't a new knock: there's no row before
-        // it to compare with.
-        trace.Add([Value("P2", "rpm", 3000), Value("P1", "g/rev", 1.5), Value("", "", -2.1, "Knock Correction")]);
-        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
-    }
-
-    [Fact]
-    public void StartNewLog_DoesntCompareWithTheLogBefore()
-    {
-        var trace = new TableTrace(3, 2, Load, Speed, null, "");
-        trace.Add([Value("P2", "rpm", 1000), Value("P1", "g/rev", 0.5), Value("", "", 0, "Knock Correction")]);
-
-        trace.StartNewLog();
-        trace.Add([Value("P2", "rpm", 3000), Value("P1", "g/rev", 1.5), Value("", "", -1.4, "Knock Correction")]);
-
-        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
-        Assert.Equal([1, 0, 0, 0, 0, 1], trace.Hits); // the heat map counts on as usual
-    }
-
-    [Fact]
-    public void AKnockInARowThatDoesntSayWhereTheCarIs_MarksNoCell_ButIsntCountedLater()
-    {
-        var trace = new TableTrace(3, 2, Load, Speed, null, "");
-
-        trace.Add([Value("P2", "rpm", 1000), Value("P1", "g/rev", 0.5), Value("", "", 0, "Knock Correction")]);
-        trace.Add([Value("", "", -1.4, "Knock Correction")]); // engine speed and load not read
-        trace.Add([Value("P2", "rpm", 1000), Value("P1", "g/rev", 0.5), Value("", "", -1.4, "Knock Correction")]);
-
-        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
+        Assert.True(trace.Follows(Value("P1", "g/rev", 1)));
+        Assert.True(trace.Follows(Value("P2", "rpm", 2000)));
+        Assert.True(trace.Follows(Value("P3", "degrees", 20)));
+        Assert.False(trace.Follows(Value("P4", "C", 80)));
+        Assert.False(trace.Follows(Value("P2", "Hz", 2000))); // the right value, in other units
     }
 }

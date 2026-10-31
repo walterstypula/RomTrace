@@ -323,6 +323,21 @@
         <input id="romDefinitionFolder" type="text" required>
       </fieldset>
       <fieldset>
+        <legend>Knock</legend>
+        <p class="muted">Which logged values say the ECU heard knock, for the marks on ROM tables. One per line: a value counts when its name has that text in it (capitals don't matter).</p>
+        <div class="toolbar">
+          <label for="knockPreset">Start from:</label>
+          <select id="knockPreset"></select>
+          <button id="useKnockPreset" type="button">Use</button>
+        </div>
+        <label for="knockFalling">A knock when one of these falls (like a knock correction):</label>
+        <textarea id="knockFalling" rows="2" spellcheck="false"></textarea>
+        <label for="knockRising">A knock when one of these goes up (like a knock count):</label>
+        <textarea id="knockRising" rows="2" spellcheck="false"></textarea>
+        <label for="knockDetails">Show these with each knock, as well as the table's own values:</label>
+        <textarea id="knockDetails" rows="4" spellcheck="false"></textarea>
+      </fieldset>
+      <fieldset>
         <legend>Reading</legend>
         <label class="switch"><input id="fastPolling" type="checkbox"> Fast polling</label>
         <p class="muted">The ECU keeps sending values by itself, several times faster. Turn it off if your ECU has trouble with it.</p>

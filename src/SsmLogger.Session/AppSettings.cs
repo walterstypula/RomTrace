@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SsmLogger.Trace;
 
 namespace SsmLogger.Session;
 
@@ -63,6 +64,12 @@ public sealed class AppSettings
     /// a ROM.
     /// </summary>
     public string RomDefinitionFolder { get; set; } = Path.Combine(ConfigFolder, "ecu");
+
+    /// <summary>
+    /// Which logged values say the ECU heard knock, and which values to show with each knock
+    /// on the ROM tab. The Subaru ones to start with.
+    /// </summary>
+    public KnockSettings Knock { get; set; } = new();
 
     /// <summary>
     /// Read the ECU with fast polling: one request, then the ECU keeps sending fresh values by

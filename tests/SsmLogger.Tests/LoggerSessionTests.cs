@@ -613,6 +613,26 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveSettings_KeepsTheKnockValues_AndSaysTheyChanged()
+    {
+        using LoggerSession session = CreateSession();
+        bool saved = false;
+        session.SettingsSaved += () => saved = true;
+        var settings = new AppSettings
+        {
+            LogFolder = _folder,
+            Knock = new KnockSettings { FallingValues = ["Test Correction"], RisingValues = [], DetailValues = ["Test Speed"] },
+        };
+
+        await session.RunAsync(new Command("saveSettings", Settings: settings));
+
+        Assert.True(saved);
+        Assert.Equal(["Test Correction"], AppSettings.Load(SettingsPath).Knock.FallingValues);
+        Assert.Equal(["Test Speed"], LastState().Settings.Knock.DetailValues);
+        Assert.Equal("Subaru", Assert.Single(LastState().KnockPresets).Name); // for the Settings window
+    }
+
+    [Fact]
     public async Task SaveSettings_ChangingFastPollingWhileReading_RestartsTheReaderWithIt()
     {
         var logs = new TestLoggerFactory();

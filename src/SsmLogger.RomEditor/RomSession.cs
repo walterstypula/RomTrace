@@ -64,35 +64,61 @@ public sealed class RomSession
     /// The JSON file with the user's own recipes for combined tables, or null for only the
     /// built-in ones. Read each time a ROM is opened. It needn't be there.
     /// </param>
+    /// <param name="knockSettings">
+    /// Which logged values say the ECU heard knock, and which to show with each knock. Asked
+    /// again for every row, so a change in the settings counts from the next row; call
+    /// <see cref="KnockSettingsChanged"/> too, so the marks already shown follow it. Without it,
+    /// the Subaru ones.
+    /// </param>
+    /// <param name="clock">the time now, for when each knock was heard; the computer's clock unless a test gives its own</param>
     public RomSession(Func<string> definitionFolder, IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
-        string? tableStacksFile = null)
+        string? tableStacksFile = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null)
     {
         _definitionFolder = definitionFolder;
         _dialogs = dialogs;
         _tableStacksFile = tableStacksFile;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
-        _trace = new OpenTableTrace(Post);
+        if (knockSettings is null)
+        {
+            var subaru = new KnockSettings();
+            knockSettings = () => subaru;
+        }
+        _trace = new OpenTableTrace(Post, knockSettings, clock ?? TimeProvider.System);
         _lastState = BuildState();
     }
 
     /// <summary>
     /// Shows where a row of live values puts the car in the table being shown, with the row's
-    /// values in the order to show them by it. Called for every row, on the reader's thread.
+    /// values in the order to show them by it, and watches it for knock. Called for every row,
+    /// on the reader's thread.
     /// </summary>
-    public void ShowLiveValues(IReadOnlyList<LiveValue> row) => _trace.ShowRow(row, countInHeatMap: true);
+    public void ShowLiveValues(IReadOnlyList<LiveValue> row) => _trace.ShowLiveRow(row);
 
     /// <summary>
-    /// The same for a row of a log being replayed. It isn't counted in the heat map, which
-    /// already has every row of the logs opened (see <see cref="UseReplayedLogs"/>).
+    /// Watches a row of live values for knock, without showing it: for while logs are being
+    /// replayed on the table instead. Called for every row, on the reader's thread.
     /// </summary>
-    public void ShowReplayedValues(IReadOnlyList<LiveValue> row) => _trace.ShowRow(row, countInHeatMap: false);
+    public void WatchLiveValues(IReadOnlyList<LiveValue> row) => _trace.WatchLiveRow(row);
 
     /// <summary>
-    /// The logs opened for replaying, all their rows counted in the heat map of each table
-    /// shown from now on. An empty list (the replay closed) starts the heat map again, for
-    /// live values.
+    /// Shows where a row of a log being replayed puts the car in the table being shown. It isn't
+    /// counted in the heat map or the knocks, which already have every row of the logs opened
+    /// (see <see cref="UseReplayedLogs"/>).
+    /// </summary>
+    public void ShowReplayedValues(IReadOnlyList<LiveValue> row) => _trace.ShowReplayedRow(row);
+
+    /// <summary>
+    /// The logs opened for replaying, all their rows counted in the heat map and the knock marks
+    /// of each table shown from now on. An empty list (the replay closed) starts the heat map
+    /// again, for live values, and brings back the knocks heard live.
     /// </summary>
     public void UseReplayedLogs(IReadOnlyList<LogRows> logs) => _trace.UseReplayedLogs(logs);
+
+    /// <summary>
+    /// For when the knock settings have been changed: the knock marks are worked out again
+    /// with them.
+    /// </summary>
+    public void KnockSettingsChanged() => _trace.KnockSettingsChanged();
 
     /// <summary>
     /// Every message for the UI goes through here.
@@ -119,6 +145,11 @@ public sealed class RomSession
             if (_lastTable is not null)
             {
                 sendToNewUi(_lastTable);
+            }
+            RomKnocksMessage? knocks = _trace.CurrentKnocks();
+            if (knocks is not null)
+            {
+                sendToNewUi(knocks);
             }
         }
     }

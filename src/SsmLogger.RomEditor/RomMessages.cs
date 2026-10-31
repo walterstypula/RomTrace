@@ -20,7 +20,7 @@ namespace SsmLogger.RomEditor;
 /// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>
 /// <item>rom.undo, rom.redo: undo or redo the last change.</item>
 /// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
-/// <item>rom.resetHeatMap: start counting the open table's heat map and knocks again.</item>
+/// <item>rom.resetHeatMap: start counting the open table's heat map again, and forget the knocks heard live.</item>
 /// <item>rom.openCompare (File): open a second ROM to compare with, and copy from. It's never changed.</item>
 /// <item>rom.closeCompare: stop comparing.</item>
 /// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
@@ -186,10 +186,37 @@ public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string
 /// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
 /// <param name="Position">null when the row doesn't say (an axis's value isn't being read)</param>
 /// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
-/// <param name="Knocks">how many times the ECU heard knock in each cell over the same time, the same way</param>
 /// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
-public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<int> Knocks, IReadOnlyList<LiveValue> Values)
+public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values)
     : RomMessage("romTrace");
+
+/// <summary>
+/// Where the ECU heard knock in the table being shown: live since SsmLogger started (or the last
+/// reset), or in the logs being replayed. Sent when a table is shown, and again whenever that
+/// changes.
+/// </summary>
+/// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
+/// <param name="Version">
+/// goes up by one with each of these messages. Two can be sent at once from different threads,
+/// so they can arrive the wrong way round; the page keeps the one with the higher version.
+/// </param>
+/// <param name="Marks">one for each cell where knock was heard</param>
+public sealed record RomKnocksMessage(int RomNumber, string Table, long Version, IReadOnlyList<KnockMark> Marks)
+    : RomMessage("romKnocks");
+
+/// <summary>
+/// A cell where the ECU heard knock.
+/// </summary>
+/// <param name="Count">how many times</param>
+/// <param name="Latest">the latest few of them, newest first</param>
+public sealed record KnockMark(int Column, int Row, int Count, IReadOnlyList<KnockDetail> Latest);
+
+/// <summary>
+/// One knock, to show when the mouse is over its cell.
+/// </summary>
+/// <param name="When">when it happened, e.g. "14:32:05", or "drive.csv at 1:42"</param>
+/// <param name="Values">the values to show with it: the table's own first, then the knock values and the others picked in the settings</param>
+public sealed record KnockDetail(string When, IReadOnlyList<LiveValue> Values);
 
 /// <summary>
 /// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".

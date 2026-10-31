@@ -4,12 +4,17 @@
 // the bottom, the latest values, each in a tile.
 //
 // From SsmLogger, for every row of values while a table is shown:
-//   { type: "romTrace", romNumber, table, position, hits, knocks, values }
+//   { type: "romTrace", romNumber, table, position, hits, values }
 // position is { x, y, column, row }, or null when the row doesn't say where the car is. x and y
 // are places counted in cells: 1.5 is halfway between the second column and the third. column
 // and row are the nearest cell. hits counts the rows that fell in each cell, row by row like
-// the cells, and knocks the times the ECU heard knock in each. values are
-// { id, name, units, text, number }, the table's axes first.
+// the cells. values are { id, name, units, text, number }, the table's axes first.
+//
+// And when a table is shown, and whenever the knocks change:
+//   { type: "romKnocks", romNumber, table, version, marks }
+// version goes up by one with each, so one that arrives after a newer one is ignored. marks are
+// { column, row, count, latest }: one for each cell where knock was heard, with how many times,
+// and the latest few knocks as { when, values }, newest first.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -25,6 +30,7 @@ let trail = [];                 // { x, y, time }: where the car has been, oldes
 let lastTrace = null;           // the latest romTrace message for the table shown
 let lastTraceTime = 0;          // when it came, from Date.now()
 let axisIds = [];               // the logged values the table's axes follow, whose tiles are marked
+let lastKnocks = null;          // the latest romKnocks message, for whichever table it was for
 
 // A new table is shown: forget the last one's trace. key is "romNumber/name", or "" for a
 // switch or no table, which have nothing to trace. followed are the ids of the logged values
@@ -56,13 +62,23 @@ export function showTrace(message) {
   showValues(message.values);
 }
 
+// The knocks can come just before the table they're for is drawn, so they're kept whatever
+// table they're for, and marked once it's the one shown.
+export function showKnocks(message) {
+  // Two can be sent at about the same time, and arrive the wrong way round.
+  if (lastKnocks && message.version < lastKnocks.version) return;
+  lastKnocks = message;
+  markKnocks();
+}
+
 // Draws the trace over the grid again. The grid is drawn afresh after every change, which
 // takes the trace with it, so this runs after that too.
 export function drawTrace() {
+  // Knocks are marked even when no rows are coming in: after a drive, say.
+  markKnocks();
   if (!lastTrace) return;
   markCurrentCell();
   paintHeatMap();
-  markKnocks();
   drawTrail();
 }
 
@@ -103,24 +119,48 @@ function paintHeatMap() {
   }
 }
 
-// A red mark in each cell where the ECU heard knock, and how many times when the mouse is
-// over it.
+// A red mark in each cell where the ECU heard knock. With the mouse over it, each knock there:
+// when, and its values (engine speed, load, boost and so on).
 function markKnocks() {
-  const show = $("knockMarks").checked;
+  const isForThisTable = lastKnocks && `${lastKnocks.romNumber}/${lastKnocks.table}` === tracedTable;
+  const marks = isForThisTable && $("knockMarks").checked ? lastKnocks.marks : [];
+
+  // The mark for each cell, by "column/row".
+  const markIn = new Map();
+  for (const mark of marks) {
+    markIn.set(`${mark.column}/${mark.row}`, mark);
+  }
+
   for (const cell of $("romGrid").querySelectorAll('td[data-part="cells"]')) {
-    const knocks = lastTrace.knocks[Number(cell.dataset.row) * columns + Number(cell.dataset.col)] ?? 0;
+    const mark = markIn.get(`${cell.dataset.col}/${cell.dataset.row}`);
     // The cell's own hover text (what it was before a change, say) is saved in data-notes the
-    // first time, so each update starts from it and doesn't add the knock note twice.
+    // first time, so each update starts from it and doesn't add the knocks twice.
     if (cell.dataset.notes === undefined) cell.dataset.notes = cell.title;
     const notes = cell.dataset.notes ? [cell.dataset.notes] : [];
-    if (show && knocks > 0) {
+    if (mark) {
       cell.classList.add("knock");
-      notes.push(knocks === 1 ? "Knock heard here once" : `Knock heard here ${knocks} times`);
+      notes.push(describeKnocks(mark));
     } else {
       cell.classList.remove("knock");
     }
-    cell.title = notes.join(". ");
+    cell.title = notes.join("\n\n");
   }
+}
+
+// How many times knock was heard in a cell, and the latest few knocks, each with its values on
+// lines of their own.
+function describeKnocks(mark) {
+  const lines = [mark.count === 1 ? "Knock heard here once" : `Knock heard here ${mark.count} times`];
+  for (const knock of mark.latest) {
+    lines.push("", `At ${knock.when}:`);
+    for (const value of knock.values) {
+      lines.push(value.units ? `  ${value.name}: ${value.text} ${value.units}` : `  ${value.name}: ${value.text}`);
+    }
+  }
+  if (mark.count > mark.latest.length) {
+    lines.push("", `…and ${mark.count - mark.latest.length} earlier`);
+  }
+  return lines.join("\n");
 }
 
 // The line through where the car has been, each piece fainter the older it is.
@@ -198,17 +238,14 @@ export function setUpTrace() {
   $("heatMap").addEventListener("change", () => {
     if (lastTrace) paintHeatMap();
   });
-  $("knockMarks").addEventListener("change", () => {
-    if (lastTrace) markKnocks();
-  });
+  $("knockMarks").addEventListener("change", markKnocks);
   $("resetHeatMap").addEventListener("click", () => {
     send("rom.resetHeatMap");
-    // Cleared here straight away; SsmLogger's counts come with the next row.
+    // The heat map is cleared here straight away; SsmLogger's counts come with the next row.
+    // The knocks come back from SsmLogger cleared.
     if (lastTrace) {
       lastTrace.hits = lastTrace.hits.map(() => 0);
-      lastTrace.knocks = lastTrace.knocks.map(() => 0);
       paintHeatMap();
-      markKnocks();
     }
   });
   setInterval(() => {
