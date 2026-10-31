@@ -3,7 +3,7 @@ using SsmLogger.Trace;
 namespace SsmLogger.RomEditor;
 
 /// <summary>
-/// Follows the car across the table being shown on the ROM tab, and counts its heat map.
+/// Follows the car across the table being shown on the ROM tab, and counts its heat map and knocks.
 /// </summary>
 /// <remarks>
 /// Rows of values come in on the logger's reader thread (or the replay's), while the table
@@ -15,7 +15,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
 {
     private readonly object _lock = new();
     private TracedTable? _traced;           // null when no table is shown, or it's a switch
-    private IReadOnlyList<IReadOnlyList<LiveValue>> _replayedRows = []; // the rows of the logs being replayed
+    private IReadOnlyList<LogRows> _replayedLogs = []; // the logs being replayed
 
     /// <summary>
     /// Starts following the car across the table being shown. After a change to the same
@@ -66,7 +66,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
         {
             if (_traced is not null)
             {
-                _traced.Trace.ResetHits();
+                _traced.Trace.ResetCounts();
                 // While replaying, the heat map is just the logs, as it is for any table opened.
                 CountReplayedRows(_traced.Trace);
             }
@@ -99,32 +99,32 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
             {
                 point = trace.Locate(row);
             }
-            // The hits are copied: the next row changes them while this message waits to be sent.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
+            // The counts are copied: the next row changes them while this message waits to be sent.
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.Knocks.ToList(), trace.InTableOrder(row));
         }
         // Sent outside the lock, so a slow page can't hold up the next row.
         send(message);
     }
 
     /// <summary>
-    /// The rows of the logs opened for replaying, all counted in the heat map of each table
+    /// The logs opened for replaying, all their rows counted in the heat map of each table
     /// shown from now on. An empty list (the replay closed) starts the heat map again, for
     /// live values.
     /// </summary>
-    public void UseReplayedRows(IReadOnlyList<IReadOnlyList<LiveValue>> rows)
+    public void UseReplayedLogs(IReadOnlyList<LogRows> logs)
     {
         RomTraceMessage message;
         lock (_lock)
         {
-            _replayedRows = rows;
+            _replayedLogs = logs;
             if (_traced is null)
             {
                 return;
             }
-            _traced.Trace.ResetHits();
+            _traced.Trace.ResetCounts();
             CountReplayedRows(_traced.Trace);
             // Sent with no place and no values, so the page shows the new heat map straight away.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), []);
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), _traced.Trace.Knocks.ToList(), []);
         }
         send(message);
     }
@@ -132,9 +132,13 @@ internal sealed class OpenTableTrace(Action<RomMessage> send)
     // Only called while holding _lock.
     private void CountReplayedRows(TableTrace trace)
     {
-        foreach (IReadOnlyList<LiveValue> row in _replayedRows)
+        foreach (LogRows log in _replayedLogs)
         {
-            trace.Add(row);
+            trace.StartNewLog();
+            foreach (IReadOnlyList<LiveValue> row in log.Rows)
+            {
+                trace.Add(row);
+            }
         }
     }
 

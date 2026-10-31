@@ -210,7 +210,8 @@
           <div id="viewMenu" class="popup view-menu" hidden>
             <label class="switch" title="A line for each row above the table, and for each column to its left"><input id="showGraphs" type="checkbox" checked> Graphs</label>
             <label class="switch" title="Tint each cell by how often the car has been in it"><input id="heatMap" type="checkbox" checked> Heat map</label>
-            <button id="resetHeatMap" type="button">Reset heat map</button>
+            <label class="switch" title="A red mark in each cell where the ECU heard knock"><input id="knockMarks" type="checkbox" checked> Knock marks</label>
+            <button id="resetHeatMap" type="button" title="Start the heat map and the knock marks again">Reset heat map and knocks</button>
             <div id="compareViewChoice" hidden>
               <label for="compareView">Their table</label>
               <select id="compareView" title="Show the same table in the ROM being compared with">

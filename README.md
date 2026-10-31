@@ -138,17 +138,20 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
 
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a
-minute. **Heat map** tints each cell by how often the car has been in it, from opening the
-table until **Reset heat map** (both in the **View** menu). The latest values are in tiles along
-the bottom, the ones the axes follow first, with a blue edge.
+minute. **Heat map** tints each cell by how often the car has been in it, and
+**Knock marks** puts a red mark in the bottom left corner of each cell where the ECU heard
+knock (hover for how many times). Both count from opening the table until **Reset heat map
+and knocks** (all in the **View** menu). Knock is seen when a knock correction falls, or a
+knock count or signal goes up, so tick one of those to see the marks. The latest values are
+in tiles along the bottom, the ones the axes follow first, with a blue edge.
 
 **Replay logs**, in the side bar, plays logs from the log folder on the open table instead.
-Tick one or more and click **Replay**: the first one ticked plays, and the heat map has all of
-them. Along the bottom are play and pause, the speed (half speed to 8 times), and a slider to
-jump to any place in the log. **Back to live values** stops replaying. Old logs work too:
-SsmLogger finds each column's parameter by its name in logger.json. Up to 10 MB of logs
-(about 45 minutes) can be replayed at once. While replaying, the heat map is just the logs,
-so there's no **Reset heat map**.
+Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
+marks have all of them. Along the bottom are play and pause, the speed (half speed to 8
+times), and a slider to jump to any place in the log. **Back to live values** stops
+replaying. Old logs work too: SsmLogger finds each column's parameter by its name in
+logger.json. Up to 10 MB of logs (about 45 minutes) can be replayed at once. While
+replaying, the heat map is just the logs, so there's no **Reset heat map and knocks**.
 
 **Compare with...** opens a second ROM beside the open one. It's only read, never changed.
 Tables are matched by name. In the list, a table that differs has a purple dot after its name,
@@ -292,7 +295,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `SsmLogger.Core`  | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
 | `SsmLogger.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
 | `SsmLogger.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
-| `SsmLogger.Trace` | Follows the car across a ROM table from live values: where it is, and the heat map. Also whether two ways of writing units match. Uses nothing else. |
+| `SsmLogger.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `SsmLogger.Trace.Tests` | Tests for the trace. |
 | `SsmLogger.Replay` | Replays logs: reads a CSV log, and plays it like a video. No UI code. Uses Core and Trace. |
 | `SsmLogger.Replay.Tests` | Tests for the replay, with made-up logs. |
@@ -365,7 +368,9 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 
 | File                        | What it does                                                         |
 |-----------------------------|----------------------------------------------------------------------|
-| `TableTrace.cs`             | Where a row of live values puts the car in a table, and the heat map. |
+| `TableTrace.cs`             | Where live values put the car in a table, the heat map, the knocks.  |
+| `KnockWatcher.cs`           | Tells from the knock values when the ECU has just heard knock.       |
+| `LogRows.cs`                | The rows of one log, kept apart from the next log's.                 |
 | `AxisPosition.cs`           | Where a value falls along an axis, between two of its labels.        |
 | `UnitsMatch.cs`             | Whether a logged value's units are the ones a table uses.          |
 | `LiveValue.cs`              | One live value: its parameter, units, and value.                     |

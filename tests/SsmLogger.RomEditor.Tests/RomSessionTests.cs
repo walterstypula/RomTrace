@@ -535,6 +535,7 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(LastTable.RomNumber, trace.RomNumber);
         Assert.Equal(new TracePoint(1.5, 0.75, 2, 1), trace.Position);
         Assert.Equal([0, 0, 0, 0, 0, 1], trace.Hits);
+        Assert.Equal([0, 0, 0, 0, 0, 0], trace.Knocks);
         // The axes' values first, then the rest.
         Assert.Equal(["P1", "P2", "P9"], trace.Values.Select(value => value.Id));
     }
@@ -576,7 +577,7 @@ public sealed class RomSessionTests : IDisposable
     {
         await OpenTimingAsync();
 
-        _session.UseReplayedRows([LiveRow(load: 0.5, speed: 1000), LiveRow(load: 0.5, speed: 1000), LiveRow(load: 1.5, speed: 2000)]);
+        _session.UseReplayedLogs([new LogRows([LiveRow(load: 0.5, speed: 1000), LiveRow(load: 0.5, speed: 1000)]), new LogRows([LiveRow(load: 1.5, speed: 2000)])]);
         Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
 
         _session.ShowReplayedValues(LiveRow(load: 0.5, speed: 1000));
@@ -595,8 +596,39 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal([2, 0, 0, 0, 0, 1], LastTrace.Hits);
 
         // Closing the replay starts the heat map again, for live values.
-        _session.UseReplayedRows([]);
+        _session.UseReplayedLogs([]);
         Assert.Equal([0, 0, 0, 0, 0, 0], LastTrace.Hits);
+    }
+
+    [Fact]
+    public async Task KnocksInReplayedLogs_AreMarkedWhereTheyWereHeard_AndAReset_KeepsThem()
+    {
+        await OpenTimingAsync();
+        List<LiveValue> before = LiveRow(load: 0.5, speed: 1000);
+        before.Add(new LiveValue("P20", "Knock Correction", "degrees", "0", 0));
+        List<LiveValue> knocking = LiveRow(load: 1.5, speed: 2000);
+        knocking.Add(new LiveValue("P20", "Knock Correction", "degrees", "-1.4", -1.4));
+
+        _session.UseReplayedLogs([new LogRows([before, knocking])]);
+        Assert.Equal([0, 0, 0, 0, 0, 1], LastTrace.Knocks);
+
+        await _session.RunAsync(new RomCommand("rom.resetHeatMap"));
+        _session.ShowReplayedValues(before);
+        Assert.Equal([0, 0, 0, 0, 0, 1], LastTrace.Knocks);
+    }
+
+    [Fact]
+    public async Task ALogStartingWithTheCorrectionPulled_IsntAKnock_AfterTheLogBefore()
+    {
+        await OpenTimingAsync();
+        List<LiveValue> endOfFirst = LiveRow(load: 0.5, speed: 1000);
+        endOfFirst.Add(new LiveValue("P20", "Knock Correction", "degrees", "0", 0));
+        List<LiveValue> startOfSecond = LiveRow(load: 1.5, speed: 2000);
+        startOfSecond.Add(new LiveValue("P20", "Knock Correction", "degrees", "-1.4", -1.4));
+
+        _session.UseReplayedLogs([new LogRows([endOfFirst]), new LogRows([startOfSecond])]);
+
+        Assert.Equal([0, 0, 0, 0, 0, 0], LastTrace.Knocks);
     }
 
     [Fact]

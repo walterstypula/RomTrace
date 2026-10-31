@@ -25,6 +25,7 @@
   --selected: #1e3a6e;         /* picked cells in the ROM grid */
   --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
   --differs: #c084fc;          /* values and tables that differ from the ROM being compared with */
+  --knock: #ef4444;            /* the mark in a cell where the ECU heard knock */
   --shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
@@ -919,12 +920,19 @@ main.rom { grid-template-columns: auto 1fr; }
    --heat (1 for the most visited cell). */
 .rom-grid .heat { background: rgb(248 113 113 / calc(var(--heat) * 0.4)); }
 
+/* Where the ECU heard knock: a red mark in the cell's bottom left corner, with a dark edge so
+   it stands out on the heat map's red tint. It's drawn as a background image, so it shows over
+   the tint and leaves the top corners to the other marks. */
+.rom-grid .knock {
+  background-image: linear-gradient(45deg, var(--knock) 9px, var(--bg) 9px 11px, transparent 11px);
+}
+
 /* A light ring around the cell the car is nearest to now. */
 .rom-grid .trace-cell { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.6); }
 
 /* Picked cells have plain text, so it can be read on the blue. This rule comes after the
-   ones above so it wins. */
-.rom-grid .selected { background: var(--selected); color: var(--text); }
+   ones above so it wins. Only the colour is set, so a knock mark stays. */
+.rom-grid .selected { background-color: var(--selected); color: var(--text); }
 
 /* The active cell (where typing goes) has a quiet grey outline, which turns blue while the
    grid has the focus, so it shows when the keys will go there. :focus rather than

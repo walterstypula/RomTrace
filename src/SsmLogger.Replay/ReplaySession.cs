@@ -65,10 +65,10 @@ public sealed class ReplaySession : IDisposable
     public event Action<IReadOnlyList<LiveValue>>? RowReplayed;
 
     /// <summary>
-    /// Every row of every log just opened, for the heat map. An empty list when the replay is
-    /// closed.
+    /// Every log just opened, with all its rows, for the heat map and the knock marks. An empty
+    /// list when the replay is closed.
     /// </summary>
-    public event Action<IReadOnlyList<IReadOnlyList<LiveValue>>>? LogsChanged;
+    public event Action<IReadOnlyList<LogRows>>? LogsChanged;
 
     /// <summary>
     /// Whether logs are open for replaying. Safe to ask from any thread.
@@ -220,16 +220,16 @@ public sealed class ReplaySession : IDisposable
         _status = $"Replaying {runs[0].File}.";
         if (runs.Count > 1)
         {
-            _status += $" The heat map has all {runs.Count} logs.";
+            _status += $" The heat map and knock marks have all {runs.Count} logs.";
         }
         _logger.LogInformation("Replaying {Files}", string.Join(", ", files));
 
-        var allRows = new List<IReadOnlyList<LiveValue>>();
+        var logs = new List<LogRows>();
         foreach (LoggedRun run in runs)
         {
-            allRows.AddRange(run.Rows);
+            logs.Add(new LogRows(run.Rows));
         }
-        Tell(LogsChanged, allRows);
+        Tell(LogsChanged, logs);
         ShowCurrentRow();
         StartTicking();
         ListLogFiles(); // a log may have been written meanwhile

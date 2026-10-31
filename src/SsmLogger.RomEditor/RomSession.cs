@@ -16,7 +16,7 @@ namespace SsmLogger.RomEditor;
 ///
 /// Commands run one at a time (_gate), so the fields need no other lock. Rows of live and
 /// replayed values come in on other threads (<see cref="ShowLiveValues"/>,
-/// <see cref="ShowReplayedValues"/> and <see cref="UseReplayedRows"/>), and go straight to
+/// <see cref="ShowReplayedValues"/> and <see cref="UseReplayedLogs"/>), and go straight to
 /// <see cref="OpenTableTrace"/>, which has a lock of its own; each row is answered with a
 /// <see cref="RomTraceMessage"/>.
 /// </remarks>
@@ -83,16 +83,16 @@ public sealed class RomSession
 
     /// <summary>
     /// The same for a row of a log being replayed. It isn't counted in the heat map, which
-    /// already has every row of the logs opened (see <see cref="UseReplayedRows"/>).
+    /// already has every row of the logs opened (see <see cref="UseReplayedLogs"/>).
     /// </summary>
     public void ShowReplayedValues(IReadOnlyList<LiveValue> row) => _trace.ShowRow(row, countInHeatMap: false);
 
     /// <summary>
-    /// The rows of the logs opened for replaying, all counted in the heat map of each table
+    /// The logs opened for replaying, all their rows counted in the heat map of each table
     /// shown from now on. An empty list (the replay closed) starts the heat map again, for
     /// live values.
     /// </summary>
-    public void UseReplayedRows(IReadOnlyList<IReadOnlyList<LiveValue>> rows) => _trace.UseReplayedRows(rows);
+    public void UseReplayedLogs(IReadOnlyList<LogRows> logs) => _trace.UseReplayedLogs(logs);
 
     /// <summary>
     /// Every message for the UI goes through here.

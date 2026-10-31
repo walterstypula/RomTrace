@@ -62,7 +62,8 @@ using var replaySession = new ReplaySession(
 
 // Every row of live values also goes to the ROM tab, to show where the car is in the open
 // table. While logs are being replayed, the table follows them instead. (A row read just as a
-// replay opens can still get through. It's one row, and does no harm.)
+// replay opens can still get through. It's one row, and can add at most one heat map hit
+// or knock mark.)
 session.RowShown += row =>
 {
     if (!replaySession.IsOpen)
@@ -71,7 +72,7 @@ session.RowShown += row =>
     }
 };
 replaySession.RowReplayed += romSession.ShowReplayedValues;
-replaySession.LogsChanged += romSession.UseReplayedRows;
+replaySession.LogsChanged += romSession.UseReplayedLogs;
 
 // wwwroot and appsettings.json are found next to SsmLogger itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions

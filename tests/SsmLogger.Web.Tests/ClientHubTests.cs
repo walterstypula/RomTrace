@@ -243,7 +243,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     public void OnlyRows_AndTheTraceThatGoesWithThem_CanBeSkipped()
     {
         Assert.True(ClientHub.CanSkip(new RowMessage([], [], 10)));
-        Assert.True(ClientHub.CanSkip(new RomTraceMessage(1, "Timing", null, [], [])));
+        Assert.True(ClientHub.CanSkip(new RomTraceMessage(1, "Timing", null, [], [], [])));
         Assert.False(ClientHub.CanSkip(new ErrorMessage("Title", "Text")));
         Assert.False(ClientHub.CanSkip(new RomErrorMessage("Title", "Text")));
     }

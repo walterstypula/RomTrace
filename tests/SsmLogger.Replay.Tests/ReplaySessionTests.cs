@@ -12,7 +12,7 @@ public sealed class ReplaySessionTests : IDisposable
     private readonly ReplaySession _session;
     private readonly ConcurrentQueue<ReplayMessage> _sent = new();
     private readonly ConcurrentQueue<IReadOnlyList<LiveValue>> _rowsReplayed = new();
-    private IReadOnlyList<IReadOnlyList<LiveValue>>? _logsChanged;
+    private IReadOnlyList<LogRows>? _logsChanged;
 
     public ReplaySessionTests()
     {
@@ -27,7 +27,7 @@ public sealed class ReplaySessionTests : IDisposable
         _session = new ReplaySession(() => _folder, () => definitions);
         _session.Send += _sent.Enqueue;
         _session.RowReplayed += _rowsReplayed.Enqueue;
-        _session.LogsChanged += rows => _logsChanged = rows;
+        _session.LogsChanged += logs => _logsChanged = logs;
     }
 
     public void Dispose()
@@ -132,8 +132,9 @@ public sealed class ReplaySessionTests : IDisposable
         Assert.Equal(["first.csv", "second.csv"], LastState.Open);
         Assert.Equal(2000, LastState.DurationMs);
         Assert.NotNull(_logsChanged);
-        Assert.Equal(5, _logsChanged.Count);
-        Assert.Equal("P8", _logsChanged[0][0].Id);
+        Assert.Equal(2, _logsChanged.Count); // kept apart, one for each log
+        Assert.Equal(5, _logsChanged.Sum(log => log.Rows.Count));
+        Assert.Equal("P8", _logsChanged[0].Rows[0][0].Id);
         Assert.Equal(1000, LastSpeedReplayed); // the first row shows straight away
     }
 

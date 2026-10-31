@@ -1,13 +1,15 @@
 // The trace on the ROM table, from live values or a log being replayed: where the car is
 // now, where it has been in the last half minute (a line that fades), and how often it has
-// been in each cell (the heat map). Along the bottom, the latest values, each in a tile.
+// been in each cell (the heat map), and where the ECU heard knock (a mark in the cell). Along
+// the bottom, the latest values, each in a tile.
 //
 // From SsmLogger, for every row of values while a table is shown:
-//   { type: "romTrace", romNumber, table, position, hits, values }
+//   { type: "romTrace", romNumber, table, position, hits, knocks, values }
 // position is { x, y, column, row }, or null when the row doesn't say where the car is. x and y
 // are places counted in cells: 1.5 is halfway between the second column and the third. column
 // and row are the nearest cell. hits counts the rows that fell in each cell, row by row like
-// the cells. values are { id, name, units, text, number }, the table's axes first.
+// the cells, and knocks the times the ECU heard knock in each. values are
+// { id, name, units, text, number }, the table's axes first.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -60,6 +62,7 @@ export function drawTrace() {
   if (!lastTrace) return;
   markCurrentCell();
   paintHeatMap();
+  markKnocks();
   drawTrail();
 }
 
@@ -97,6 +100,26 @@ function paintHeatMap() {
     } else {
       cell.classList.remove("heat");
     }
+  }
+}
+
+// A red mark in each cell where the ECU heard knock, and how many times when the mouse is
+// over it.
+function markKnocks() {
+  const show = $("knockMarks").checked;
+  for (const cell of $("romGrid").querySelectorAll('td[data-part="cells"]')) {
+    const knocks = lastTrace.knocks[Number(cell.dataset.row) * columns + Number(cell.dataset.col)] ?? 0;
+    // The cell's own hover text (what it was before a change, say) is saved in data-notes the
+    // first time, so each update starts from it and doesn't add the knock note twice.
+    if (cell.dataset.notes === undefined) cell.dataset.notes = cell.title;
+    const notes = cell.dataset.notes ? [cell.dataset.notes] : [];
+    if (show && knocks > 0) {
+      cell.classList.add("knock");
+      notes.push(knocks === 1 ? "Knock heard here once" : `Knock heard here ${knocks} times`);
+    } else {
+      cell.classList.remove("knock");
+    }
+    cell.title = notes.join(". ");
   }
 }
 
@@ -175,12 +198,17 @@ export function setUpTrace() {
   $("heatMap").addEventListener("change", () => {
     if (lastTrace) paintHeatMap();
   });
+  $("knockMarks").addEventListener("change", () => {
+    if (lastTrace) markKnocks();
+  });
   $("resetHeatMap").addEventListener("click", () => {
     send("rom.resetHeatMap");
     // Cleared here straight away; SsmLogger's counts come with the next row.
     if (lastTrace) {
       lastTrace.hits = lastTrace.hits.map(() => 0);
+      lastTrace.knocks = lastTrace.knocks.map(() => 0);
       paintHeatMap();
+      markKnocks();
     }
   });
   setInterval(() => {
