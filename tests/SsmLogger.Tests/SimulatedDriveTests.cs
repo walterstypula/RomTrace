@@ -7,16 +7,16 @@ public class SimulatedDriveTests
     // Every tenth of a second through one whole drive.
     private static IEnumerable<DriveState> WholeDrive()
     {
-        for (double seconds = 0; seconds < SimulatedDrive.CycleSeconds; seconds += 0.1)
+        for (double seconds = 0; seconds < SimulatedDrive.AroundTown.CycleSeconds; seconds += 0.1)
         {
-            yield return SimulatedDrive.At(seconds);
+            yield return SimulatedDrive.AroundTown.At(seconds);
         }
     }
 
     [Fact]
     public void StartsAtIdle()
     {
-        DriveState start = SimulatedDrive.At(1);
+        DriveState start = SimulatedDrive.AroundTown.At(1);
 
         Assert.InRange(start.EngineSpeed, 750, 850);
         Assert.Equal(0, start.Throttle);
@@ -58,7 +58,7 @@ public class SimulatedDriveTests
     [Fact]
     public void CuttingTheFuelWhenCoastingInGear()
     {
-        DriveState coasting = SimulatedDrive.At(50); // coasting down in fifth
+        DriveState coasting = SimulatedDrive.AroundTown.At(50); // coasting down in fifth
 
         Assert.Equal(0, coasting.Throttle);
         Assert.Equal(5, coasting.Gear);
@@ -67,17 +67,167 @@ public class SimulatedDriveTests
     }
 
     [Fact]
-    public void GoesRoundAgain()
+    public void GoesRoundAgain_EachTimeALittleDifferent()
     {
-        // 27 seconds in is the full-throttle pull. (Some values also wobble with the time itself,
-        // and the engine keeps warming up, so only the drive's own values are the same.)
-        DriveState first = SimulatedDrive.At(27);
-        DriveState second = SimulatedDrive.At(27 + SimulatedDrive.CycleSeconds);
+        // 27 seconds in is the full-throttle pull. The throttle, gear and rpm are the same each
+        // time round; the boost is a little different.
+        DriveState first = SimulatedDrive.AroundTown.At(27);
+        DriveState second = SimulatedDrive.AroundTown.At(27 + SimulatedDrive.AroundTown.CycleSeconds);
 
         Assert.Equal(first.Throttle, second.Throttle, precision: 6);
         Assert.Equal(first.Gear, second.Gear);
         Assert.Equal(first.EngineSpeed, second.EngineSpeed, precision: 6);
-        Assert.Equal(first.ManifoldPressure, second.ManifoldPressure, precision: 6);
+        Assert.NotEqual(first.ManifoldPressure, second.ManifoldPressure);
+        Assert.Equal(first.ManifoldPressure, second.ManifoldPressure, tolerance: 0.05);
+    }
+
+    // Every tenth of a second through three times round a drive, so the changes from one time
+    // round to the next are in it too.
+    private static IEnumerable<DriveState> ThreeTimesRound(SimulatedDrive drive)
+    {
+        for (double seconds = 0; seconds < 3 * drive.CycleSeconds; seconds += 0.1)
+        {
+            yield return drive.At(seconds);
+        }
+    }
+
+    public static TheoryData<string> DriveNames()
+    {
+        var names = new TheoryData<string>();
+        foreach (SimulatedDrive drive in SimulatedDrive.All)
+        {
+            names.Add(drive.Name);
+        }
+        return names;
+    }
+
+    private static SimulatedDrive DriveNamed(string name) => SimulatedDrive.All.Single(drive => drive.Name == name);
+
+    [Theory]
+    [MemberData(nameof(DriveNames))]
+    public void EveryDrive_StaysWithinWhatAnEngineDoes(string name)
+    {
+        foreach (DriveState state in ThreeTimesRound(DriveNamed(name)))
+        {
+            Assert.InRange(state.EngineSpeed, 700, 7100);
+            Assert.InRange(state.Throttle, 0, 100);
+            Assert.InRange(state.VehicleSpeed, 0, 200);
+            Assert.InRange(state.ManifoldPressure, 0.2, 2.3);
+            Assert.InRange(state.AirFuelRatio, 10.5, 20);
+            Assert.InRange(state.InjectorDuty, 0, 100);
+            Assert.InRange(state.KnockCorrection, -3, 0);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(DriveNames))]
+    public void KnockIsPulledInWholeSteps_OnlyAtFullThrottle(string name)
+    {
+        foreach (DriveState state in ThreeTimesRound(DriveNamed(name)))
+        {
+            double steps = state.KnockCorrection / -0.35;
+            Assert.Equal(Math.Round(steps), steps, precision: 6);
+            // -0 equals 0 to Assert.Equal, but would show on screen as "-0".
+            Assert.False(double.IsNegative(state.KnockCorrection) && state.KnockCorrection == 0);
+            if (state.Throttle < 80)
+            {
+                Assert.Equal(0, state.KnockCorrection);
+            }
+        }
+    }
+
+    [Fact]
+    public void FourthGearPulls_StayInFourth_FromLowRpmToTheTop_WithNoKnock()
+    {
+        List<DriveState> drive = ThreeTimesRound(SimulatedDrive.FourthGearPulls).ToList();
+
+        Assert.All(drive, state => Assert.Equal(4, state.Gear));
+        Assert.Contains(drive, state => state.Throttle == 100 && state.EngineSpeed < 2600);
+        Assert.Contains(drive, state => state.Throttle == 100 && state.EngineSpeed > 6600);
+        Assert.All(drive, state => Assert.Equal(0, state.KnockCorrection));
+    }
+
+    [Fact]
+    public void FourthGearPullsWithKnock_KnockInTheMiddle_AndMoreUpTop_AtADifferentRpmEachTime()
+    {
+        SimulatedDrive drive = SimulatedDrive.FourthGearPullsWithKnock;
+        List<DriveState> pulls = ThreeTimesRound(drive).ToList();
+
+        Assert.Contains(pulls, state => state.KnockCorrection == -1.4 && state.EngineSpeed < 4200);
+        Assert.Contains(pulls, state => state.KnockCorrection == -2.8 && state.EngineSpeed > 5000);
+
+        // The second time round and the third knock at different rpm.
+        Assert.True(Math.Abs(FirstKnockRpm(drive, timeRound: 1) - FirstKnockRpm(drive, timeRound: 2)) > 100);
+    }
+
+    // Where the knock first comes on in one time round of the drive.
+    private static double FirstKnockRpm(SimulatedDrive drive, int timeRound)
+    {
+        double start = timeRound * drive.CycleSeconds;
+        for (double seconds = start; seconds < start + drive.CycleSeconds; seconds += 0.05)
+        {
+            DriveState state = drive.At(seconds);
+            if (state.KnockCorrection < 0)
+            {
+                return state.EngineSpeed;
+            }
+        }
+        Assert.Fail($"No knock in time round {timeRound}.");
+        return 0;
+    }
+
+    [Fact]
+    public void AfterTheKnock_TheTimingComesBackAStepAtATime()
+    {
+        // The first time round of the pulls with knock: once past the midrange knock, the
+        // correction climbs back to 0 one step at a time as the rpm goes up.
+        SimulatedDrive drive = SimulatedDrive.FourthGearPullsWithKnock;
+        var corrections = new List<double>();
+        for (double seconds = 0; seconds < drive.CycleSeconds; seconds += 0.01)
+        {
+            DriveState state = drive.At(seconds);
+            if (state.Throttle == 100 && state.EngineSpeed > 3900 && state.EngineSpeed < 4400
+                && (corrections.Count == 0 || corrections[^1] != state.KnockCorrection))
+            {
+                corrections.Add(state.KnockCorrection);
+            }
+        }
+
+        Assert.Equal([-1.4, -1.05, -0.7, -0.35, 0], corrections.Select(c => Math.Round(c, 2)));
+    }
+
+    [Fact]
+    public void PartThrottlePulls_MakeAboutHalfTheBoost()
+    {
+        List<DriveState> drive = ThreeTimesRound(SimulatedDrive.FourthGearPartThrottle).ToList();
+
+        Assert.All(drive, state => Assert.InRange(state.Throttle, 0, 70));
+        Assert.InRange(drive.Max(state => state.ManifoldPressure), 1.35, 1.6);
+    }
+
+    [Fact]
+    public void ThirdGearLeanAtTheTop_GoesLeanAndKnocksNearTheRevLimit()
+    {
+        List<DriveState> fullThrottle = ThreeTimesRound(SimulatedDrive.ThirdGearLeanAtTheTop)
+            .Where(state => state.Throttle == 100).ToList();
+
+        Assert.All(fullThrottle, state => Assert.Equal(3, state.Gear));
+        DriveState middle = fullThrottle.First(state => state.EngineSpeed > 4000);
+        DriveState top = fullThrottle.First(state => state.EngineSpeed > 6800);
+        Assert.InRange(middle.AirFuelRatio, 10.5, 11.5);
+        Assert.InRange(top.AirFuelRatio, 12.5, 13.5);
+        Assert.True(top.ManifoldPressure > middle.ManifoldPressure); // the boost creeps up
+        Assert.Contains(fullThrottle, state => state.KnockCorrection < 0 && state.EngineSpeed > 6000);
+    }
+
+    [Fact]
+    public void FifthGearPulls_KnockAtLowRpm_WhereTheTurboSpools()
+    {
+        List<DriveState> drive = ThreeTimesRound(SimulatedDrive.FifthGearFromLowRpm).ToList();
+
+        Assert.All(drive, state => Assert.Equal(5, state.Gear));
+        Assert.Contains(drive, state => state.Throttle == 100 && state.EngineSpeed < 1900);
+        Assert.All(drive.Where(state => state.KnockCorrection < 0), state => Assert.InRange(state.EngineSpeed, 2500, 3900));
     }
 
     [Theory]
@@ -110,7 +260,7 @@ public class SimulatedDriveTests
     [InlineData("Boost Control Duty", "%")]          // boost, but not a pressure
     public void ValueFor_ANameItDoesNotKnow_IsNull(string name, string units)
     {
-        Assert.Null(SimulatedValues.ValueFor(name, units, SimulatedDrive.At(0)));
+        Assert.Null(SimulatedValues.ValueFor(name, units, SimulatedDrive.AroundTown.At(0)));
     }
 
     [Fact]
@@ -118,7 +268,7 @@ public class SimulatedDriveTests
     {
         // Near idle, from one tenth of a second to the next, the timing never jumps by more than
         // a few degrees. (Higher up, shutting the throttle does make it jump, as on a real car.)
-        DriveState previous = SimulatedDrive.At(0);
+        DriveState previous = SimulatedDrive.AroundTown.At(0);
         foreach (DriveState state in WholeDrive().Skip(1))
         {
             if (state.EngineSpeed < 1500 && previous.EngineSpeed < 1500)

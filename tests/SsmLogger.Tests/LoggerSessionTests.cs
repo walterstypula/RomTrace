@@ -13,7 +13,7 @@ namespace SsmLogger.Tests;
 /// </summary>
 public sealed class LoggerSessionTests : IDisposable
 {
-    private const string Simulator = "Simulator (no car needed)";
+    private const string Simulator = "Simulator: around town";
 
     // Each test gets a folder of its own, standing in for .ssmlogger, with the made-up logger.json in it.
     private readonly string _folder = Directory.CreateTempSubdirectory("SsmLoggerSession").FullName;
@@ -66,13 +66,34 @@ public sealed class LoggerSessionTests : IDisposable
         File.WriteAllText(loggerJson, File.ReadAllText(loggerJson).Replace("\"Test Speed\"", "\"Engine Speed\""));
         var ecu = new SimulatedEcuConnection(() => 27);
         using LoggerSession session = CreateSession();
-        session.OpenSimulator = () => ecu;
+        session.OpenSimulator = _ => ecu;
 
         await session.RunAsync(new Command("connect", Cable: Simulator));
 
         byte[] raw = ecu.ReadAddresses([0x104, 0x105]);
         double rpm = (raw[0] * 256 + raw[1]) / 8.0; // the made-up formula, x/8
-        Assert.Equal(SimulatedDrive.At(27).EngineSpeed, rpm, tolerance: 0.125);
+        Assert.Equal(SimulatedDrive.AroundTown.At(27).EngineSpeed, rpm, tolerance: 0.125);
+    }
+
+    [Fact]
+    public async Task EachSimulatedDrive_IsACable_ThatConnectsToThatDrive()
+    {
+        using LoggerSession session = CreateSession();
+        SimulatedDrive? opened = null;
+        session.OpenSimulator = drive =>
+        {
+            opened = drive;
+            return new SimulatedEcuConnection(() => 0, drive);
+        };
+        await session.RunAsync(new Command("refreshCables"));
+        foreach (SimulatedDrive drive in SimulatedDrive.All)
+        {
+            Assert.Contains($"Simulator: {drive.Name}", LastState().Cables);
+        }
+
+        await session.RunAsync(new Command("connect", Cable: "Simulator: 4th gear pulls with knock"));
+
+        Assert.Same(SimulatedDrive.FourthGearPullsWithKnock, opened);
     }
 
     [Fact]
@@ -712,7 +733,7 @@ public sealed class LoggerSessionTests : IDisposable
         await session.SendStateAsync();
 
         StateMessage state = LastState();
-        Assert.DoesNotContain(Simulator, state.Cables);
+        Assert.DoesNotContain(state.Cables, cable => cable.StartsWith("Simulator"));
         Assert.DoesNotContain("simulator", state.Status);
     }
 
@@ -738,7 +759,7 @@ public sealed class LoggerSessionTests : IDisposable
 
         await session.RunAsync(new Command("refreshCables"));
 
-        Assert.DoesNotContain(Simulator, LastState().Cables);
+        Assert.DoesNotContain(LastState().Cables, cable => cable.StartsWith("Simulator"));
     }
 
     [Fact]
@@ -823,7 +844,7 @@ public sealed class LoggerSessionTests : IDisposable
         await UntickEverythingAsync(session);
 
         string[] messages = logs.Entries.Where(e => e.Level == LogLevel.Information).Select(e => e.Message).ToArray();
-        Assert.Contains(messages, m => m.StartsWith("Connecting to Simulator (no car needed)"));
+        Assert.Contains(messages, m => m.StartsWith("Connecting to Simulator: around town"));
         Assert.Contains(messages, m => m.StartsWith("Connected to ROM ID "));
         Assert.Contains("Started reading 1 parameters (fast polling on)", messages);
         Assert.Contains(messages, m => m.StartsWith("Stopped reading after "));
@@ -857,7 +878,7 @@ public sealed class LoggerSessionTests : IDisposable
     {
         var ecu = new EcuThatCanStopAnswering();
         using LoggerSession session = CreateSession();
-        session.OpenSimulator = () => ecu;
+        session.OpenSimulator = _ => ecu;
         await StartReadingAsync(session);
         await WaitForRowsAsync(3);
 
@@ -1062,7 +1083,7 @@ public sealed class LoggerSessionTests : IDisposable
         TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
         var ecu = new EcuThatCanStopAnswering();
         using LoggerSession session = CreateSession();
-        session.OpenSimulator = () => ecu;
+        session.OpenSimulator = _ => ecu;
         await StartReadingAsync(session);
         await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
         ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
@@ -1144,7 +1165,7 @@ public sealed class LoggerSessionTests : IDisposable
         // In sample-logger.json, E101 is at 0xFF1000 on ROM AAAAAAAAAA, and at 0xFF2000 on
         // ROM BBBBBBBBBB.
         using LoggerSession session = CreateSession();
-        session.OpenSimulator = () => new EcuWithRomId("AAAAAAAAAA");
+        session.OpenSimulator = _ => new EcuWithRomId("AAAAAAAAAA");
         await session.RunAsync(new Command("connect", Cable: Simulator));
         ParameterInfo onFirstCar = Assert.Single(LastState().Parameters, p => p.Name == "Test Float Value");
         await session.RunAsync(new Command("select", Key: onFirstCar.Key, On: true));
@@ -1153,7 +1174,7 @@ public sealed class LoggerSessionTests : IDisposable
         await session.RunAsync(new Command("disconnect"));
 
         var otherCar = new EcuWithRomId("BBBBBBBBBB");
-        session.OpenSimulator = () => otherCar;
+        session.OpenSimulator = _ => otherCar;
         await session.RunAsync(new Command("connect", Cable: Simulator));
         Assert.False(LastState().Reading); // so it's the profile that ticks it
         await session.RunAsync(new Command("loadProfile", Name: "Track day"));
@@ -1188,7 +1209,7 @@ public sealed class LoggerSessionTests : IDisposable
     {
         TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
         using LoggerSession session = CreateSession();
-        session.OpenSimulator = () => throw new IOException("Nothing answered.");
+        session.OpenSimulator = _ => throw new IOException("Nothing answered.");
         await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
         ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
         await session.RunAsync(new Command("select", Key: level.Key, On: true));

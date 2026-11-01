@@ -225,9 +225,10 @@ public sealed class LoggerSession : IDisposable
         (path, parameters) => new CsvLogWriter(path, parameters);
 
     /// <summary>
-    /// For tests: what the Simulator cable connects to. They swap it for one that stops answering.
+    /// For tests: what a Simulator cable connects to, given that cable's drive. They swap it for one
+    /// that stops answering.
     /// </summary>
-    internal Func<IEcuConnection> OpenSimulator { get; set; } = () => new SimulatedEcuConnection();
+    internal Func<SimulatedDrive, IEcuConnection> OpenSimulator { get; set; } = drive => new SimulatedEcuConnection(drive);
 
     /// <summary>
     /// Does one command. Only RunAsync calls this, while it holds _gate.
@@ -403,7 +404,11 @@ public sealed class LoggerSession : IDisposable
 
         if (_settings.ShowSimulator)
         {
-            cables.Add(new Cable("Simulator (no car needed)", () => OpenSimulator()));
+            // One for each pretend drive, so the one to log is picked like a cable.
+            foreach (SimulatedDrive drive in SimulatedDrive.All)
+            {
+                cables.Add(new Cable($"Simulator: {drive.Name}", () => OpenSimulator(drive)));
+            }
         }
 
         _cables = cables;

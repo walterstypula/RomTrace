@@ -59,7 +59,7 @@ public abstract record UiMessage(string Type);
 /// Everything the UI shows, sent whenever any of it changes. The UI just redraws from it.
 /// </summary>
 public sealed record StateMessage(
-    IReadOnlyList<string> Cables,           // for the Cable list, e.g. "COM3", "Simulator (no car needed)"
+    IReadOnlyList<string> Cables,           // for the Cable list, e.g. "COM3", "Simulator: 4th gear pulls"
     IReadOnlyList<string> Ports,            // COM ports, for the device Port list
     IReadOnlyList<string> DeviceTypes,      // from the plugins, for the Device list
     string? Ecu,                            // e.g. "ROM ID: 2F12785206", or null when not connected

@@ -26,13 +26,25 @@ here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with
 LoggerXmlToJson tool, and put it in `.ssmlogger` in your home folder, or in another folder
 you add in [Settings](#settings).
 
-No car? Pick **Simulator (no car needed)** in the Cable list. It pretends to be an ECU on a
-minute-long drive, round and round: idle, pulling away, a full-throttle pull in third (with
-boost and a little knock), cruising, coasting and stopping. Engine speed, throttle, road speed,
-boost, temperatures, airflow, load, timing, knock, A/F, injector duty, battery and gear follow
-the drive, each in its own units; anything else just drifts up and down. It's there in a
-Debug build; in a Release build, turn it on with `"showSimulator": true` in
-[settings.json](#settings).
+No car? Pick one of the **Simulator** drives in the Cable list. It pretends to be an ECU on
+that drive, round and round:
+
+- **around town**: idle, pulling away, a full-throttle pull in third (with a little knock),
+  cruising, coasting and stopping, about a minute.
+- **4th gear pulls**: full throttle in fourth from 2500 to 6700 rpm, with no knock.
+- **4th gear pulls with knock**: the same, with knock around 3700 rpm and more above 5000.
+- **4th gear part-throttle pulls**: two-thirds throttle, about half the boost.
+- **3rd gear pulls, lean at the top**: the boost creeps up and the A/F goes lean past 5000 rpm,
+  and it knocks near the top (7000 rpm).
+- **5th gear pulls from low rpm**: a slow pull from 1800 rpm that knocks as the turbo spools.
+
+Each pull is a little different from the one before: the knock comes a little higher or lower
+in the rpm, and the boost peaks a little higher or lower. The ECU takes timing for knock in
+steps of 0.35°, and gives it back over the next few hundred rpm. Engine speed, throttle, road
+speed, boost, temperatures, airflow, load, timing, knock correction, A/F, injector duty,
+battery and gear follow the drive, each in its own units; anything else just drifts up and
+down. The simulator is there in a Debug build; in a Release build, turn it on with
+`"showSimulator": true` in [settings.json](#settings).
 
 1. Click the connection button at the top right (it says **Not connected**), pick your cable and
    click **Connect**. The button then shows the ECU's ID and a green dot, on both tabs.
@@ -284,7 +296,7 @@ The Cable list shows:
 - **J2534 devices** (Windows only), for pass-thru cables like the Tactrix OpenPort 2.0.
   These are found through the registry entries their driver installers create
   (`PassThruSupport.04.04`).
-- **The simulator.**
+- **The simulator**, one entry for each of its drives.
 
 Most J2534 drivers are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL. That's
 why SsmLogger is built as x86 on Windows. Windows also shows a 32-bit program only the
@@ -344,7 +356,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `SerialEcuConnection.cs`    | Sends packets through a COM port at 4800 baud.                       |
 | `J2534EcuConnection.cs`     | Sends packets through a J2534 cable, using the `J2534` library.      |
 | `SimulatedEcuConnection.cs` | A fake ECU for testing at your desk.                                 |
-| `SimulatedDrive.cs`         | The fake ECU's pretend drive, second by second.                      |
+| `SimulatedDrive.cs`         | The fake ECU's pretend drives, second by second.                     |
 | `SimulatedValues.cs`        | Matches a parameter to the pretend drive by its name, in its units.  |
 | `ParameterDatabase.cs`      | Reads `logger.json` to find out what can be logged and where it is.  |
 | `ILogParameter.cs`          | Anything you can tick and log: an ECU parameter or a device value.   |

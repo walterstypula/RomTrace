@@ -79,9 +79,9 @@ public sealed class AppSettings
     public bool FastPolling { get; set; } = true;
 
     /// <summary>
-    /// Offer "Simulator (no car needed)" in the Cable list. On by default in a Debug build,
-    /// off in a Release build. Read again on Refresh and Save. Only in settings.json, not in the
-    /// Settings window.
+    /// Offer the simulator's drives ("Simulator: 4th gear pulls" and so on) in the Cable list. On
+    /// by default in a Debug build, off in a Release build. Read again on Refresh and Save. Only
+    /// in settings.json, not in the Settings window.
     /// </summary>
     public bool ShowSimulator { get; set; } = ShowSimulatorByDefault;
 

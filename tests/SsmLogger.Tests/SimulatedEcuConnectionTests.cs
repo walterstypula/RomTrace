@@ -24,7 +24,7 @@ public class SimulatedEcuConnectionTests
         double seconds = 30;
         var ecu = new SimulatedEcuConnection(() => seconds);
         ecu.Describe([EngineSpeed, CoolantC, CoolantF, Boost, Timing, Unknown]);
-        DriveState state = SimulatedDrive.At(seconds);
+        DriveState state = SimulatedDrive.AroundTown.At(seconds);
 
         Assert.Equal(state.EngineSpeed, ReadValue(ecu, EngineSpeed), tolerance: 0.25);   // one raw step is 0.25 rpm
         Assert.Equal(state.CoolantTemperature, ReadValue(ecu, CoolantC), tolerance: 0.5);
@@ -57,7 +57,7 @@ public class SimulatedEcuConnectionTests
         ecu.StartFastPolling(EngineSpeed.Addresses.ToList());
         double rpm = EngineSpeed.Convert(ecu.ReadNextFastPoll());
 
-        Assert.Equal(SimulatedDrive.At(seconds).EngineSpeed, rpm, tolerance: 0.25);
+        Assert.Equal(SimulatedDrive.AroundTown.At(seconds).EngineSpeed, rpm, tolerance: 0.25);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class SimulatedEcuConnectionTests
         var ecu = new SimulatedEcuConnection(() => 27);
         ecu.Describe([falling]);
 
-        Assert.Equal(SimulatedDrive.At(27).EngineSpeed, ReadValue(ecu, falling), tolerance: 0.25);
+        Assert.Equal(SimulatedDrive.AroundTown.At(27).EngineSpeed, ReadValue(ecu, falling), tolerance: 0.25);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class SimulatedEcuConnectionTests
         var ecu = new SimulatedEcuConnection(() => 27);
         ecu.Describe([fourBytes]);
 
-        Assert.Equal(SimulatedDrive.At(27).EngineSpeed, ReadValue(ecu, fourBytes), tolerance: 0.001);
+        Assert.Equal(SimulatedDrive.AroundTown.At(27).EngineSpeed, ReadValue(ecu, fourBytes), tolerance: 0.001);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class SimulatedEcuConnectionTests
         var ecu = new SimulatedEcuConnection(() => 27);
         ecu.Describe([EngineSpeed, overlapping]);
 
-        Assert.Equal(SimulatedDrive.At(27).EngineSpeed, ReadValue(ecu, EngineSpeed), tolerance: 0.25);
+        Assert.Equal(SimulatedDrive.AroundTown.At(27).EngineSpeed, ReadValue(ecu, EngineSpeed), tolerance: 0.25);
     }
 
     [Fact]

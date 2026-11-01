@@ -13,6 +13,7 @@ namespace SsmLogger.Core;
 /// </remarks>
 public sealed class SimulatedEcuConnection : IEcuConnection
 {
+    private readonly SimulatedDrive _drive;
     private readonly Func<double> _secondsSinceStart;
     private int[]? _fastPollAddresses; // null unless fast polling
 
@@ -21,8 +22,10 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     // it half filled.
     private Dictionary<int, Parameter> _parameterAt = [];
 
-    public SimulatedEcuConnection()
+    /// <param name="drive">the pretend drive to follow; the one around town if none is given</param>
+    public SimulatedEcuConnection(SimulatedDrive? drive = null)
     {
+        _drive = drive ?? SimulatedDrive.AroundTown;
         Stopwatch clock = Stopwatch.StartNew();
         _secondsSinceStart = () => clock.Elapsed.TotalSeconds;
     }
@@ -31,8 +34,9 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     /// For tests: a pretend ECU whose time is whatever <paramref name="secondsSinceStart"/> says,
     /// so a test can look at any moment of the drive.
     /// </summary>
-    public SimulatedEcuConnection(Func<double> secondsSinceStart)
+    public SimulatedEcuConnection(Func<double> secondsSinceStart, SimulatedDrive? drive = null)
     {
+        _drive = drive ?? SimulatedDrive.AroundTown;
         _secondsSinceStart = secondsSinceStart;
     }
 
@@ -50,7 +54,7 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     public void Describe(IEnumerable<Parameter> parameters)
     {
         var parameterAt = new Dictionary<int, Parameter>();
-        DriveState anyMoment = SimulatedDrive.At(0);
+        DriveState anyMoment = _drive.At(0);
         foreach (Parameter parameter in parameters)
         {
             // A switch is one bit of a byte other switches share, so it's left to the wave.
@@ -110,7 +114,7 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     private byte[] MakeValues(IReadOnlyList<int> addresses)
     {
         double seconds = _secondsSinceStart();
-        DriveState state = SimulatedDrive.At(seconds);
+        DriveState state = _drive.At(seconds);
         Dictionary<int, Parameter> parameterAt = _parameterAt;
 
         // Each parameter's bytes, worked out once even when it has several addresses.
