@@ -59,7 +59,7 @@ public sealed class SimulatedDrive
     public const double Atmosphere = 1.013;
 
     // One part of the drive: how long it lasts, the gear, and the rpm and throttle at its start
-    // and end. With the clutch down (in neutral, changing gear, or letting it out to pull away)
+    // and end. With the clutch down (in neutral, changing gear, braking, or letting it out)
     // the road speed doesn't follow the rpm, so those parts give it too.
     private sealed record Part(double Seconds, int Gear, double RpmFrom, double RpmTo, double ThrottleFrom, double ThrottleTo,
         bool ClutchDown = false, double SpeedFrom = 0, double SpeedTo = 0);
@@ -98,7 +98,7 @@ public sealed class SimulatedDrive
 
     // Must stay above the drives: they're built from it, in order down the file, when this
     // class is first used.
-    private static readonly EngineTune Stock = new(PeakBoost: 0.95, BoostPerThousandRpmAtTop: -0.05, LeanAtTop: 0, Knock: []);
+    private static readonly EngineTune Stock = new(PeakBoost: 0.95, BoostPerThousandRpmAtTop: -0.15, LeanAtTop: 0, Knock: []);
 
     /// <summary>
     /// About a minute: idle, pull away through the gears, cruise, a full-throttle pull in third
@@ -159,7 +159,7 @@ public sealed class SimulatedDrive
     /// </summary>
     public static SimulatedDrive FifthGearFromLowRpm { get; } = new("5th gear pulls from low rpm",
         PullsIn(gear: 5, fromRpm: 1800, toRpm: 5500, seconds: 12, throttle: 100),
-        Stock with { Knock = [new(2700, 3300, 2.1)] });
+        Stock with { Knock = [new(2900, 3300, 2.1)] });
 
     /// <summary>
     /// Every drive, for the Cable list, the one around town first.
@@ -167,18 +167,30 @@ public sealed class SimulatedDrive
     public static IReadOnlyList<SimulatedDrive> All { get; } =
         [AroundTown, FourthGearPulls, FourthGearPullsWithKnock, FourthGearPartThrottle, ThirdGearLeanAtTheTop, FifthGearFromLowRpm];
 
-    // Pulls in one gear, over and over: cruise, open the throttle, pull up through the rpm, lift
-    // off, and slow down in gear on the brakes to where it started.
+    // Pulls in one gear, over and over, the way a log of pulls looks: a moment rolling along,
+    // the throttle opened all at once, the pull, then lift off, clutch in and brake, and clutch
+    // out again just below the rpm the pull starts from. Little happens before the pull.
     private static Part[] PullsIn(int gear, double fromRpm, double toRpm, double seconds, double throttle)
     {
-        double cruiseRpm = fromRpm - 300;
+        // Lifting off, the car slows the engine a little before the clutch goes in.
+        double liftRpm = toRpm - 150;
+        double liftSpeed = liftRpm / RpmPerKmh[gear];
+        // Rolling along a little below the pull's start, so the rpm is already climbing when the
+        // throttle opens.
+        double rollingRpm = fromRpm - 100;
+        double rollingSpeed = rollingRpm / RpmPerKmh[gear];
         return
         [
-            new(5, gear, cruiseRpm, cruiseRpm + 100, 18, 18),          // cruise
-            new(1, gear, cruiseRpm + 100, fromRpm, 18, throttle),      // open the throttle
-            new(seconds, gear, fromRpm, toRpm, throttle, throttle),    // the pull
-            new(1, gear, toRpm, toRpm - 300, 0, 0),                    // lift off
-            new(9, gear, toRpm - 300, cruiseRpm, 0, 0),                // slow down, fuel cut off
+            new(1.5, gear, rollingRpm, fromRpm, 20, 20),            // rolling along
+            new(0.3, gear, fromRpm, fromRpm, 20, throttle),         // open the throttle
+            new(seconds, gear, fromRpm, toRpm, throttle, throttle), // the pull
+            new(0.4, gear, toRpm, liftRpm, 0, 0),                   // lift off, fuel cut off
+            new(1.5, gear, liftRpm, IdleRpm, 0, 0,                  // clutch in: the engine drops to idle
+                ClutchDown: true, SpeedFrom: liftSpeed, SpeedTo: liftSpeed),
+            new(6, gear, IdleRpm, IdleRpm, 0, 0,                    // brake, about as hard as road tyres allow
+                ClutchDown: true, SpeedFrom: liftSpeed, SpeedTo: rollingSpeed),
+            new(0.8, gear, IdleRpm, rollingRpm, 5, 20,              // clutch out
+                ClutchDown: true, SpeedFrom: rollingSpeed, SpeedTo: rollingSpeed),
         ];
     }
 
@@ -215,7 +227,7 @@ public sealed class SimulatedDrive
         double eased = through * through * (3 - 2 * through);
         double rpm = Between(part.RpmFrom, part.RpmTo, eased);
         double throttle = Between(part.ThrottleFrom, part.ThrottleTo, eased);
-        if (part.Gear == 0 && part.RpmTo == IdleRpm)
+        if (part.ClutchDown && part.RpmTo == IdleRpm)
         {
             rpm += 15 * Math.Sin(seconds * 3); // an idling engine hunts a little
         }
@@ -224,9 +236,9 @@ public sealed class SimulatedDrive
             ? Between(part.SpeedFrom, part.SpeedTo, eased)
             : rpm / RpmPerKmh[part.Gear];
 
-        // Shut throttle while the car drives the engine (in gear, clutch up): the ECU cuts the
-        // fuel, as a real one does.
-        bool fuelCut = throttle < 1 && !part.ClutchDown && rpm > 1300;
+        // Shut throttle well above idle: the ECU cuts the fuel, as a real one does, until the
+        // engine is nearly back to idle.
+        bool fuelCut = throttle < 1 && rpm > 1300;
 
         double pressure = ManifoldPressure(rpm, throttle, fuelCut, wobble);
         double load = 1.25 * pressure;
@@ -266,7 +278,7 @@ public sealed class SimulatedDrive
         {
             return withoutBoost;
         }
-        double spooledUp = Math.Clamp((rpm - 2400) / 1100, 0, 1);
+        double spooledUp = Math.Clamp((rpm - 2600) / 1400, 0, 1);
         double atTop = _tune.BoostPerThousandRpmAtTop * Math.Max(0, (rpm - 4500) / 1000);
         double peak = _tune.PeakBoost + 0.03 * wobble;
         return withoutBoost + boostWanted * (peak * spooledUp + atTop);

@@ -38,6 +38,9 @@ that drive, round and round:
   and it knocks near the top (7000 rpm).
 - **5th gear pulls from low rpm**: a slow pull from 1800 rpm that knocks as the turbo spools.
 
+Each pull goes like a real one: a moment rolling along, the throttle opened all at once, the
+pull, then lift off, clutch in and brake back to the start for the next one. Boost comes in by about 4000 rpm and tapers off near the top.
+
 Each pull is a little different from the one before: the knock comes a little higher or lower
 in the rpm, and the boost peaks a little higher or lower. The ECU takes timing for knock in
 steps of 0.35°, and gives it back over the next few hundred rpm. Engine speed, throttle, road

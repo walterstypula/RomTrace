@@ -91,6 +91,15 @@ public class SimulatedDriveTests
         }
     }
 
+    // Every tenth of a second through the first time round a drive.
+    private static IEnumerable<DriveState> OneTimeRound(SimulatedDrive drive)
+    {
+        for (double seconds = 0; seconds < drive.CycleSeconds; seconds += 0.1)
+        {
+            yield return drive.At(seconds);
+        }
+    }
+
     public static TheoryData<string> DriveNames()
     {
         var names = new TheoryData<string>();
@@ -145,6 +154,76 @@ public class SimulatedDriveTests
         Assert.Contains(drive, state => state.Throttle == 100 && state.EngineSpeed < 2600);
         Assert.Contains(drive, state => state.Throttle == 100 && state.EngineSpeed > 6600);
         Assert.All(drive, state => Assert.Equal(0, state.KnockCorrection));
+    }
+
+    [Fact]
+    public void Pulls_StartWithLittleBefore_AndTheThrottleOpenedAllAtOnce()
+    {
+        SimulatedDrive drive = SimulatedDrive.FourthGearPulls;
+        var fullThrottleSeconds = 0.0;
+        double? firstOpening = null;
+        double? firstFull = null;
+        for (double seconds = 0; seconds < drive.CycleSeconds; seconds += 0.01)
+        {
+            DriveState state = drive.At(seconds);
+            if (state.Throttle == 100)
+            {
+                fullThrottleSeconds += 0.01;
+                firstFull ??= seconds;
+            }
+            if (state.Throttle > 20)
+            {
+                firstOpening ??= seconds;
+            }
+        }
+
+        // The rest is lifting off, braking and getting going again, which takes a few seconds.
+        Assert.True(fullThrottleSeconds > drive.CycleSeconds / 3, $"{fullThrottleSeconds} s of {drive.CycleSeconds} s at full throttle");
+        Assert.InRange(firstFull!.Value - firstOpening!.Value, 0, 0.35);
+        Assert.InRange(firstOpening.Value, 1, 2); // a moment rolling along first, not a long cruise
+    }
+
+    [Fact]
+    public void LiftingOff_GoesStraightToVacuum_WithTheFuelCut()
+    {
+        DriveState[] drive = OneTimeRound(SimulatedDrive.FourthGearPulls).ToArray();
+        int lastFull = Array.FindLastIndex(drive, state => state.Throttle == 100);
+        DriveState lifted = drive[lastFull + 1];
+
+        Assert.True(lifted.ManifoldPressure < 1, $"{lifted.ManifoldPressure} bar just after lifting off");
+        Assert.Equal(20, lifted.AirFuelRatio);
+    }
+
+    [Theory]
+    [MemberData(nameof(DriveNames))]
+    public void EveryDrive_JoinsUp_WithNoJumpsInRpmOrSpeed(string name)
+    {
+        // Every hundredth of a second. The fastest real changes are the engine dropping to idle
+        // with the clutch in (about 60 rpm a step) and braking (about 0.3 km/h a step), so a
+        // bigger jump means two parts of the drive don't meet. The throttle is left out: lifting
+        // off is meant to be all at once.
+        SimulatedDrive drive = DriveNamed(name);
+        DriveState previous = drive.At(0);
+        for (double seconds = 0.01; seconds < 3 * drive.CycleSeconds; seconds += 0.01)
+        {
+            DriveState state = drive.At(seconds);
+            Assert.InRange(Math.Abs(state.EngineSpeed - previous.EngineSpeed), 0, 100);
+            Assert.InRange(Math.Abs(state.VehicleSpeed - previous.VehicleSpeed), 0, 1);
+            previous = state;
+        }
+    }
+
+    [Fact]
+    public void AFullThrottlePull_BoostsByTheMidrange_AndTapersAtTheTop()
+    {
+        // The first time round has no wobble, so the ranges can be tight.
+        DriveState[] pull = OneTimeRound(SimulatedDrive.FourthGearPulls)
+            .Where(state => state.Throttle == 100).ToArray();
+        DriveState midrange = pull.First(state => state.EngineSpeed > 4200);
+        DriveState top = pull.Last();
+
+        Assert.InRange(midrange.ManifoldPressure, 1.85, 2.0);
+        Assert.InRange(top.ManifoldPressure, 1.55, 1.8);
     }
 
     [Fact]
