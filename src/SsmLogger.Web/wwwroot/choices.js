@@ -54,7 +54,7 @@ export function setUpTabButtons() {
 // Shows the live values the way last picked, and calls useView with each new pick.
 export function setUpViewButtons(useView) {
   let view = loadSetting("liveView");
-  if (view !== "tiles" && view !== "gauges") view = "table";
+  if (view !== "table" && view !== "gauges") view = "tiles";
 
   const buttons = document.querySelectorAll("[data-view-choice]");
   markPressed(buttons, button => button.dataset.viewChoice === view);

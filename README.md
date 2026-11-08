@@ -51,11 +51,13 @@ down. The simulator is there in a Debug build; in a Release build, turn it on wi
 
 1. Click the connection button at the top right (it says **Not connected**), pick your cable and
    click **Connect**. The button then shows the ECU's ID and a green dot, on both tabs.
-2. Tick the parameters you want. Their values update live on screen straight away. You can
-   tick and untick parameters at any time. A value that comes in more than one units, like a
-   temperature in C and F, is one row: pick the units from its list, even while it's ticked.
-   **Ticked only** hides the rest. **Tiles** shows
-   the values as big tiles instead of a table, and **Gauges** as round dials. A dial's scale
+2. Click **Parameters** to open the list, and tick the ones you want. Their values update live
+   on screen straight away. You can tick and untick parameters at any time. A value that comes
+   in more than one units, like a temperature in C and F, is one row: pick the units from its
+   list, even while it's ticked. **Ticked only** hides the rest. Click **Parameters** again to
+   give the values the whole window. **Tiles** shows each value as a big number over a line of
+   how it has moved lately, sized to fill the window without scrolling. **Table** shows them
+   as rows, and **Gauges** as round dials. A dial's scale
    comes from logger.json when it gives one; otherwise it runs from the lowest to the highest
    value seen. Each value shows its lowest and highest since the ticks or units last changed;
    **Reset min/max** starts them again. The page keeps them, so reloading it starts them
@@ -98,8 +100,8 @@ The **ROM** tab in the top bar opens a ROM file, changes its tables, and saves i
 file. It doesn't flash the car. Live values keep coming in while it's showing.
 
 On the left is a side bar: the ROM, its tables, the ROM to compare with, and logs to replay.
-Each part folds shut by its heading, and the arrow at the top folds the whole bar away to give
-the table more room. Above the table is one row of tools, with **View** for what's drawn. The
+Each part folds shut by its heading (Compare and Replay logs start folded), and the arrow at the
+top folds the whole bar away to give the table more room. Above the table is one row of tools, with **View** for what's drawn. The
 **i** button next to the table's name shows what the table is for, when its definition says.
 
 It needs the ECU definitions, which aren't included here. Convert RomRaider's ECU definitions

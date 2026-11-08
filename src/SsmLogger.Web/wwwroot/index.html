@@ -65,7 +65,7 @@
   </header>
 
   <main id="loggerTab" role="tabpanel">
-    <section id="parametersPane">
+    <section id="parametersPane" hidden>
       <div class="pane-head">
         <h2>Parameters</h2>
         <span id="tickedCount" class="muted"></span>
@@ -83,9 +83,9 @@
       <ul id="parameters"></ul>
     </section>
 
-    <section id="livePane">
+    <section id="livePane" aria-label="Live values">
       <div class="pane-head">
-        <h2>Live values</h2>
+        <button id="parametersToggle" type="button" aria-expanded="false" aria-controls="parametersPane">Parameters</button>
         <span class="spacer"></span>
         <button id="resetMinMax" type="button" title="Start the min and max again from the next values">Reset min/max</button>
         <div class="view" role="group" aria-label="Show live values as">
@@ -129,7 +129,7 @@
           <div id="romTables"></div>
         </details>
 
-        <details class="side-part" open>
+        <details id="comparePart" class="side-part">
           <summary>Compare</summary>
           <p id="compareRomInfo" class="muted"></p>
           <div class="toolbar">
@@ -138,7 +138,7 @@
           </div>
         </details>
 
-        <details class="side-part" open>
+        <details id="replayPart" class="side-part">
           <summary>Replay logs</summary>
           <div id="replayLogs" title="Tick the logs to replay. The first one ticked plays; the heat map has them all."></div>
           <div class="toolbar">
@@ -290,13 +290,11 @@
   </div>
 
   <footer class="statusbar">
-    <div class="toolbar">
-      <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
-      <span id="recording" class="rec" hidden>● REC</span>
-      <span class="spacer"></span>
-      <button id="openLogFolder" disabled>Open log folder</button>
-    </div>
-    <div class="status"><span id="status"></span><span id="rate" class="badge" hidden></span></div>
+    <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
+    <span id="recording" class="rec" hidden>● REC</span>
+    <span id="status" class="muted"></span>
+    <span id="rate" class="badge" hidden></span>
+    <button id="openLogFolder" disabled>Open log folder</button>
   </footer>
 
   <dialog id="settingsDialog">

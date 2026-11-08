@@ -24,6 +24,9 @@ const compareNotes = {
 };
 
 export function renderRomState(state) {
+  // Comparing carries on over a page reload, so its part opens to show Stop comparing. Only
+  // when it starts, so the user can still fold it.
+  if (state.compare !== null && !romState?.compare) $("comparePart").open = true;
   romState = state;
   const rom = state.rom;
   const idle = !state.busy;

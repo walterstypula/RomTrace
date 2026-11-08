@@ -23,6 +23,9 @@ export function renderReplayState(message) {
   state = message;
   if (state.open.join("\n") !== openBefore) clearTrail();
   const replaying = state.open.length > 0;
+  // A replay carries on over a page reload, so its part opens to show Back to live values. Only
+  // when it starts, so the user can still fold it.
+  if (replaying && openBefore === "") $("replayPart").open = true;
   // While replaying, the heat map is the logs, so there's nothing to reset.
   $("resetHeatMap").hidden = replaying;
   drawLogList();

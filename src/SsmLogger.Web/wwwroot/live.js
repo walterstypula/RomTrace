@@ -3,9 +3,11 @@
 
 import { $ } from "./dom.js";
 import { makeGauge, showOnDial } from "./gauges.js";
+import { fitGrid } from "./fitGrid.js";
+import { makeTrend, drawTrend, trendLength } from "./trend.js";
 
 let shown = null;                // the parameters being read (state.shown), or null before the first state
-let liveView = "table";          // how to show them: "table", "tiles" or "gauges"
+let liveView = "tiles";          // how to show them: "table", "tiles" or "gauges"
 let shownSignature = "";         // which live values are on screen, so they're only rebuilt when they change
 let shownView = "";              // and how they're shown
 let liveCells = [];              // where each live value, and its min and max, go; in the order of shown
@@ -13,6 +15,12 @@ let lastValues = [];             // the latest row's values, to fill in again wh
 let lastNumbers = [];            // and the same values as numbers, for the gauges
 let lowest = [];                 // each value's lowest so far, as { number, text }; see rememberLowestAndHighest
 let highest = [];                // and its highest
+let recent = [];                 // each value's latest numbers, oldest first, for the line behind its tile
+
+// Fits the tiles or gauges to the room they have again whenever that changes.
+export function setUpLive() {
+  new ResizeObserver(fitCellsToPane).observe($("live"));
+}
 
 // Shows these parameters' live values (state.shown). Called with every state.
 export function renderLive(shownNow) {
@@ -37,6 +45,7 @@ export function showRow(message) {
   lastValues = message.values;
   lastNumbers = message.numbers;
   rememberLowestAndHighest(lastValues, lastNumbers);
+  rememberRecent(lastNumbers);
   showValues();
   $("rate").textContent = `${message.rowsPerSecond.toFixed(1)} rows/s`;
   $("rate").hidden = false;
@@ -54,6 +63,7 @@ function redraw() {
     lastNumbers = [];
     lowest = [];
     highest = [];
+    recent = [];
   }
   shownSignature = signature;
   shownView = liveView;
@@ -62,7 +72,7 @@ function redraw() {
   if (shown.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "Tick some parameters to see their live values here.";
+    empty.textContent = "Click Parameters and tick some to see their live values here.";
     $("live").replaceChildren(empty);
   } else if (liveView === "tiles") {
     $("live").replaceChildren(makeTiles());
@@ -71,10 +81,19 @@ function redraw() {
   } else {
     $("live").replaceChildren(makeTable());
   }
+  fitCellsToPane();
 
   // After switching views, show the latest values again straight away. When reading has
   // stopped, no new row will come to fill them in.
   showValues();
+}
+
+// Tiles look best wide, and gauges nearly square. A table just takes the room its rows need.
+function fitCellsToPane() {
+  const grid = $("live").firstElementChild;
+  if (grid === null) return;
+  if (grid.classList.contains("tiles")) fitGrid(grid, $("live"), 2);
+  if (grid.classList.contains("gauges")) fitGrid(grid, $("live"), 1.1);
 }
 
 // Fills in each value, and its lowest and highest, from what's been seen so far.
@@ -85,6 +104,18 @@ function showValues() {
     cells.lowest.textContent = lowest[i]?.text ?? "–";
     cells.highest.textContent = highest[i]?.text ?? "–";
     if (cells.dial) showOnDial(cells.dial, shown[i], lastNumbers[i], lowest[i], highest[i]);
+    if (cells.trendLine && recent[i]) drawTrend(cells.trendLine, recent[i]);
+  });
+}
+
+// Keeps the latest numbers for each value, dropping the oldest once there are enough for the
+// line. A row with no reading for a value adds nothing to its line.
+function rememberRecent(numbers) {
+  numbers.forEach((number, i) => {
+    if (number === null) return;
+    if (recent[i] === undefined) recent[i] = [];
+    recent[i].push(number);
+    if (recent[i].length > trendLength) recent[i].shift();
   });
 }
 
@@ -146,14 +177,17 @@ function makeTiles() {
     name.textContent = p.name;
     name.title = p.name; // the whole name, when it's too long for the tile
     const value = document.createElement("div");
+    value.className = "reading";
     value.append(cells.value, cells.unit);
     const minMax = document.createElement("div");
     minMax.className = "minmax";
     minMax.append("min ", cells.lowest, " · max ", cells.highest);
+    const trend = makeTrend();
+    cells.trendLine = trend.querySelector("polyline");
 
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.append(name, value, minMax);
+    tile.append(trend, name, value, minMax);
     tiles.append(tile);
   }
   return tiles;

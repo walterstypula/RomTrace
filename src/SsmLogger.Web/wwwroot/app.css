@@ -26,12 +26,18 @@
   --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
   --differs: #c084fc;          /* values and tables that differ from the ROM being compared with */
   --knock: #ef4444;            /* the mark in a cell where the ECU heard knock */
+  --reading: #22c7ff;          /* the big live numbers, and the dials */
   --shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
 /* ---- The page ---- */
 
-* { box-sizing: border-box; }
+/* Where something does need to scroll, like a big table, its scroll bars stay out of the way. */
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
 
 /* Hidden means hidden, even for something whose class sets how it's shown (like .badge). */
 [hidden] { display: none !important; }
@@ -329,10 +335,15 @@ main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(260px, 2fr) 3fr;
-  gap: 16px;
-  padding: 16px;
+  gap: 10px;
+  padding: 10px;
 }
+
+/* The live values have the window, until the Parameters button opens the list beside them. */
+#loggerTab { display: flex; }
+#parametersPane { flex: 0 1 420px; min-width: 300px; }
+#livePane { flex: 1 1 400px; min-width: 0; }
+#parametersToggle[aria-expanded="true"] { background: var(--panel-alt); border-color: var(--accent); }
 
 section {
   display: flex;
@@ -347,6 +358,7 @@ section {
 
 .pane-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -358,7 +370,7 @@ h2 { font-size: 14px; font-weight: 600; margin: 0; }
 /* ---- Parameter list ---- */
 
 #filter { flex: 1; min-width: 8em; }
-#profile { flex: 1; min-width: 11em; }
+#profile { flex: 1; min-width: 8em; }
 
 #parameters {
   flex: 1;
@@ -430,11 +442,17 @@ tbody tr:nth-child(even) { background: var(--panel-alt); }
 
 .unit { color: var(--muted); font-size: 12px; margin-left: 4px; }
 
-.tiles {
+/* Tiles and gauges share out the whole pane; the page works out --columns and --rows. They only
+   scroll when there are too many to read at the smallest size, --smallest. */
+.tiles, .gauges {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 1), minmax(var(--smallest), 1fr));
   gap: 10px;
+  height: 100%;
 }
+.tiles { --smallest: 72px; }
+.gauges { --smallest: 150px; }
 
 .tile {
   padding: 10px 12px;
@@ -453,6 +471,39 @@ tbody tr:nth-child(even) { background: var(--panel-alt); }
 
 .tile .number { font-size: 26px; }
 
+/* The live tiles: a big bright number over a line of how it has moved lately. Everything is
+   sized from the tile itself (cqh and cqw are percentages of its height and width), so the number
+   grows to fill whatever room the tile gets. */
+.tiles .tile {
+  position: relative;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 10px;
+}
+.tiles .tile > :not(.trend) { position: relative; } /* in front of the line */
+.tiles .reading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: safe center; /* a reading too long to fit loses its end, never its first digit */
+  gap: 2cqw;
+  white-space: nowrap;
+}
+.tiles .number {
+  font-size: min(44cqh, 13cqw);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--reading);
+}
+.tiles .unit { margin: 0; font-size: max(12px, min(14cqh, 5cqw)); }
+.tiles .tile .minmax { margin: 0; }
+
+.trend { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trend polyline { fill: none; stroke: var(--reading); stroke-width: 1.5; opacity: 0.35; }
+
 /* The lowest and highest values: there to glance at, so smaller and quieter than the value. */
 .minmax {
   color: var(--muted);
@@ -470,22 +521,24 @@ td.minmax { width: 6em; }
 }
 
 /* Round dials. The value sits in the middle of the arc, and the arc's two ends are labelled
-   underneath it. */
-.gauges {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px;
-}
-
+   underneath it. The dial is as big as the gauge has room for: its width, or its height less
+   the lines of text (62px), times 1.154 because a dial is that much wider than it is high. */
 .gauge {
-  padding: 10px 12px;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-alt);
   text-align: center;
 }
+.gauge > .dial, .gauge > .scale { width: min(100%, calc((100cqh - 62px) * 1.154)); }
 
 .gauge .name, .gauge .minmax {
+  width: 100%;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
@@ -493,11 +546,11 @@ td.minmax { width: 6em; }
   text-overflow: ellipsis;
 }
 
-.dial { position: relative; max-width: 160px; margin: 4px auto 0; }
+.dial { position: relative; container-type: inline-size; flex: none; margin-top: 4px; }
 .dial svg { display: block; width: 100%; height: auto; }
 .dial path { fill: none; stroke-width: 10; }
 .dial .track { stroke: var(--border); }
-.dial .fill { stroke: var(--accent); stroke-dasharray: 0 100; }
+.dial .fill { stroke: var(--reading); stroke-dasharray: 0 100; }
 /* The lowest and highest seen, as short lines across the arc. */
 .dial .mark { stroke: var(--text); stroke-width: 2.5; }
 
@@ -510,14 +563,14 @@ td.minmax { width: 6em; }
   justify-content: center;
 }
 
-.dial .number { font-size: 24px; }
+.dial .number { font-size: 19cqw; font-weight: 500; color: var(--reading); }
 .dial .unit { margin-left: 0; }
 
 .gauge .scale {
   display: flex;
+  flex: none;
   justify-content: space-between;
-  max-width: 160px;
-  margin: -6px auto 2px;
+  margin: -6px 0 2px;
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -528,12 +581,14 @@ td.minmax { width: 6em; }
 /* ---- Status bar ---- */
 
 .statusbar {
-  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 16px;
   background: var(--panel);
   border-top: 1px solid var(--border);
 }
-
-.statusbar .toolbar { margin-bottom: 6px; }
 
 .rec {
   color: var(--rec);
@@ -543,6 +598,9 @@ td.minmax { width: 6em; }
 }
 
 @keyframes blink { 50% { opacity: 0.35; } }
+
+/* A long status, like the path of a log file, wraps in its own space. */
+#status { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 .status {
   display: flex;
@@ -679,9 +737,10 @@ main.rom { grid-template-columns: auto 1fr; }
 
 #romInfo { margin: 6px 0 8px; font-size: 12px; overflow-wrap: anywhere; } /* a long path wraps */
 
-/* A long list scrolls by itself, so the parts below it stay in reach. */
+/* A long list scrolls by itself, so the parts below it stay in reach. It leaves room (530px) for
+   the rest of the page, so the side bar itself doesn't need to scroll. */
 #romTables {
-  max-height: 50vh;
+  max-height: max(120px, calc(100vh - 530px));
   overflow: auto;
   border-top: 1px solid var(--border);
 }
@@ -1010,7 +1069,11 @@ input.cell-editor {
 /* ---- Narrow windows: the panes go one above the other ---- */
 
 @media (max-width: 700px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  #loggerTab { flex-direction: column; }
+  #parametersPane { flex: 1 1 0; }
+  #livePane { flex: 1 1 0; }
+  main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
+  #romSidebar { width: auto; }
 }
 
 /* Someone who asked their computer for less movement doesn't get the blinking or sliding. */

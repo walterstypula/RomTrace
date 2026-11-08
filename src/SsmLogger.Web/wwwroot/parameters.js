@@ -7,6 +7,16 @@ import { send } from "./connection.js";
 let parametersSignature = "";    // which parameters are in the list, so it's only rebuilt when they change
 let parameterRows = [];          // one per value in the list, with its checkbox and units; see makeParameterRows
 
+// The Parameters button opens and closes the list. It starts closed, so the live values have the
+// whole window.
+export function setUpParametersButton() {
+  $("parametersToggle").onclick = () => {
+    const opening = $("parametersPane").hidden;
+    $("parametersPane").hidden = !opening;
+    $("parametersToggle").setAttribute("aria-expanded", String(opening));
+  };
+}
+
 export function renderParameters(state) {
   const list = $("parameters");
   const signature = state.parameters.map(p => p.key).join("\n");

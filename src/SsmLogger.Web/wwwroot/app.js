@@ -15,8 +15,8 @@
 import { $ } from "./dom.js";
 import { connect, send, quit } from "./connection.js";
 import { setUpViewButtons, setUpTabButtons } from "./choices.js";
-import { renderParameters, applyFilter } from "./parameters.js";
-import { renderLive, useLiveView, resetMinMax, showRow } from "./live.js";
+import { renderParameters, applyFilter, setUpParametersButton } from "./parameters.js";
+import { renderLive, useLiveView, resetMinMax, showRow, setUpLive } from "./live.js";
 import { renderProfiles, setUpProfileButtons } from "./profiles.js";
 import { openSettings, setUpSettingsDialog } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
@@ -168,6 +168,8 @@ $("quit").onclick = () => {
 
 setUpPopups();
 setUpPopup($("connectionChip"), $("connectionPanel"));
+setUpLive();
+setUpParametersButton();
 setUpViewButtons(useLiveView);
 setUpProfileButtons();
 setUpSettingsDialog();
