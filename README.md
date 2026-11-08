@@ -57,7 +57,7 @@ down. The simulator is there in a Debug build; in a Release build, turn it on wi
    list, even while it's ticked. **Ticked only** hides the rest. Click **Parameters** again to
    give the values the whole window. **Tiles** shows each value as a big number over a line of
    how it has moved lately, sized to fill the window without scrolling. **Table** shows them
-   as rows, and **Gauges** as round dials. A dial's scale
+   as rows, and **Gauges** as round dials, with evenly spaced ticks to read them against. A dial's scale
    comes from logger.json when it gives one; otherwise it runs from the lowest to the highest
    value seen. Each value shows its lowest and highest since the ticks or units last changed;
    **Reset min/max** starts them again. The page keeps them, so reloading it starts them

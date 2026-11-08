@@ -534,8 +534,9 @@ td.minmax { width: 6em; }
 
 /* Round dials. The value sits in the middle of the arc, and the arc's two ends are labelled
    underneath it. The dial is as big as the gauge has room for: its width, or its height less
-   the lines of text (62px), times 1.154 because a dial is that much wider than it is high. */
+   the lines of text (62px), times 1.31 because a dial is that much wider than it is high. */
 .gauge {
+  --dial-width: min(100%, calc((100cqh - 62px) * 1.31));
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -547,7 +548,7 @@ td.minmax { width: 6em; }
   background: var(--panel-alt);
   text-align: center;
 }
-.gauge > .dial, .gauge > .scale { width: min(100%, calc((100cqh - 62px) * 1.154)); }
+.gauge > .dial, .gauge > .scale { width: var(--dial-width); }
 
 .gauge .name, .gauge .minmax {
   width: 100%;
@@ -559,23 +560,36 @@ td.minmax { width: 6em; }
 }
 
 .dial { position: relative; container-type: inline-size; flex: none; margin-top: 4px; }
-.dial svg { display: block; width: 100%; height: auto; }
+.dial svg { display: block; width: 100%; height: auto; overflow: visible; } /* a long number at the side can go a little past the box */
 .dial path { fill: none; stroke-width: 10; }
 .dial .track { stroke: var(--border); }
 .dial .fill { stroke: var(--reading); stroke-dasharray: 0 100; }
 /* The lowest and highest seen, as short lines across the arc. */
 .dial .mark { stroke: var(--text); stroke-width: 2.5; }
+/* The scale around the arc, to read the marks and the value against. */
+.dial .tick { stroke: var(--muted); stroke-width: 1; }
+.dial .tick.numbered { stroke-width: 1.8; }
+.dial .tick-number {
+  fill: var(--muted);
+  font-size: 9.5px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+/* On a small dial the numbers would be too small to read, so only the ticks stay. */
+@container (max-width: 130px) {
+  .dial .tick-number { display: none; }
+}
 
 .dial .reading {
   position: absolute;
-  inset: 0;
+  inset: 10% 0 0; /* the box has room for numbers above the arc, so this keeps the value in the arc's middle */
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 
-.dial .number { font-size: 19cqw; font-weight: 500; color: var(--reading); }
+.dial .number { font-size: 15cqw; font-weight: 500; color: var(--reading); }
 .dial .unit { margin-left: 0; }
 
 .gauge .scale {
@@ -583,6 +597,7 @@ td.minmax { width: 6em; }
   flex: none;
   justify-content: space-between;
   margin: -6px 0 2px;
+  padding: 0 calc(var(--dial-width) * 0.105); /* the box has room beside the arc, so this brings the numbers back under its ends */
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;

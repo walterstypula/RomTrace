@@ -1,13 +1,15 @@
-// Round dials for the live values, with the lowest and highest seen marked on them.
+// Round dials for the live values, with a scale of ticks around them, and the lowest and highest
+// seen marked on them.
 
 // A dial is an arc of 270°, open at the bottom: from the bottom left, over the top, to the
-// bottom right. In a 120 by 104 box, its centre is at (60, 60) and its radius is 48. Each end
+// bottom right. Its centre is at (60, 60) and its radius is 48, with room around it. Each end
 // is 45° below the centre, so 48 × cos 45° ≈ 33.94 to the side and the same distance down:
 // (60 - 33.94, 60 + 33.94) and (60 + 33.94, 60 + 33.94). pathLength="100" means the filled
 // part can be given as a percentage, with stroke-dasharray.
 const dialCentre = 60;
 const dialRadius = 48;
 const dialArc = "M 26.06 93.94 A 48 48 0 1 1 93.94 93.94";
+const svgNamespace = "http://www.w3.org/2000/svg";
 
 // One gauge, for parameter p. cells are the places for its value, units, lowest and highest;
 // the parts of the dial that change are added to them, as cells.dial, for showOnDial.
@@ -20,9 +22,11 @@ export function makeGauge(p, cells) {
   const dial = document.createElement("div");
   dial.className = "dial";
   dial.innerHTML =
-    '<svg viewBox="0 0 120 104" aria-hidden="true">' +
+    // The box starts above and to the left of the arc, to leave room for the numbers around it.
+    '<svg viewBox="-16 -12 152 116" aria-hidden="true">' +
     `<path class="track" d="${dialArc}" pathLength="100"/>` +
     `<path class="fill" d="${dialArc}" pathLength="100"/>` +
+    '<g class="ticks"></g>' +
     '<line class="mark lowest" hidden/>' +
     '<line class="mark highest" hidden/>' +
     "</svg>";
@@ -48,6 +52,8 @@ export function makeGauge(p, cells) {
 
   cells.dial = {
     fill: dial.querySelector(".fill"),
+    ticks: dial.querySelector(".ticks"),
+    ticksRange: "", // the range the ticks are drawn for, so they are only drawn again when it changes
     lowestMark: dial.querySelector(".mark.lowest"),
     highestMark: dial.querySelector(".mark.highest"),
     start,
@@ -78,6 +84,7 @@ export function showOnDial(dial, p, value, lowest, highest) {
   }
   dial.start.textContent = startText;
   dial.end.textContent = endText;
+  drawTicks(dial, low, high);
 
   // Nothing to measure against (no range, or only one value seen so far): leave the dial empty.
   const hasRange = low !== null && high > low;
@@ -98,6 +105,73 @@ function fractionOfRange(value, low, high) {
   return Math.min(1, Math.max(0, fraction));
 }
 
+// Draws the scale around the arc: evenly spaced ticks, every other one longer and with its number
+// beside it. A rebuilt scale for every new value would be wasted work, so it's only drawn again
+// when the range changes.
+function drawTicks(dial, low, high) {
+  const range = `${low}/${high}`;
+  if (range === dial.ticksRange) return;
+  dial.ticksRange = range;
+  dial.ticks.replaceChildren();
+  if (low === null || high <= low) return; // no range yet, so nothing to measure against
+
+  const numberStep = numberedTickStep(low, high);
+  const tickStep = numberStep / 2;
+  // Enough decimal places to tell the numbers apart: one for a step of 0.5, none for 2000. Twenty
+  // is plenty, and more than a hundred would be an error.
+  const decimals = Math.min(20, Math.max(0, -Math.floor(Math.log10(numberStep))));
+  // Counted in whole steps rather than by adding up the step, so rounding errors can't build up.
+  // The small allowance is for a division that lands just to the wrong side of a whole number, like 1.2 / 0.1,
+  // which would lose the tick at the end of the range.
+  const firstTick = Math.ceil(low / tickStep - 1e-9);
+  const lastTick = Math.floor(high / tickStep + 1e-9);
+  // A range tiny next to its values has no scale worth drawing, and counting that high would never end.
+  if (!Number.isSafeInteger(firstTick) || !Number.isSafeInteger(lastTick)) return;
+  for (let tick = firstTick; tick <= lastTick; tick++) {
+    const value = tick * tickStep;
+    const fraction = fractionOfRange(value, low, high);
+    const numbered = tick % 2 === 0;
+    dial.ticks.append(makeTick(fraction, numbered));
+    // The two ends of the arc have their numbers underneath it already.
+    if (numbered && fraction > 0.04 && fraction < 0.96) {
+      dial.ticks.append(makeTickNumber(fraction, value, decimals));
+    }
+  }
+}
+
+// The gap between numbered ticks: a round number like 2000 or 0.5, giving about five of them.
+function numberedTickStep(low, high) {
+  const wanted = (high - low) / 5;
+  const powerOfTen = 10 ** Math.floor(Math.log10(wanted));
+  for (const multiple of [1, 2, 5]) {
+    if (multiple * powerOfTen >= wanted) return multiple * powerOfTen;
+  }
+  return 10 * powerOfTen;
+}
+
+// A short line just outside the arc (the arc's outer edge is 5 past its radius).
+function makeTick(fraction, numbered) {
+  const from = pointOnDial(fraction, dialRadius + 5);
+  const to = pointOnDial(fraction, dialRadius + (numbered ? 11 : 8));
+  const tick = document.createElementNS(svgNamespace, "line");
+  tick.setAttribute("class", numbered ? "tick numbered" : "tick");
+  tick.setAttribute("x1", from.x);
+  tick.setAttribute("y1", from.y);
+  tick.setAttribute("x2", to.x);
+  tick.setAttribute("y2", to.y);
+  return tick;
+}
+
+function makeTickNumber(fraction, value, decimals) {
+  const place = pointOnDial(fraction, dialRadius + 19);
+  const number = document.createElementNS(svgNamespace, "text");
+  number.setAttribute("class", "tick-number");
+  number.setAttribute("x", place.x);
+  number.setAttribute("y", place.y);
+  number.textContent = value.toFixed(decimals);
+  return number;
+}
+
 // Draws a short line across the arc at a lowest or highest value, or hides it when there's
 // none yet.
 function showMark(mark, seen, low, high) {
@@ -106,16 +180,24 @@ function showMark(mark, seen, low, high) {
     return;
   }
 
-  // The arc starts 135° round from pointing right (clockwise, because SVG's y goes down) and
-  // goes on for 270°.
-  const degrees = 135 + 270 * fractionOfRange(seen.number, low, high);
-  const radians = degrees * Math.PI / 180;
   // From just inside the arc to just outside it (the arc is 10 wide).
-  const inner = dialRadius - 8;
-  const outer = dialRadius + 8;
-  mark.setAttribute("x1", dialCentre + inner * Math.cos(radians));
-  mark.setAttribute("y1", dialCentre + inner * Math.sin(radians));
-  mark.setAttribute("x2", dialCentre + outer * Math.cos(radians));
-  mark.setAttribute("y2", dialCentre + outer * Math.sin(radians));
+  const fraction = fractionOfRange(seen.number, low, high);
+  const inner = pointOnDial(fraction, dialRadius - 8);
+  const outer = pointOnDial(fraction, dialRadius + 8);
+  mark.setAttribute("x1", inner.x);
+  mark.setAttribute("y1", inner.y);
+  mark.setAttribute("x2", outer.x);
+  mark.setAttribute("y2", outer.y);
   mark.removeAttribute("hidden");
+}
+
+// Where a point is, this far along the arc (0 to 1) and this far from the centre. The arc starts
+// 135° round from pointing right (clockwise, because SVG's y goes down) and goes on for 270°.
+function pointOnDial(fraction, radius) {
+  const degrees = 135 + 270 * fraction;
+  const radians = degrees * Math.PI / 180;
+  return {
+    x: dialCentre + radius * Math.cos(radians),
+    y: dialCentre + radius * Math.sin(radians),
+  };
 }
