@@ -1,6 +1,6 @@
 // SsmLogger's UI. Everything happens in the SsmLogger program; this page only shows what it
 // says and sends it what the user does, over a WebSocket. This file starts the page and draws
-// the top bar and status bar; each other part of the page has a file of its own.
+// the rail and status bar; each other part of the page has a file of its own.
 //
 // From SsmLogger, as JSON:
 //   { type: "state", ... }  everything to show; sent whenever any of it changes. See render().
@@ -18,13 +18,14 @@ import { setUpViewButtons, setUpTabButtons } from "./choices.js";
 import { renderParameters, applyFilter, setUpParametersButton } from "./parameters.js";
 import { renderLive, useLiveView, resetMinMax, showRow, setUpLive } from "./live.js";
 import { renderProfiles, setUpProfileButtons } from "./profiles.js";
-import { openSettings, setUpSettingsDialog } from "./settings.js";
+import { openSettings, setUpSettingsDialog, showTheme } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
+import { setUpSideTabs } from "./sideTabs.js";
 
 let state = null;                // the last state message
 
@@ -68,6 +69,7 @@ function render() {
   // while connecting do the buttons wait.
   const idle = !s.busy;
 
+  showTheme(s);
   fillSelect($("cable"), s.cables);
   fillSelect($("device"), s.deviceTypes, "No device plugins installed");
   fillSelect($("port"), s.ports, "No COM ports");
@@ -106,13 +108,22 @@ function render() {
   renderNotices(s.notices);
 }
 
-// The connection in short, on the chip in the top bar: the ECU, and how many other devices.
+// The connection in a word on the rail, which is narrow, and in full at the top of its panel:
+// the ECU, and how many other devices.
 function showConnectionChip(s) {
-  let text = s.ecu === null ? "Not connected" : `Connected · ${s.ecu}`;
-  if (s.busy) text = "Connecting...";
-  if (s.devices.length === 1) text += " · 1 device";
-  if (s.devices.length > 1) text += ` · ${s.devices.length} devices`;
-  $("connectionText").textContent = text;
+  let word = s.ecu === null ? "Not connected" : "Connected";
+  let detail = s.ecu === null ? "Not connected" : `Connected · ${s.ecu}`;
+  // With only a device connected, the word says so, as "Not connected" would look like nothing is.
+  if (s.ecu === null && s.devices.length === 1) word = "1 device";
+  if (s.ecu === null && s.devices.length > 1) word = `${s.devices.length} devices`;
+  if (s.busy) {
+    word = "Connecting...";
+    detail = "Connecting...";
+  }
+  if (s.devices.length === 1) detail += " · 1 device";
+  if (s.devices.length > 1) detail += ` · ${s.devices.length} devices`;
+  $("connectionText").textContent = word;
+  $("connectionDetail").textContent = detail;
   $("connectionChip").classList.toggle("ok", s.ecu !== null);
 }
 
@@ -174,6 +185,7 @@ setUpViewButtons(useLiveView);
 setUpProfileButtons();
 setUpSettingsDialog();
 setUpErrorDialog();
+setUpSideTabs();
 setUpRomButtons();
 setUpRomGrid();
 setUpTrace();

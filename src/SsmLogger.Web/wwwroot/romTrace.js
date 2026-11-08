@@ -119,7 +119,7 @@ function paintHeatMap() {
   }
 }
 
-// A red mark in each cell where the ECU heard knock. With the mouse over it, each knock there:
+// A mark in each cell where the ECU heard knock. With the mouse over it, each knock there:
 // when, and its values (engine speed, load, boost and so on).
 function markKnocks() {
   const isForThisTable = lastKnocks && `${lastKnocks.romNumber}/${lastKnocks.table}` === tracedTable;

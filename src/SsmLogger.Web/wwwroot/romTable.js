@@ -61,7 +61,9 @@ export function renderRomTable(message) {
   closeValueBox();
 
   $("tableTitle").textContent = table.name;
+  $("tableTitle").title = table.name; // a long name is cut short
   $("tableInfo").textContent = describeTable();
+  $("tableInfo").title = $("tableInfo").textContent; // cut short when there is no room
   $("tableDescription").textContent = table.description;
   $("tableAbout").hidden = table.description === "";
 
@@ -107,7 +109,9 @@ export function clearRomTable() {
   selection = null;
   closeValueBox();
   $("tableTitle").textContent = "No table open";
+  $("tableTitle").title = "";
   $("tableInfo").textContent = "";
+  $("tableInfo").title = "";
   $("tableDescription").textContent = "";
   $("tableAbout").hidden = true;
   closeTablePopups();
@@ -673,7 +677,7 @@ export function setUpRomGrid() {
     }
   });
   grid.addEventListener("keydown", onKeyDown);
-  // The active cell's blue outline is what shows the grid has the focus, so bring it into
+  // The active cell's coloured outline is what shows the grid has the focus, so bring it into
   // view when the grid gets the focus: it may have been scrolled away with the mouse.
   grid.addEventListener("focus", () => {
     activeCell()?.scrollIntoView({ block: "nearest", inline: "nearest" });

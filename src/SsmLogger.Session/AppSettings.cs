@@ -79,6 +79,12 @@ public sealed class AppSettings
     public bool FastPolling { get; set; } = true;
 
     /// <summary>
+    /// The page's colour theme, by name. The page holds the themes; a name it doesn't know shows
+    /// the default.
+    /// </summary>
+    public string Theme { get; set; } = "amber";
+
+    /// <summary>
     /// Offer the simulator's drives ("Simulator: 4th gear pulls" and so on) in the Cable list. On
     /// by default in a Debug build, off in a Release build. Read again on Refresh and Save. Only
     /// in settings.json, not in the Settings window.

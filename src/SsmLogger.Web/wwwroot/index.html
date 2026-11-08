@@ -4,32 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SSM Logger</title>
+  <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="app.css">
   <!-- A module: app.js loads the page's other .js files itself. Modules wait for the page, like defer. -->
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <!-- Shown when the page loses touch with SsmLogger. The page keeps trying to reconnect. -->
-  <div id="offline" class="banner error" hidden>Lost touch with SsmLogger. Is it still running? Trying again...</div>
-  <div id="notices"></div>
-
-  <header class="topbar">
-    <div class="brand">SSM Logger</div>
+  <!-- Always at the side, on both pages, so the whole height is left for what's being looked at. -->
+  <nav class="rail" aria-label="SsmLogger">
+    <div class="rail-mark" aria-hidden="true">SSM</div>
 
     <!-- Which page shows: the logger, or the ROM editor. Live values keep coming in on both. -->
-    <div class="tabs" role="tablist" aria-label="Show">
-      <button type="button" role="tab" data-tab-choice="logger" aria-controls="loggerTab">Logger</button>
-      <button type="button" role="tab" data-tab-choice="rom" aria-controls="romTab">ROM</button>
+    <div class="rail-tabs" role="tablist" aria-label="Show">
+      <button type="button" class="rail-item" role="tab" data-tab-choice="logger" aria-controls="loggerTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 7-9"/><path d="M3 21h18"/></svg>
+        <span>Logger</span>
+      </button>
+      <button type="button" class="rail-item" role="tab" data-tab-choice="rom" aria-controls="romTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16M15 4v16"/></svg>
+        <span>ROM</span>
+      </button>
     </div>
 
     <span class="spacer"></span>
 
-    <!-- The connection in short. Clicking it opens the panel for the cable and other devices. -->
+    <!-- The connection in a word. Clicking it opens the panel for the cable and other devices. -->
     <div class="popup-anchor">
-      <button id="connectionChip" type="button" class="chip" aria-expanded="false" aria-controls="connectionPanel" title="Connect the car and other devices">
-        <span class="dot" aria-hidden="true"></span><span id="connectionText">Not connected</span>
+      <button id="connectionChip" type="button" class="rail-item" aria-expanded="false" aria-controls="connectionPanel" title="Connect the car and other devices">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="connectionText">Not connected</span>
       </button>
       <div id="connectionPanel" class="popup connection-panel" hidden>
+        <p id="connectionDetail" class="connection-detail"></p>
         <h3 class="group-title">Car</h3>
         <div class="toolbar list-row">
           <select id="cable" aria-label="Cable" disabled></select>
@@ -56,13 +62,20 @@
       </div>
     </div>
 
-    <button id="settings" type="button" class="icon-button" title="Settings" aria-label="Settings" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    <button id="settings" type="button" class="rail-item" title="Settings" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.1 10.1L22.1 10.4L22.1 13.6L19.1 13.9L18.4 15.7L20.3 18L18 20.3L15.7 18.4L13.9 19.1L13.6 22.1L10.4 22.1L10.1 19.1L8.3 18.4L6 20.3L3.7 18L5.6 15.7L4.9 13.9L1.9 13.6L1.9 10.4L4.9 10.1L5.6 8.3L3.7 6L6 3.7L8.3 5.6L10.1 4.9L10.4 1.9L13.6 1.9L13.9 4.9L15.7 5.6L18 3.7L20.3 6L18.4 8.3Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>Settings</span>
     </button>
-    <button id="quit" type="button" class="icon-button" title="Stop SsmLogger" aria-label="Stop SsmLogger" disabled>
+    <button id="quit" type="button" class="rail-item" title="Stop SsmLogger" aria-label="Stop SsmLogger" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/></svg>
+      <span>Off</span>
     </button>
-  </header>
+  </nav>
+
+  <div class="page">
+  <!-- Shown when the page loses touch with SsmLogger. The page keeps trying to reconnect. -->
+  <div id="offline" class="banner error" hidden>Lost touch with SsmLogger. Is it still running? Trying again...</div>
+  <div id="notices"></div>
 
   <main id="loggerTab" role="tabpanel">
     <section id="parametersPane" hidden>
@@ -99,17 +112,23 @@
   </main>
 
   <main id="romTab" class="rom" role="tabpanel" hidden>
-    <!-- The side bar: the ROM, its tables, the ROM to compare with, and logs to replay. Each
-         part folds shut, and the whole bar folds away to give the table more room. -->
+    <!-- The side bar has four tabs, and each gets the whole height: the ROM's tables, the ROM to
+         compare with, logs to replay, and the ROM itself. The whole bar folds away to give the
+         table more room. -->
     <section id="romSidebar">
       <div class="sidebar-head">
+        <div class="side-tabs" role="tablist" aria-label="Side bar">
+          <button type="button" role="tab" data-side-choice="tables" aria-controls="tablesPart">Tables</button>
+          <button id="compareTab" type="button" role="tab" data-side-choice="compare" aria-controls="comparePart">Compare</button>
+          <button id="replayTab" type="button" role="tab" data-side-choice="replay" aria-controls="replayPart">Replay</button>
+          <button type="button" role="tab" data-side-choice="rom" aria-controls="romPart">ROM</button>
+        </div>
         <button id="sidebarToggle" type="button" class="icon-button" title="Hide the side bar" aria-label="Hide the side bar" aria-expanded="true" aria-controls="sidebarParts">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
       </div>
       <div id="sidebarParts">
-        <details class="side-part" open>
-          <summary>ROM</summary>
+        <div id="romPart" class="side-part" role="tabpanel" hidden>
           <span id="romBadge" class="badge">No ROM open</span>
           <p id="romInfo" class="muted"></p>
           <div class="toolbar">
@@ -117,29 +136,26 @@
             <span class="spacer"></span>
             <button id="romSaveAs" type="button" class="primary" disabled>Save as...</button>
           </div>
-        </details>
+        </div>
 
-        <details class="side-part" open>
-          <summary>Tables</summary>
+        <div id="tablesPart" class="side-part" role="tabpanel">
           <input id="tableFilter" type="search" placeholder="Search tables" aria-label="Search tables">
           <div class="toolbar">
             <label class="switch"><input id="modifiedOnly" type="checkbox"> Modified only</label>
             <label id="differentOnlySwitch" class="switch" hidden><input id="differentOnly" type="checkbox"> Different only</label>
           </div>
           <div id="romTables"></div>
-        </details>
+        </div>
 
-        <details id="comparePart" class="side-part">
-          <summary>Compare</summary>
+        <div id="comparePart" class="side-part" role="tabpanel" hidden>
           <p id="compareRomInfo" class="muted"></p>
           <div class="toolbar">
             <button id="compareOpen" type="button" title="Open another ROM to see what's different, and copy tables from it">Compare with...</button>
             <button id="compareClose" type="button" hidden>Stop comparing</button>
           </div>
-        </details>
+        </div>
 
-        <details id="replayPart" class="side-part">
-          <summary>Replay logs</summary>
+        <div id="replayPart" class="side-part" role="tabpanel" hidden>
           <div id="replayLogs" title="Tick the logs to replay. The first one ticked plays; the heat map has them all."></div>
           <div class="toolbar">
             <button id="replayOpen" type="button" disabled>Replay</button>
@@ -150,24 +166,23 @@
             </button>
           </div>
           <p id="replayStatus" class="muted"></p>
-        </details>
+        </div>
       </div>
     </section>
 
     <section id="romTablePane">
-      <div class="table-head">
-        <h2 id="tableTitle">No table open</h2>
-        <span id="tableInfo" class="muted"></span>
-        <div class="popup-anchor">
-          <button id="tableAbout" type="button" class="icon-button" title="About this table" aria-label="About this table" aria-expanded="false" aria-controls="tableDescription" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
-          </button>
-          <p id="tableDescription" class="popup about-panel" hidden></p>
-        </div>
-      </div>
-
-      <!-- One row of tools. Each group only shows when it can be used. -->
+      <!-- The table's name and one row of tools. Each group of tools only shows when it can be used. -->
       <div class="toolbar table-toolbar">
+        <div class="tool-group table-name">
+          <h2 id="tableTitle">No table open</h2>
+          <span id="tableInfo" class="muted"></span>
+          <div class="popup-anchor">
+            <button id="tableAbout" type="button" class="icon-button" title="About this table" aria-label="About this table" aria-expanded="false" aria-controls="tableDescription" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+            </button>
+            <p id="tableDescription" class="popup about-panel" hidden></p>
+          </div>
+        </div>
         <div class="tool-group">
           <button id="romUndo" type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
@@ -210,7 +225,7 @@
           <div id="viewMenu" class="popup view-menu" hidden>
             <label class="switch" title="A line for each row above the table, and for each column to its left"><input id="showGraphs" type="checkbox" checked> Graphs</label>
             <label class="switch" title="Tint each cell by how often the car has been in it"><input id="heatMap" type="checkbox" checked> Heat map</label>
-            <label class="switch" title="A red mark in each cell where the ECU heard knock"><input id="knockMarks" type="checkbox" checked> Knock marks</label>
+            <label class="switch" title="A mark in each cell where the ECU heard knock"><input id="knockMarks" type="checkbox" checked> Knock marks</label>
             <button id="resetHeatMap" type="button" title="Start the heat map and the knock marks again">Reset heat map and knocks</button>
             <div id="compareViewChoice" hidden>
               <label for="compareView">Their table</label>
@@ -269,6 +284,15 @@
     </section>
   </main>
 
+  <footer class="statusbar">
+    <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
+    <span id="recording" class="rec" hidden>● REC</span>
+    <span id="status" class="muted"></span>
+    <span id="rate" class="badge" hidden></span>
+    <button id="openLogFolder" disabled>Open log folder</button>
+  </footer>
+  </div>
+
   <!-- The menu for the picked cells, opened by a right-click on them. -->
   <div id="cellMenu" class="context-menu" role="menu" hidden>
     <button type="button" role="menuitem" aria-keyshortcuts="Control+F" data-action="fill">Set to...<kbd aria-hidden="true">Ctrl+F</kbd></button>
@@ -289,17 +313,28 @@
     <button type="button" role="menuitem" aria-keyshortcuts="Control+Y" data-action="redo">Redo<kbd aria-hidden="true">Ctrl+Y</kbd></button>
   </div>
 
-  <footer class="statusbar">
-    <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
-    <span id="recording" class="rec" hidden>● REC</span>
-    <span id="status" class="muted"></span>
-    <span id="rate" class="badge" hidden></span>
-    <button id="openLogFolder" disabled>Open log folder</button>
-  </footer>
-
   <dialog id="settingsDialog">
     <form method="dialog">
       <h2>Settings</h2>
+      <fieldset>
+        <legend>Colours</legend>
+        <label for="theme">Theme (try one here, and click OK to keep it):</label>
+        <select id="theme">
+          <option value="amber">Amber gauge</option>
+          <option value="rally">Rally blue</option>
+          <option value="gunmetal">Gunmetal</option>
+          <option value="cherry">Cherry</option>
+          <option value="green">Racing green</option>
+          <option value="purple">Midnight purple</option>
+          <option value="oxblood">Oxblood</option>
+          <option value="scope">Oscilloscope</option>
+          <option value="contrast">High contrast</option>
+          <option value="light">Light workshop</option>
+          <option value="powder">Powder and orange</option>
+          <option value="sand">Desert sand</option>
+          <option value="original">Original</option>
+        </select>
+      </fieldset>
       <fieldset>
         <legend>Log files</legend>
         <label for="logFolder">Save log files in:</label>

@@ -167,7 +167,8 @@ function addLine(svg, points, lineIndex, lineCount) {
   const hue = lineCount > 1 ? (240 * lineIndex) / (lineCount - 1) : 0; // 0 is red, 240 is blue
   const line = document.createElementNS(svgNamespace, "polyline");
   line.setAttribute("points", points.join(" "));
-  line.setAttribute("stroke", `hsl(${hue} 70% 60%)`);
+  // In the style, not an attribute, because how light the colour is depends on the theme.
+  line.style.stroke = `hsl(${hue} 70% var(--graph-lightness))`;
   line.dataset.line = lineIndex;
   svg.append(line);
 }

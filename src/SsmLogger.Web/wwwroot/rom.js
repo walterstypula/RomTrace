@@ -11,6 +11,7 @@ import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { clearRomTable, setRomTableBusy } from "./romTable.js";
 import { setCompareRom } from "./romCompare.js";
+import { showSideTab } from "./sideTabs.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
@@ -24,9 +25,9 @@ const compareNotes = {
 };
 
 export function renderRomState(state) {
-  // Comparing carries on over a page reload, so its part opens to show Stop comparing. Only
-  // when it starts, so the user can still fold it.
-  if (state.compare !== null && !romState?.compare) $("comparePart").open = true;
+  // With no ROM open, the ROM tab has the button that opens one. Once one is, the tables are next.
+  if (romState === null && state.rom === null) showSideTab("rom");
+  if (romState !== null && romState.rom === null && state.rom !== null) showSideTab("tables");
   romState = state;
   const rom = state.rom;
   const idle = !state.busy;
@@ -47,6 +48,8 @@ export function renderRomState(state) {
   setCompareRom(compare);
   $("compareOpen").disabled = !idle;
   $("compareClose").hidden = compare === null;
+  $("compareTab").classList.toggle("running", compare !== null);
+  $("compareTab").title = compare === null ? "" : "Comparing with another ROM";
   $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${compare.car}. ${rom ? describeDifferences(state.tables) : ""}` : "";
   // Only while comparing. Unticked when comparing stops, or it would hide every table with no
   // way to untick it.

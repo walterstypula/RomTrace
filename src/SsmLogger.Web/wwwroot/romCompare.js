@@ -40,6 +40,7 @@ export function showCompare(table) {
 
   const compare = table.compare;
   $("compareInfo").textContent = describe(table, compare);
+  $("compareInfo").title = $("compareInfo").textContent; // a long one is cut short
   $("copySelection").hidden = table.kind === "Switch";
   $("copySelection").disabled = !compare || !table.editable;
   $("copyTable").disabled = !compare || !table.editable;

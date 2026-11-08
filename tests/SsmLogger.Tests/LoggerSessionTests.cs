@@ -634,6 +634,18 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveSettings_KeepsTheTheme_AndSendsItToThePage()
+    {
+        using LoggerSession session = CreateSession();
+        var settings = new AppSettings { LogFolder = _folder, Theme = "rally" };
+
+        await session.RunAsync(new Command("saveSettings", Settings: settings));
+
+        Assert.Equal("rally", AppSettings.Load(SettingsPath).Theme);
+        Assert.Equal("rally", LastState().Settings.Theme);
+    }
+
+    [Fact]
     public async Task SaveSettings_KeepsTheKnockValues_AndSaysTheyChanged()
     {
         using LoggerSession session = CreateSession();

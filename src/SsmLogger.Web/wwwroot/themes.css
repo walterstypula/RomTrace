@@ -1,0 +1,135 @@
+/* ---- Colour themes ----
+   Amber gauge, the default, is on :root, so it also shows until the page is told which theme to
+   use, and for a name it does not know. */
+
+:root {
+  color-scheme: dark;
+  --bg: #15110c;
+  --panel: #1f1a13;
+  --panel-alt: #2a2319;
+  --text: #f2e9da;
+  --muted: #b3a48c;
+  --border: #3d3325;
+  --accent: #e8a33d;
+  --button: #e8a33d;           /* filled buttons */
+  --on-accent: #1e1609;        /* text on the filled buttons */
+  --reading: #ffb347;          /* the big live numbers, and the dials */
+  --ok-bg: #2f3a1c;
+  --ok-text: #b7d98b;
+  --selected: #5a3f17;         /* picked cells in the ROM grid, and the open page in the rail */
+  --knock: #ff5a3c;            /* the mark in a cell where the ECU heard knock */
+  --danger: #f87171;
+  --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
+  --differs: #c084fc;          /* values and tables that differ from the ROM being compared with */
+  --value-darken: 0%;          /* how much darker a ROM table's numbers are drawn; light themes need it */
+  --graph-lightness: 60%;      /* how light the lines of the graphs by a ROM table are */
+  --heat-strength: 0.4;        /* how strong the tint of the heat map is at its most visited cell */
+  --active-outline: var(--accent); /* the outline of the cell that typing goes to, while the grid has the focus */
+
+  /* These follow from the colours above, whichever theme is on. */
+  --button-hover: color-mix(in srgb, var(--button) 85%, black);
+  --switch-off: color-mix(in srgb, var(--muted) 45%, var(--panel));
+  --rec: var(--danger);
+  --error-bg: #4a1d1d;
+  --error-text: #fecaca;
+  --notice-bg: #3d3214;
+  --notice-text: #fde68a;
+  --shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+:root[data-theme="rally"] {
+  --bg: #08204a; --panel: #0e2c60; --panel-alt: #143670; --text: #f3f5fa; --muted: #a9b8d6;
+  --border: #27497f; --accent: #f2b632; --button: #f2b632; --on-accent: #16233f; --reading: #f7c744;
+  --ok-bg: #14492f; --ok-text: #8fe3ac; --selected: #24518f; --knock: #ff6a4d;
+  --graph-lightness: 72%; --heat-strength: 0.3;
+}
+
+:root[data-theme="gunmetal"] {
+  --bg: #2a2f35; --panel: #343a41; --panel-alt: #3e454d; --text: #eef1f3; --muted: #b4bcc5;
+  --border: #4d555f; --accent: #ff8a3d; --button: #ff8a3d; --on-accent: #1c1410; --reading: #7fe0c3;
+  --ok-bg: #24503c; --ok-text: #9ae6b4; --selected: #55616e; --knock: #ff6b5e;
+  --graph-lightness: 72%; --heat-strength: 0.25; --danger: #ff9a8a; --active-outline: var(--text);
+}
+
+:root[data-theme="cherry"] {
+  --bg: #141416; --panel: #1e1e21; --panel-alt: #29292d; --text: #f4f4f5; --muted: #a8a8b0;
+  --border: #39393f; --accent: #e0314b; --button: #c8223a; --on-accent: #ffffff; --reading: #ffffff;
+  --ok-bg: #12351f; --ok-text: #86efac; --selected: #1f3450; --knock: #ffb020;
+  --changed: #7dd3fc; --active-outline: var(--text); /* the usual yellow is too like the knock mark here */
+}
+
+:root[data-theme="green"] {
+  --bg: #0f2a20; --panel: #163427; --panel-alt: #1d4231; --text: #f1ede0; --muted: #b1bba7;
+  --border: #2f5642; --accent: #d9b36a; --button: #d9b36a; --on-accent: #1a2416; --reading: #f0d48a;
+  --ok-bg: #1f5235; --ok-text: #a6e3a1; --selected: #2c6146; --knock: #ff7a59;
+  --graph-lightness: 72%; --heat-strength: 0.3;
+}
+
+:root[data-theme="purple"] {
+  --bg: #17112a; --panel: #211839; --panel-alt: #2b2049; --text: #efeaf8; --muted: #b0a5c9;
+  --border: #3f3263; --accent: #b388ff; --button: #b388ff; --on-accent: #1a1030; --reading: #c9b6ff;
+  --ok-bg: #1c4a35; --ok-text: #86efac; --selected: #4a3580; --knock: #ff7a6b;
+  --differs: #f0abfc; /* the usual purple would be lost on this one */
+}
+
+:root[data-theme="oxblood"] {
+  --bg: #240e10; --panel: #321517; --panel-alt: #401c1f; --text: #f7ebe3; --muted: #c5a8a0;
+  --border: #5a2c2e; --accent: #f0b08a; --button: #f0b08a; --on-accent: #2a1012; --reading: #ffc9a3;
+  --ok-bg: #2b4a26; --ok-text: #a7e3a0; --selected: #55472a; --knock: #ffd24d; --danger: #ff9a8a;
+  --changed: #7dd3fc; /* the usual yellow is too like the knock mark here */
+}
+
+:root[data-theme="scope"] {
+  --bg: #0b1410; --panel: #101c16; --panel-alt: #16261e; --text: #d5efe0; --muted: #8fb0a0;
+  --border: #274034; --accent: #7ee2a8; --button: #7ee2a8; --on-accent: #0b1410; --reading: #8ff0b6;
+  --ok-bg: #1a4a33; --ok-text: #7ee2a8; --selected: #1f4d38; --knock: #ff7a59;
+}
+
+:root[data-theme="contrast"] {
+  --bg: #000000; --panel: #0a0a0a; --panel-alt: #161616; --text: #ffffff; --muted: #cccccc;
+  --border: #666666; --accent: #ffea00; --button: #ffea00; --on-accent: #000000; --reading: #ffffff;
+  --ok-bg: #0d3d1f; --ok-text: #7dffa0; --selected: #003a8c; --knock: #ff3b30;
+}
+
+:root[data-theme="original"] {
+  --bg: #0f1115; --panel: #171a21; --panel-alt: #1d212a; --text: #e6e8ec; --muted: #9aa3b2;
+  --border: #2a2f3a; --accent: #4f8cff; --button: #2563eb; --on-accent: #ffffff; --reading: #22c7ff;
+  --ok-bg: #12351f; --ok-text: #86efac; --selected: #1e3a6e; --knock: #ef4444;
+}
+
+/* The light themes. The usual marks are made for dark backgrounds, so these darken them. */
+:root[data-theme="light"],
+:root[data-theme="powder"],
+:root[data-theme="sand"] {
+  color-scheme: light;
+  --danger: #b91c1c;
+  --changed: #b45309;
+  --differs: #7e22ce;
+  --value-darken: 45%;
+  --graph-lightness: 30%;
+  --error-bg: #fbdcdc;
+  --error-text: #7f1d1d;
+  --notice-bg: #fbedc4;
+  --notice-text: #5c4306;
+  --shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+:root[data-theme="light"] {
+  --bg: #dfe3e8; --panel: #f4f6f8; --panel-alt: #e8ecf0; --text: #1b2530; --muted: #56636f;
+  --border: #bcc5ce; --accent: #0b5cad; --button: #0b5cad; --on-accent: #ffffff; --reading: #0b4f96;
+  --ok-bg: #d4eedd; --ok-text: #146c3a; --selected: #bcd6f2; --knock: #c81e1e;
+}
+
+:root[data-theme="powder"] {
+  --bg: #bcd9e8; --panel: #e6f2f8; --panel-alt: #d4e7f1; --text: #12303f; --muted: #3f5a6a;
+  --border: #9dbccd; --accent: #d9480f; --button: #c9410c; --on-accent: #ffffff; --reading: #c2410c;
+  --ok-bg: #d3efdd; --ok-text: #15693a; --selected: #a9d0e6; --knock: #b91c1c;
+  --active-outline: var(--text);
+}
+
+:root[data-theme="sand"] {
+  --bg: #d8ccb6; --panel: #efe7d8; --panel-alt: #e4dac7; --text: #2a2118; --muted: #5f5141;
+  --border: #b9aa92; --accent: #8a4b12; --button: #8a4b12; --on-accent: #ffffff; --reading: #7a3f0c;
+  --ok-bg: #dcebcf; --ok-text: #2f6b2f; --selected: #d9c190; --knock: #b3261e;
+  --value-darken: 55%;
+}

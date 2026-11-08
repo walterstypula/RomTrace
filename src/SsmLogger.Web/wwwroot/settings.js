@@ -1,12 +1,23 @@
-// The settings dialog: where log files go, where to find logger.json, device plugins and the
-// ECU definitions, fast polling, and which logged values say the ECU heard knock. SsmLogger
-// saves them when the user clicks OK.
+// The settings dialog: the colour theme, where log files go, where to find logger.json, device
+// plugins and the ECU definitions, fast polling, and which logged values say the ECU heard knock.
+// SsmLogger saves them when the user clicks OK.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 
+let themeWhenOpened = "";   // to go back to, if the settings are cancelled after trying other themes
+
+// Uses the saved theme. While the dialog is open, the page shows the one being tried instead.
+export function showTheme(state) {
+  if ($("settingsDialog").open) return;
+  document.documentElement.dataset.theme = state.settings.theme;
+}
+
 export function openSettings(state) {
   const settings = state.settings;
+  themeWhenOpened = settings.theme;
+  $("theme").value = settings.theme;
+  if ($("theme").selectedIndex < 0) $("theme").value = "amber"; // a name from a hand edit that isn't a theme
   $("logFolder").value = settings.logFolder;
   fillFolderList($("definitionFolders"), settings.definitionFolders);
   fillFolderList($("pluginFolders"), settings.pluginFolders);
@@ -24,10 +35,18 @@ export function setUpSettingsDialog() {
   $("useKnockPreset").addEventListener("click", () => {
     showKnockSettings(knockPresets[$("knockPreset").selectedIndex].settings);
   });
+  // Picking a theme shows it straight away, so it can be tried before clicking OK.
+  $("theme").addEventListener("change", () => {
+    document.documentElement.dataset.theme = $("theme").value;
+  });
   $("settingsDialog").addEventListener("close", () => {
-    if ($("settingsDialog").returnValue !== "save") return;
+    if ($("settingsDialog").returnValue !== "save") {
+      document.documentElement.dataset.theme = themeWhenOpened;
+      return;
+    }
     send("saveSettings", {
       settings: {
+        theme: $("theme").value,
         logFolder: $("logFolder").value.trim(),
         definitionFolders: folderListValues($("definitionFolders")),
         pluginFolders: folderListValues($("pluginFolders")),

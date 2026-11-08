@@ -15,7 +15,7 @@ dotnet run --project src/SsmLogger.Web
 ```
 
 It opens `http://localhost:5280/` in your browser (`dotnet run --project src/SsmLogger.Web -- --no-browser` stops that). Running it
-again while it's running just opens the page. The off button at the top right of the page, or
+again while it's running just opens the page. The **Off** button at the bottom of the rail on the left of the page, or
 Ctrl+C, stops it.
 
 On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
@@ -49,8 +49,8 @@ battery and gear follow the drive, each in its own units; anything else just dri
 down. The simulator is there in a Debug build; in a Release build, turn it on with
 `"showSimulator": true` in [settings.json](#settings).
 
-1. Click the connection button at the top right (it says **Not connected**), pick your cable and
-   click **Connect**. The button then shows the ECU's ID and a green dot, on both tabs.
+1. Click the connection button on the left (it says **Not connected**), pick your cable and
+   click **Connect**. The button's dot then fills in, on both pages, and its panel shows the ECU's ID.
 2. Click **Parameters** to open the list, and tick the ones you want. Their values update live
    on screen straight away. You can tick and untick parameters at any time. A value that comes
    in more than one units, like a temperature in C and F, is one row: pick the units from its
@@ -67,7 +67,8 @@ down. The simulator is there in a Debug build; in a Release build, turn it on wi
    **● REC** shows while it's written. A CSV file's columns can't change, so changing the
    ticks while logging also starts a new file. The status line says where each file was saved.
 
-The page is always dark. The browser remembers whether you picked Table, Tiles or Gauges.
+The colours are a theme you pick in [Settings](#settings). The browser remembers whether you
+picked Table, Tiles or Gauges.
 
 If the ECU stops answering, SsmLogger stops reading and disconnects from it. Click **Connect**
 to carry on: the same parameters are still ticked.
@@ -96,12 +97,12 @@ They're JSON files in `.ssmlogger/profiles` in your home folder, one per profile
 
 ## ROM editor
 
-The **ROM** tab in the top bar opens a ROM file, changes its tables, and saves it as a new
+The **ROM** button on the left opens a ROM file, changes its tables, and saves it as a new
 file. It doesn't flash the car. Live values keep coming in while it's showing.
 
-On the left is a side bar: the ROM, its tables, the ROM to compare with, and logs to replay.
-Each part folds shut by its heading (Compare and Replay logs start folded), and the arrow at the
-top folds the whole bar away to give the table more room. Above the table is one row of tools, with **View** for what's drawn. The
+Beside the table is a side bar with four tabs: **Tables**, **Compare**, **Replay** and **ROM**.
+A dot on Compare or Replay says it's running. The arrow at the top folds the whole bar away to
+give the table more room. The table's name and one row of tools are above the table, with **View** for what's drawn. The
 **i** button next to the table's name shows what the table is for, when its definition says.
 
 It needs the ECU definitions, which aren't included here. Convert RomRaider's ECU definitions
@@ -113,7 +114,7 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    usual Open window; on macOS and Linux you type the file's full path. SsmLogger finds its
    definition by the ID in the ROM, and shows the car and whether its checksums are good.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
-   by name, and **Modified only** shows only the ones you've changed (they have a yellow dot).
+   by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
    the table uses, so it can show where the car is; the Logger tab's status says what it ticked.
    It does this once, so a value you untick stays unticked.
@@ -139,7 +140,7 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
    hold, and never goes beyond what it can store. Each number is drawn in a colour from blue
    (the table's lowest) to red (its highest), and each axis the same way. Changed values
    are bold, with a mark in the corner; hover over one to see what it was. Picked values are
-   shown in plain text, on a blue background. Each axis has its name and units above it, or
+   shown in plain text, on a coloured background. Each axis has its name and units above it, or
    beside it for the one down the side. A 2D table is one row, with its axis across the top.
    A switch (on or off, or a few choices) is a set of buttons.
 
@@ -156,16 +157,17 @@ definitions folder (`~\.ssmlogger\ecu` unless you change it in [Settings](#setti
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a
 minute. **Heat map** tints each cell by how often the car has been in it, and
-**Knock marks** puts a red mark in the bottom left corner of each cell where the ECU heard
+**Knock marks** puts a mark in the bottom left corner of each cell where the ECU heard
 knock. Knock is kept from when SsmLogger starts, not just while a table is open (or even while
 logs are being replayed), and shows on any table whose axes were logged: timing, fuel, MAF
 scaling, whatever is open. Hover over a mark for how many times, and the values at the latest
 knocks (engine speed, load, boost, A/F and so on). Which values tell of knock, and which are
 shown with it, are in [Settings](#knock). The heat map counts from opening the table; **Reset
 heat map and knocks** (in the **View** menu, like the two switches) starts both again. The
-latest values are in tiles along the bottom, the ones the axes follow first, with a blue edge.
+latest values are in tiles along the bottom, the ones the axes follow first, with a coloured edge.
+They take two rows at most; any more scroll inside those two.
 
-**Replay logs**, in the side bar, plays logs from the log folder on the open table instead.
+The **Replay** tab, in the side bar, plays logs from the log folder on the open table instead.
 Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
 marks have all of them. Along the bottom are play and pause, the speed (half speed to 8
 times), and a slider to jump to any place in the log. **Back to live values** stops
@@ -224,12 +226,13 @@ Opening another ROM or quitting asks first if there are changes that aren't save
 
 ## Settings
 
-The gear button at the top right says where SsmLogger finds things. It saves them in
+The **Settings** button on the left has the colours and says where SsmLogger finds things. It saves them in
 `.ssmlogger/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
 Linux), which you can also edit by hand.
 
 | Setting                 | Default                               | Notes                                    |
 |-------------------------|---------------------------------------|------------------------------------------|
+| Theme                   | Amber gauge                           | The colours of the page, the same in every browser. In the file: `amber`, `rally`, `gunmetal`, `cherry`, `green`, `purple`, `oxblood`, `scope`, `contrast`, `light`, `powder`, `sand` or `original`. |
 | Log folder              | `Documents\SsmLogger`                 | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.ssmlogger`           | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.ssmlogger\plugins`   | The plugins in all of them are loaded, when SsmLogger starts. If two folders have a plugin with the same name, the earlier folder's is used. |
@@ -241,6 +244,7 @@ variables like `%USERPROFILE%`:
 
 ```json
 {
+  "theme": "amber",
   "logFolder": "D:\\Logs",
   "definitionFolders": [ "~\\.ssmlogger", "D:\\Definitions" ],
   "pluginFolders": [ "~\\.ssmlogger\\plugins" ],
@@ -317,7 +321,7 @@ plugin DLL, installed in a folder of its own in a plugin folder (see [Settings](
 C:\Users\<you>\.ssmlogger\plugins\MyWideband\MyWideband.dll
 ```
 
-Then, in the connection panel (the connection button at the top right), under **Other devices**:
+Then, in the connection panel (the connection button on the left), under **Other devices**:
 
 1. Pick the device and the COM port its adapter is on, and click **Connect device**.
 2. Its values appear in the parameter list, after the ECU's. Tick them like any other. A
@@ -377,7 +381,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-----------------------------|----------------------------------------------------------------------|
 | `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
-| `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are, and the knock values. |
+| `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are, the knock values, and the colour theme. |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
 
 ## Where to look in SsmLogger.RomEditor

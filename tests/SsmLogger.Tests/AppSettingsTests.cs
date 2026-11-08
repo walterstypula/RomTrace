@@ -23,6 +23,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
         Assert.Equal(Path.Combine(AppSettings.ConfigFolder, "ecu"), settings.RomDefinitionFolder);
         Assert.True(settings.FastPolling);
+        Assert.Equal("amber", settings.Theme);
         Assert.False(settings.LogRawPackets);
     }
 
@@ -46,6 +47,7 @@ public sealed class AppSettingsTests : IDisposable
             PluginFolders = [@"D:\Plugins", @"E:\More plugins"],
             RomDefinitionFolder = @"~\.ssmlogger\ecu",
             FastPolling = false,
+            Theme = "rally",
             ShowSimulator = false,
             LogRawPackets = true,
             Knock = new KnockSettings
@@ -64,6 +66,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(saved.PluginFolders, loaded.PluginFolders);
         Assert.Equal(saved.RomDefinitionFolder, loaded.RomDefinitionFolder);
         Assert.False(loaded.FastPolling);
+        Assert.Equal("rally", loaded.Theme);
         Assert.False(loaded.ShowSimulator);
         Assert.True(loaded.LogRawPackets);
         Assert.Equal(saved.Knock.FallingValues, loaded.Knock.FallingValues);
@@ -81,6 +84,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(@"D:\Logs", settings.LogFolder);
         Assert.Equal(new AppSettings().PluginFolders, settings.PluginFolders);
         Assert.True(settings.FastPolling); // like a settings.json from before fast polling existed
+        Assert.Equal("amber", settings.Theme); // and from before themes
         Assert.Equal(new AppSettings().ShowSimulator, settings.ShowSimulator);
         Assert.False(settings.LogRawPackets);
     }
