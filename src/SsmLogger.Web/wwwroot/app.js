@@ -18,7 +18,7 @@ import { setUpViewButtons, setUpTabButtons } from "./choices.js";
 import { renderParameters, applyFilter, setUpParametersButton } from "./parameters.js";
 import { renderLive, useLiveView, resetMinMax, showRow, setUpLive } from "./live.js";
 import { renderProfiles, setUpProfileButtons } from "./profiles.js";
-import { openSettings, setUpSettingsDialog, showTheme } from "./settings.js";
+import { openSettings, setUpSettingsDialog, showTheme, setCanPickFolders, folderPicked, stopWaitingForFolder } from "./settings.js";
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
@@ -45,6 +45,7 @@ function receive(message) {
       break;
     case "romState":
       renderRomState(message);
+      setCanPickFolders(message.canPickFiles);
       break;
     case "romTable":
       renderRomTable(message);
@@ -54,6 +55,9 @@ function receive(message) {
       break;
     case "romTrace":
       showTrace(message);
+      break;
+    case "folderPicked":
+      folderPicked(message);
       break;
     case "replayState":
       renderReplayState(message);
@@ -191,4 +195,4 @@ setUpRomGrid();
 setUpTrace();
 setUpReplay();
 setUpTabButtons();
-connect(receive);
+connect(receive, stopWaitingForFolder);

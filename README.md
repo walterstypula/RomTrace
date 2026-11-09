@@ -226,7 +226,9 @@ Opening another ROM or quitting asks first if there are changes that aren't save
 
 ## Settings
 
-The **Settings** button on the left has the colours and says where SsmLogger finds things. It saves them in
+The **Settings** button on the left has four sections: Look, Logging, Knock and Folders. On
+Windows, **Browse...** picks a folder in the usual Windows window; you can also type one.
+SsmLogger saves the settings in
 `.ssmlogger/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
 Linux), which you can also edit by hand.
 
@@ -272,8 +274,13 @@ too, and keeps them as the file has them).
 
 ### Knock
 
-The **Knock** part of the Settings window says which logged values tell that the ECU heard
-knock, one per line. A value counts when its name has the text in it, ignoring capitals.
+The **Knock** section of Settings says which logged values tell that the ECU heard knock.
+Pick **Subaru** for a Subaru: Feedback Knock Correction falls, a knock sum or count rises, and
+engine speed, load, boost, A/F, timing, throttle and IAM are shown. It's also what you get until
+you change it.
+
+Or pick **My own values** and open **Choose my own values**, one name per line. A value counts
+when its name has the text in it, ignoring capitals.
 
 - **A knock when one of these falls** (`fallingValues` in settings.json): like a knock
   correction pulling timing.
@@ -281,10 +288,7 @@ knock, one per line. A value counts when its name has the text in it, ignoring c
 - **Show these with each knock** (`detailValues`): shown when you hover over a knock mark,
   after the open table's own axes and value.
 
-**Start from** Subaru and **Use** fill them in for a Subaru: Feedback Knock Correction falls,
-a knock sum or count rises, and engine speed, load, boost, A/F, timing, throttle and IAM are
-shown. It's also what you get until you change it. Tick the knock values in the Logger tab,
-so they're logged.
+Tick the knock values in the Logger tab, so they're logged.
 
 ## Application log
 
@@ -408,7 +412,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `CombinedTable.cs`          | A combined table: base + advance × IAM, worked out from the ROM.     |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
-| `IFileDialogs.cs`           | The computer's Open and Save As windows, where it has them.          |
+| `IFileDialogs.cs`           | The computer's Open, Save As and folder windows, where it has them. |
 
 ## Where to look in SsmLogger.Trace
 
@@ -451,6 +455,7 @@ whatever SsmLogger sends back:
   in the open table (`romTrace.js`),
 - a **romKnocks** message with the knock marks for the open table, each time a table is drawn and
   when they change (`romTrace.js`),
+- a **folderPicked** message with the answer from the folder window (`settings.js`),
 - **replayState** messages for replaying logs (`replay.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`

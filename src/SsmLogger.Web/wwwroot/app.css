@@ -681,21 +681,57 @@ dialog input[type=text] { width: 100%; }
 /* One name a line; tall enough for a few, and the user can make it taller. */
 dialog textarea { display: block; width: 100%; margin-bottom: 10px; resize: vertical; }
 
-fieldset {
-  margin: 0 0 14px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+
+/* ---- The settings: sections down the left, and one page of them at a time ---- */
+
+#settingsDialog { width: min(720px, calc(100vw - 32px)); padding: 0; }
+#settingsDialog form {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(560px, calc(100vh - 48px));
 }
+#settingsDialog h2 { grid-column: 1 / -1; margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+#settingsDialog .buttons { grid-column: 1 / -1; margin: 0; padding: 12px 18px; border-top: 1px solid var(--border); }
 
-legend { padding: 0 6px; font-weight: 600; }
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--panel-alt);
+  border-right: 1px solid var(--border);
+}
+.settings-nav button {
+  min-height: 42px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+.settings-nav button[aria-selected="true"],
+.settings-nav button[aria-selected="true"]:hover:not(:disabled) { background: var(--selected); color: var(--text); }
 
-fieldset > label:not(.switch) { display: block; margin-bottom: 6px; }
+.settings-page { display: flex; flex-direction: column; gap: 18px; padding: 18px; overflow: auto; }
+.setting { display: flex; flex-direction: column; gap: 6px; }
+.setting > label:not(.switch), .setting-name { font-weight: 600; }
+.setting p, .settings-page > p { margin: 0; font-size: 12px; }
+#theme, #knockPreset { width: 100%; }
+#knockOwn summary { cursor: pointer; margin-bottom: 8px; }
+#knockOwn label { display: block; margin-bottom: 4px; }
+
+/* A folder's box and its buttons in a row. Browse goes where SsmLogger can't show the window for
+   picking a folder, and the buttons for moving a folder are only there when there's more than one. */
+.folder { display: flex; gap: 4px; }
+.folder input { flex: 1; min-width: 0; }
+.folders { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.folders .folder { align-self: stretch; }
+#settingsDialog:not(.can-browse) .browse { display: none; }
+.folders .folder:only-of-type .move { display: none; }
 
 #errorText { white-space: pre-wrap; }
 
-.folders .folder { display: flex; gap: 4px; margin-bottom: 4px; }
-.folders .folder input { flex: 1; }
 
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
@@ -1127,6 +1163,9 @@ input.cell-editor {
   #livePane { flex: 1 1 0; }
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
+  #settingsDialog form { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .settings-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  .settings-nav button { flex: 1; text-align: center; }
 }
 
 /* Someone who asked their computer for less movement doesn't get the blinking or sliding. */

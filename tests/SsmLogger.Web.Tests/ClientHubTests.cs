@@ -130,6 +130,23 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PickingAFolder_AnswersWithTheSamePickId()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.pickFolder", pickId = "pick 1", folder = "" }));
+        Assert.True(_dialogs.OpenWindowShowing.Wait(TimeSpan.FromSeconds(10)));
+        _dialogs.UserCancels.Set();
+
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, waiting for the window
+        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("folderPicked", answer.RootElement.GetProperty("type").GetString());
+        Assert.Equal("pick 1", answer.RootElement.GetProperty("pickId").GetString());
+        Assert.Equal(JsonValueKind.Null, answer.RootElement.GetProperty("folder").ValueKind);
+    }
+
+    [Fact]
     public async Task ACommand_ReachesTheSession_AndTheNewStateComesBack()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);

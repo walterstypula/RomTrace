@@ -1,7 +1,7 @@
 namespace SsmLogger.RomEditor.Tests;
 
 /// <summary>
-/// Stands in for the computer's Open and Save As windows: "picks" whatever the test says, and
+/// Stands in for the computer's Open, Save As and folder windows: "picks" whatever the test says, and
 /// remembers what it was asked.
 /// </summary>
 public sealed class FakeFileDialogs : IFileDialogs
@@ -17,7 +17,24 @@ public sealed class FakeFileDialogs : IFileDialogs
     public string? WhereToSave { get; set; }
 
     /// <summary>
-    /// Thrown by both windows instead, if set, as if the window couldn't be shown.
+    /// What the folder window gives back: a path, or null as if the user cancelled.
+    /// </summary>
+    public string? FolderToPick { get; set; }
+
+    public string? FolderStartFolder { get; private set; }
+
+    public string? PickFolder(string? startFolder)
+    {
+        FolderStartFolder = startFolder;
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+        return FolderToPick;
+    }
+
+    /// <summary>
+    /// Thrown by every window instead, if set, as if the window couldn't be shown.
     /// </summary>
     public Exception? Failure { get; set; }
 

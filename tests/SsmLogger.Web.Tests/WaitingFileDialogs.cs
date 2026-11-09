@@ -3,7 +3,7 @@ using SsmLogger.RomEditor;
 namespace SsmLogger.Web.Tests;
 
 /// <summary>
-/// Open and Save As windows that stay open until the test says the user cancelled, like a
+/// Open, Save As and folder windows that stay open until the test says the user cancelled, like a
 /// user who leaves the window showing.
 /// </summary>
 public sealed class WaitingFileDialogs : IFileDialogs
@@ -17,6 +17,8 @@ public sealed class WaitingFileDialogs : IFileDialogs
     public string? PickRomToOpen(string? startFolder) => WaitForTheUser();
 
     public string? PickWhereToSave(string startFolder, string suggestedName) => WaitForTheUser();
+
+    public string? PickFolder(string? startFolder) => WaitForTheUser();
 
     private string? WaitForTheUser()
     {

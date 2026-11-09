@@ -259,6 +259,10 @@ public sealed class RomSession
                 CopyFromCompare(command, wholeTable: true);
                 break;
 
+            case "rom.pickFolder":
+                PickFolder(command.PickId, command.Folder);
+                break;
+
             case "rom.setIam":
                 SetIam(Required(command.Amount, "amount"));
                 break;
@@ -580,6 +584,28 @@ public sealed class RomSession
         return picked;
     }
 
+    private void PickFolder(string? pickId, string? startFolder)
+    {
+        // The page waits for an answer before it will open another window, so it always gets one,
+        // even when something goes wrong here.
+        string? picked = null;
+        string statusBefore = _status;
+        try
+        {
+            if (_dialogs is null)
+            {
+                throw new ArgumentException("This computer can't show a window for picking a folder.");
+            }
+            ShowBusy("Waiting for a folder to be picked in the window SsmLogger opened.");
+            picked = _dialogs.PickFolder(string.IsNullOrWhiteSpace(startFolder) ? null : startFolder);
+        }
+        finally
+        {
+            _status = statusBefore;
+            Post(new FolderPickedMessage(pickId, picked));
+        }
+    }
+
     // The folder the open ROM is in, or null with no ROM open.
     private string? OpenRomFolder() => _romPath is null ? null : Path.GetDirectoryName(_romPath);
 
@@ -652,6 +678,7 @@ public sealed class RomSession
         "rom.openCompare" => "Couldn't open the ROM to compare with",
         "rom.copyFromCompare" or "rom.copyTableFromCompare" => "Couldn't copy from the other ROM",
         "rom.setIam" => "Couldn't change the IAM",
+        "rom.pickFolder" => "Couldn't show the window for picking a folder",
         _ => "Couldn't change the table",
     };
 

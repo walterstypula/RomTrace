@@ -397,6 +397,76 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task PickFolder_SendsThePickedFolder()
+    {
+        _dialogs.FolderToPick = @"D:\Picked";
+
+        await _session.RunAsync(new RomCommand("rom.pickFolder", Folder: @"D:\Start", PickId: "pick 1"));
+
+        Assert.Equal(@"D:\Start", _dialogs.FolderStartFolder);
+        FolderPickedMessage answer = _sent.OfType<FolderPickedMessage>().Single();
+        Assert.Equal(@"D:\Picked", answer.Folder);
+        Assert.Equal("pick 1", answer.PickId);
+        Assert.False(LastState.Busy);
+    }
+
+    [Fact]
+    public async Task PickFolder_PutsTheStatusBackAfterwards()
+    {
+        await OpenTimingAsync();
+        string statusBefore = LastState.Status;
+
+        await _session.RunAsync(new RomCommand("rom.pickFolder"));
+
+        Assert.Equal(statusBefore, LastState.Status);
+    }
+
+    [Fact]
+    public async Task PickFolder_WithoutTheWindow_StillAnswersThePage()
+    {
+        var session = new RomSession(() => _testRom.DefinitionFolder);
+        var sent = new List<RomMessage>();
+        session.Send += sent.Add;
+
+        await session.RunAsync(new RomCommand("rom.pickFolder", PickId: "pick 1"));
+
+        FolderPickedMessage answer = sent.OfType<FolderPickedMessage>().Single();
+        Assert.Equal("pick 1", answer.PickId);
+        Assert.Null(answer.Folder);
+        Assert.Contains(sent.OfType<RomErrorMessage>(), error => error.Title == "Couldn't show the window for picking a folder");
+    }
+
+    [Fact]
+    public async Task PickFolder_WithNothingToStartFrom_StartsInTheUsualPlace()
+    {
+        await _session.RunAsync(new RomCommand("rom.pickFolder", Folder: " "));
+
+        Assert.Null(_dialogs.FolderStartFolder);
+    }
+
+    [Fact]
+    public async Task PickFolder_Cancelled_SendsNoFolder()
+    {
+        _dialogs.FolderToPick = null;
+
+        await _session.RunAsync(new RomCommand("rom.pickFolder"));
+
+        Assert.Null(_sent.OfType<FolderPickedMessage>().Single().Folder);
+        Assert.Null(LastError);
+    }
+
+    [Fact]
+    public async Task PickFolder_AWindowThatCantBeShown_StillAnswersThePage()
+    {
+        _dialogs.Failure = new InvalidOperationException("No windows today.");
+
+        await _session.RunAsync(new RomCommand("rom.pickFolder"));
+
+        Assert.Null(_sent.OfType<FolderPickedMessage>().Single().Folder);
+        Assert.Equal("Couldn't show the window for picking a folder", LastError!.Title);
+    }
+
+    [Fact]
     public async Task AWindowThatCantBeShown_GivesAnError_AndLaterCommandsStillRun()
     {
         _dialogs.Failure = new InvalidOperationException("No windows today.");

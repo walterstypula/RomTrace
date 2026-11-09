@@ -2,16 +2,18 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using SsmLogger.RomEditor;
+using SsmLogger.Session;
 
 namespace SsmLogger.Web;
 
 /// <summary>
-/// The usual Windows Open and Save As windows.
+/// The usual Windows Open, Save As and folder windows.
 /// </summary>
 /// <remarks>
 /// SsmLogger has no windows of its own (it's a web server), so it calls Windows' common
-/// dialog functions in comdlg32.dll directly. Each window is shown on a thread of its own,
-/// because these windows only work on an "STA" thread, which the threads that run commands aren't.
+/// dialog functions in comdlg32.dll directly. The older functions there can't pick a folder, so
+/// that window uses Windows' newer COM interface for it. Each window is shown on a thread of its
+/// own, because these windows only work on an "STA" thread, which the threads that run commands aren't.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsFileDialogs : IFileDialogs
@@ -35,6 +37,14 @@ public sealed class WindowsFileDialogs : IFileDialogs
     private const int ToolWindow = 0x80;          // no button on the taskbar
     private const uint Popup = 0x80000000;        // no border or title bar
 
+    // Options from the Windows documentation for IFileDialog.
+    private const uint PickFolders = 0x20;
+    private const uint ForceFileSystem = 0x40;    // real folders only, not places like "Control Panel"
+    private const uint KeepCurrentFolder = 0x8;   // don't change SsmLogger's current folder
+
+    private const int UserCancelled = unchecked((int)0x800704C7);   // what Show gives for Cancel
+    private const uint FileSystemPath = 0x80058000;                 // asks a shell item for its full path
+
     public string? PickRomToOpen(string? startFolder) =>
         ShowOnStaThread(() => Show(save: false, "Open a ROM", startFolder, fileName: "",
             Explorer | NoChangeDir | HideReadOnly | PathMustExist | FileMustExist));
@@ -44,15 +54,68 @@ public sealed class WindowsFileDialogs : IFileDialogs
         ShowOnStaThread(() => Show(save: true, "Save the ROM as", startFolder, suggestedName,
             Explorer | NoChangeDir | HideReadOnly | PathMustExist));
 
+    public string? PickFolder(string? startFolder) => ShowOnStaThread(() => ShowFolderWindow(startFolder));
+
+    private static string? ShowFolderWindow(string? startFolder)
+    {
+        // The objects Windows gives us are handed back as soon as they're done with, on this
+        // thread, because it's the thread they belong to and it ends when the window closes.
+        var dialog = (IFileDialog)new FileOpenDialog();
+        IntPtr owner = CreateOwnerWindow();
+        try
+        {
+            dialog.GetOptions(out uint options);
+            dialog.SetOptions(options | PickFolders | ForceFileSystem | KeepCurrentFolder);
+            dialog.SetTitle("Pick a folder");
+            IShellItem? start = ShellItemFor(startFolder);
+            if (start is not null)
+            {
+                dialog.SetFolder(start);
+                Marshal.ReleaseComObject(start); // the window keeps its own hold on it
+            }
+
+            int result = dialog.Show(owner);
+            if (result == UserCancelled)
+            {
+                return null;
+            }
+            Marshal.ThrowExceptionForHR(result);
+
+            dialog.GetResult(out IShellItem picked);
+            picked.GetDisplayName(FileSystemPath, out string path);
+            Marshal.ReleaseComObject(picked);
+            return path;
+        }
+        finally
+        {
+            DestroyWindow(owner);
+            Marshal.ReleaseComObject(dialog);
+        }
+    }
+
+    // A folder that has gone, or was typed wrongly, gives null: the window starts in the usual place.
+    private static IShellItem? ShellItemFor(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return null;
+        }
+        int result = SHCreateItemFromParsingName(AppSettings.ExpandPath(folder), IntPtr.Zero, typeof(IShellItem).GUID, out IShellItem? item);
+        return result == 0 ? item : null;
+    }
+
+    // The window needs an owner, or Windows opens it behind the browser (SsmLogger isn't the
+    // program in front). The browser's own window would do, but Windows disables a window's
+    // owner while it's open, and would leave the browser disabled if SsmLogger stopped
+    // meanwhile. So the owner is a hidden window of SsmLogger's own. It's "topmost", which
+    // makes the window that belongs to it open above every other window too.
+    private static IntPtr CreateOwnerWindow() =>
+        CreateWindowExW(TopMost | ToolWindow, "STATIC", null, Popup,
+            0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+
     private static string? Show(bool save, string title, string? startFolder, string fileName, int flags)
     {
-        // The window needs an owner, or Windows opens it behind the browser (SsmLogger isn't the
-        // program in front). The browser's own window would do, but Windows disables a window's
-        // owner while it's open, and would leave the browser disabled if SsmLogger stopped
-        // meanwhile. So the owner is a hidden window of SsmLogger's own. It's "topmost", which
-        // makes the window that belongs to it open above every other window too.
-        IntPtr owner = CreateWindowExW(TopMost | ToolWindow, "STATIC", null, Popup,
-            0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        IntPtr owner = CreateOwnerWindow();
 
         // Windows writes the picked path into this buffer, so it's memory we hand it, starting
         // with the name to suggest.
@@ -153,6 +216,54 @@ public sealed class WindowsFileDialogs : IFileDialogs
         public int ReservedNumber;
         public int FlagsEx;
     }
+
+    // Windows' FileOpenDialog object.
+    [ComImport]
+    [Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+    private class FileOpenDialog;
+
+    // IFileDialog from the Windows documentation. A COM interface is found by position, so every
+    // method up to the last one used has to be here, in the same order, used or not.
+    [ComImport]
+    [Guid("42F85136-DB7E-439C-85F1-E4075D135FC8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IFileDialog
+    {
+        [PreserveSig]
+        int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr types);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(IShellItem folder);
+        void SetFolder(IShellItem folder);
+        void GetFolder(out IShellItem folder);
+        void GetCurrentSelection(out IShellItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void GetResult(out IShellItem item);
+    }
+
+    // IShellItem from the Windows documentation: Windows' name for a file or folder.
+    [ComImport]
+    [Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IShellItem
+    {
+        void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid interfaceId, out IntPtr result);
+        void GetParent(out IShellItem parent);
+        void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(string path, IntPtr bindContext,
+        [MarshalAs(UnmanagedType.LPStruct)] Guid interfaceId, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode)]
     private static extern bool GetOpenFileNameW(ref OpenFileName dialog);

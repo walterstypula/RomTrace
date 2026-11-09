@@ -316,68 +316,91 @@
   <dialog id="settingsDialog">
     <form method="dialog">
       <h2>Settings</h2>
-      <fieldset>
-        <legend>Colours</legend>
-        <label for="theme">Theme (try one here, and click OK to keep it):</label>
-        <select id="theme">
-          <option value="amber">Amber gauge</option>
-          <option value="rally">Rally blue</option>
-          <option value="gunmetal">Gunmetal</option>
-          <option value="cherry">Cherry</option>
-          <option value="green">Racing green</option>
-          <option value="purple">Midnight purple</option>
-          <option value="oxblood">Oxblood</option>
-          <option value="scope">Oscilloscope</option>
-          <option value="contrast">High contrast</option>
-          <option value="light">Light workshop</option>
-          <option value="powder">Powder and orange</option>
-          <option value="sand">Desert sand</option>
-          <option value="original">Original</option>
-        </select>
-      </fieldset>
-      <fieldset>
-        <legend>Log files</legend>
-        <label for="logFolder">Save log files in:</label>
-        <input id="logFolder" type="text" required>
-      </fieldset>
-      <fieldset>
-        <legend>Parameter definitions</legend>
-        <p>Look for logger.json in these folders, in order. The first one that has it is used:</p>
-        <div id="definitionFolders" class="folders"></div>
-      </fieldset>
-      <fieldset>
-        <legend>Device plugins</legend>
-        <p>Load the device plugins in all of these folders (from the next time SsmLogger starts):</p>
-        <div id="pluginFolders" class="folders"></div>
-      </fieldset>
-      <fieldset>
-        <legend>ROMs</legend>
-        <label for="romDefinitionFolder">ECU definitions (JSON, made with the RomDefsXmlToJson tool) are in:</label>
-        <input id="romDefinitionFolder" type="text" required>
-      </fieldset>
-      <fieldset>
-        <legend>Knock</legend>
-        <p class="muted">Which logged values say the ECU heard knock, for the marks on ROM tables. One per line: a value counts when its name has that text in it (capitals don't matter).</p>
-        <div class="toolbar">
-          <label for="knockPreset">Start from:</label>
-          <select id="knockPreset"></select>
-          <button id="useKnockPreset" type="button">Use</button>
+
+      <div id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" aria-controls="settingsLook">Look</button>
+        <button type="button" role="tab" aria-controls="settingsLogging">Logging</button>
+        <button type="button" role="tab" aria-controls="settingsKnock">Knock</button>
+        <button type="button" role="tab" aria-controls="settingsFolders">Folders</button>
+      </div>
+
+      <div id="settingsLook" class="settings-page" role="tabpanel">
+        <div class="setting">
+          <label for="theme">Theme</label>
+          <select id="theme">
+            <option value="amber">Amber gauge</option>
+            <option value="rally">Rally blue</option>
+            <option value="gunmetal">Gunmetal</option>
+            <option value="cherry">Cherry</option>
+            <option value="green">Racing green</option>
+            <option value="purple">Midnight purple</option>
+            <option value="oxblood">Oxblood</option>
+            <option value="scope">Oscilloscope</option>
+            <option value="contrast">High contrast</option>
+            <option value="light">Light workshop</option>
+            <option value="powder">Powder and orange</option>
+            <option value="sand">Desert sand</option>
+            <option value="original">Original</option>
+          </select>
+          <p class="muted">Pick one to try it. OK keeps it.</p>
         </div>
-        <label for="knockFalling">A knock when one of these falls (like a knock correction):</label>
-        <textarea id="knockFalling" rows="2" spellcheck="false"></textarea>
-        <label for="knockRising">A knock when one of these goes up (like a knock count):</label>
-        <textarea id="knockRising" rows="2" spellcheck="false"></textarea>
-        <label for="knockDetails">Show these with each knock, as well as the table's own values:</label>
-        <textarea id="knockDetails" rows="4" spellcheck="false"></textarea>
-      </fieldset>
-      <fieldset>
-        <legend>Reading</legend>
-        <label class="switch"><input id="fastPolling" type="checkbox"> Fast polling</label>
-        <p class="muted">The ECU keeps sending values by itself, several times faster. Turn it off if your ECU has trouble with it.</p>
-      </fieldset>
-      <p class="muted">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
+      </div>
+
+      <div id="settingsLogging" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <label for="logFolder">Save logs in</label>
+          <div class="folder">
+            <input id="logFolder" type="text" required>
+            <button type="button" class="browse" data-folder-for="logFolder">Browse...</button>
+          </div>
+        </div>
+        <div class="setting">
+          <label class="switch"><input id="fastPolling" type="checkbox"> Fast polling</label>
+          <p class="muted">Reads several times faster. Turn it off if your ECU has trouble with it.</p>
+        </div>
+      </div>
+
+      <div id="settingsKnock" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <label for="knockPreset">Which values show knock</label>
+          <select id="knockPreset"></select>
+          <p class="muted">Used for the knock marks on ROM tables.</p>
+        </div>
+        <details id="knockOwn">
+          <summary>Choose my own values</summary>
+          <p class="muted">One per line. A value counts when its name has that text in it.</p>
+          <label for="knockFalling">A knock when one of these falls (like a knock correction)</label>
+          <textarea id="knockFalling" rows="2" spellcheck="false"></textarea>
+          <label for="knockRising">A knock when one of these goes up (like a knock count)</label>
+          <textarea id="knockRising" rows="2" spellcheck="false"></textarea>
+          <label for="knockDetails">Show these with each knock</label>
+          <textarea id="knockDetails" rows="3" spellcheck="false"></textarea>
+        </details>
+      </div>
+
+      <div id="settingsFolders" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <span class="setting-name">Parameter definitions (logger.json)</span>
+          <div id="definitionFolders" class="folders"></div>
+          <p class="muted">Looked at in order. The first folder with the file is used.</p>
+        </div>
+        <div class="setting">
+          <span class="setting-name">Device plugins</span>
+          <div id="pluginFolders" class="folders"></div>
+          <p class="muted">Changes count from the next time SsmLogger starts.</p>
+        </div>
+        <div class="setting">
+          <label for="romDefinitionFolder">ECU definitions (JSON files)</label>
+          <div class="folder">
+            <input id="romDefinitionFolder" type="text" required>
+            <button type="button" class="browse" data-folder-for="romDefinitionFolder">Browse...</button>
+          </div>
+        </div>
+        <p class="muted">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
+      </div>
+
       <div class="buttons">
-        <button value="save" class="primary">OK</button>
+        <button id="settingsOk" value="save" class="primary">OK</button>
         <button value="cancel" formnovalidate>Cancel</button>
       </div>
     </form>

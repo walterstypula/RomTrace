@@ -27,6 +27,9 @@ namespace SsmLogger.RomEditor;
 /// same table in the ROM being compared with.</item>
 /// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
 /// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, from 0 to 1.</item>
+/// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
+/// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
+/// those windows, one at a time and without holding up the rest of SsmLogger.</item>
 /// </list>
 /// A combined table (see <see cref="RomTableMessage.Combined"/>) can be shown and its cells changed
 /// like any other; the change goes to its base table.
@@ -55,7 +58,9 @@ public sealed record RomCommand(
     string? State = null,
     int? RomNumber = null,
     bool Interpolate = false,
-    int? CompareNumber = null);
+    int? CompareNumber = null,
+    string? Folder = null,
+    string? PickId = null);
 
 /// <summary>
 /// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
@@ -66,7 +71,7 @@ public abstract record RomMessage(string Type);
 /// Everything the ROM tab shows, apart from the open table. Sent whenever any of it changes.
 /// </summary>
 public sealed record RomStateMessage(
-    bool CanPickFiles,                      // SsmLogger shows the computer's Open and Save As windows itself
+    bool CanPickFiles,                      // SsmLogger shows the computer's Open, Save As and folder windows itself
     int RomNumber,                          // goes up by one each time a ROM is opened (0 before the first)
     OpenRomInfo? Rom,                      // null until a ROM is opened
     CompareRomInfo? Compare,                // the ROM being compared with, or null
@@ -74,7 +79,7 @@ public sealed record RomStateMessage(
     string? OpenTable,                      // the table being shown, if any
     bool CanUndo,
     bool CanRedo,
-    bool Busy,                              // opening a ROM, or waiting in an Open or Save As window; wait before sending more
+    bool Busy,                              // opening a ROM, or waiting in one of those windows; wait before sending more
     string Status)                          // a line of text about what's going on
     : RomMessage("romState");
 
@@ -227,3 +232,9 @@ public sealed record ChangedValue(string Part, int Index, string Original);
 /// Something went wrong that the user should see straight away.
 /// </summary>
 public sealed record RomErrorMessage(string Title, string Text) : RomMessage("error");
+
+/// <summary>
+/// The answer to rom.pickFolder: the folder picked, or null if the user cancelled the window or it
+/// could not be shown. Every open page hears this, so PickId says which request it answers.
+/// </summary>
+public sealed record FolderPickedMessage(string? PickId, string? Folder) : RomMessage("folderPicked");
