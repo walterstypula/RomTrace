@@ -7,7 +7,8 @@ using RomTrace.Trace;
 namespace RomTrace.Replay;
 
 /// <summary>
-/// Replaying logs, without the UI: list the logs in the log folder, open some, and play one.
+/// Replaying and analyzing logs, without the UI: list the logs in the log folder, open some and
+/// play one, or read one through to see what happened in it.
 /// </summary>
 /// <remarks>
 /// The UI sends a <see cref="ReplayCommand"/> for each thing the user does, and gets a
@@ -30,6 +31,7 @@ public sealed class ReplaySession : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<string> _logFolder;
     private readonly Func<string?> _definitionsPath;
+    private readonly Func<KnockSettings> _knockSettings;
     private readonly ILogger _logger;
 
     private List<string> _logFiles = [];
@@ -45,10 +47,12 @@ public sealed class ReplaySession : IDisposable
 
     /// <param name="logFolder">where the logs are; asked again each time, so a change in the settings counts</param>
     /// <param name="definitionsPath">logger.json, to tell which parameter each column of a log is; null if there's none</param>
-    public ReplaySession(Func<string> logFolder, Func<string?> definitionsPath, ILoggerFactory? loggerFactory = null)
+    /// <param name="knockSettings">which values say the ECU heard knock, asked each time a log is analyzed; the defaults if not given</param>
+    public ReplaySession(Func<string> logFolder, Func<string?> definitionsPath, ILoggerFactory? loggerFactory = null, Func<KnockSettings>? knockSettings = null)
     {
         _logFolder = logFolder;
         _definitionsPath = definitionsPath;
+        _knockSettings = knockSettings ?? (() => new KnockSettings());
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ReplaySession>();
         ListLogFiles();
         _lastState = BuildState();
@@ -101,7 +105,8 @@ public sealed class ReplaySession : IDisposable
             // One command going wrong mustn't take RomTrace down. Tell the user, and carry on.
             // The status stays as it was: a replay that was open still is.
             _logger.LogWarning(ex, "Replay command {Type} failed", command.Type);
-            Post(new ReplayErrorMessage("Couldn't replay the log", ex.Message));
+            string title = command.Type == "replay.analyze" ? "Couldn't analyze the log" : "Couldn't replay the log";
+            Post(new ReplayErrorMessage(title, ex.Message));
         }
         finally
         {
@@ -124,7 +129,7 @@ public sealed class ReplaySession : IDisposable
                 ListLogFiles();
                 break;
             case "replay.open":
-                Open(command.Files ?? []);
+                Open(command.Files ?? [], command.Amount);
                 break;
             case "replay.play":
                 OpenReplayer().Play();
@@ -141,6 +146,9 @@ public sealed class ReplaySession : IDisposable
                 break;
             case "replay.close":
                 Close();
+                break;
+            case "replay.analyze":
+                Analyze(command.File ?? throw new InvalidOperationException("Pick a log to analyze."));
                 break;
             default:
                 throw new InvalidOperationException($"Unknown command: {command.Type}");
@@ -186,7 +194,7 @@ public sealed class ReplaySession : IDisposable
         }
     }
 
-    private void Open(List<string> files)
+    private void Open(List<string> files, double? startMs)
     {
         if (files.Count == 0)
         {
@@ -196,16 +204,7 @@ public sealed class ReplaySession : IDisposable
             ?? throw new InvalidOperationException("RomTrace needs logger.json to tell which value is which in a log. Set its folder in Settings.");
         Dictionary<string, string> ids = ParameterDatabase.LoadIdsByName(definitionsPath);
 
-        long totalBytes = 0;
-        foreach (string file in files)
-        {
-            totalBytes += new FileInfo(LogPath(file)).Length;
-        }
-        if (totalBytes > MaxLogBytes)
-        {
-            throw new InvalidOperationException(
-                $"Those logs are {totalBytes / (1024 * 1024)} MB, and RomTrace replays up to {MaxLogBytes / (1024 * 1024)} MB at once. Pick fewer, or shorter ones.");
-        }
+        CheckSizeOf(files);
 
         var runs = new List<LoggedRun>();
         foreach (string file in files)
@@ -216,6 +215,11 @@ public sealed class ReplaySession : IDisposable
         StopTicking();
         _open = runs;
         _replayer = new Replayer(runs[0]);
+        if (startMs is double start)
+        {
+            _replayer.Seek(TimeSpan.FromMilliseconds(start));
+            _replayer.Play();
+        }
         _isOpen = true;
         _status = $"Replaying {runs[0].File}.";
         if (runs.Count > 1)
@@ -235,6 +239,30 @@ public sealed class ReplaySession : IDisposable
         ListLogFiles(); // a log may have been written meanwhile
     }
 
+    // Nothing is kept once it's sent, so this doesn't change what's being replayed. It needs no
+    // parameter IDs, because what's analyzed goes by the columns' names.
+    private void Analyze(string file)
+    {
+        CheckSizeOf([file]);
+        LoggedRun run = ReadLog(file, new Dictionary<string, string>(), keepTexts: false);
+        Post(LogAnalyzer.Analyze(run, _knockSettings()));
+        ListLogFiles(); // a log may have been written meanwhile
+    }
+
+    private void CheckSizeOf(List<string> files)
+    {
+        long totalBytes = 0;
+        foreach (string file in files)
+        {
+            totalBytes += new FileInfo(LogPath(file)).Length;
+        }
+        if (totalBytes > MaxLogBytes)
+        {
+            throw new InvalidOperationException(
+                $"That's {totalBytes / (1024 * 1024)} MB of logs, and RomTrace reads up to {MaxLogBytes / (1024 * 1024)} MB at once. Pick fewer, or shorter ones.");
+        }
+    }
+
     // Where a log is. Only a name from the list is taken, so nothing outside the log folder can be read.
     private string LogPath(string file)
     {
@@ -245,12 +273,12 @@ public sealed class ReplaySession : IDisposable
         return Path.Combine(_logFolder(), file);
     }
 
-    private LoggedRun ReadLog(string file, Dictionary<string, string> ids)
+    private LoggedRun ReadLog(string file, IReadOnlyDictionary<string, string> ids, bool keepTexts = true)
     {
         // The log being written now can be replayed too, so the file is shared with the writer.
         using var stream = new FileStream(LogPath(file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream);
-        return CsvLogReader.Read(file, reader, ids);
+        return CsvLogReader.Read(file, reader, ids, keepTexts);
     }
 
     private void Close()

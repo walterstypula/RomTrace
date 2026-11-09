@@ -60,7 +60,8 @@ var romSession = new RomSession(
 using var replaySession = new ReplaySession(
     () => AppSettings.ExpandPath(session.Settings.LogFolder),
     () => session.Settings.FindDefinitionsFile(),
-    loggerFactory);
+    loggerFactory,
+    () => session.Settings.Knock);
 
 // Every row of live values also goes to the ROM tab, to show where the car is in the open
 // table. While logs are being replayed, the table follows them instead, but live rows are

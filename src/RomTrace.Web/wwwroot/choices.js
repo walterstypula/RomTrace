@@ -1,4 +1,4 @@
-// Table, tiles or gauges, and the Logger or ROM tab. These are remembered by the browser, not
+// Table, tiles or gauges, and which page is showing. These are remembered by the browser, not
 // RomTrace: they're only about how this page looks.
 
 import { $ } from "./dom.js";
@@ -28,26 +28,25 @@ function markPressed(buttons, isPicked) {
   }
 }
 
-// Shows the tab last picked ("logger" or "rom"), and the one clicked from then on.
+// Goes to a page: "logger", "rom" or "analyze". It's remembered for next time.
+export function showPage(picked) {
+  saveSetting("tab", picked);
+  for (const button of document.querySelectorAll("[data-tab-choice]")) {
+    button.setAttribute("aria-selected", button.dataset.tabChoice === picked);
+  }
+  $("loggerTab").hidden = picked !== "logger";
+  $("romTab").hidden = picked !== "rom";
+  $("analyzeTab").hidden = picked !== "analyze";
+}
+
+// Shows the page last picked, and the one clicked from then on.
 export function setUpTabButtons() {
   let tab = loadSetting("tab");
-  if (tab !== "rom") tab = "logger";
+  if (tab !== "rom" && tab !== "analyze") tab = "logger";
 
-  const buttons = document.querySelectorAll("[data-tab-choice]");
-  const show = picked => {
-    for (const button of buttons) {
-      button.setAttribute("aria-selected", button.dataset.tabChoice === picked);
-    }
-    $("loggerTab").hidden = picked !== "logger";
-    $("romTab").hidden = picked !== "rom";
-  };
-
-  show(tab);
-  for (const button of buttons) {
-    button.onclick = () => {
-      saveSetting("tab", button.dataset.tabChoice);
-      show(button.dataset.tabChoice);
-    };
+  showPage(tab);
+  for (const button of document.querySelectorAll("[data-tab-choice]")) {
+    button.onclick = () => showPage(button.dataset.tabChoice);
   }
 }
 

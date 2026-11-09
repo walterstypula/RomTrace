@@ -18,7 +18,8 @@ public static class CsvLogReader
 
     /// <param name="file">the file's name, for messages</param>
     /// <param name="idsByName">each logger parameter's ID by its name, e.g. "Engine Speed" to "P8"</param>
-    public static LoggedRun Read(string file, TextReader reader, IReadOnlyDictionary<string, string> idsByName)
+    /// <param name="keepTexts">false to keep only the numbers, for a caller that never shows the text, to use less memory</param>
+    public static LoggedRun Read(string file, TextReader reader, IReadOnlyDictionary<string, string> idsByName, bool keepTexts = true)
     {
         string header = reader.ReadLine() ?? throw new InvalidDataException($"{file} is empty.");
         List<string> headings = SplitLine(header);
@@ -54,7 +55,7 @@ public static class CsvLogReader
             for (int i = 0; i < columns.Count; i++)
             {
                 string text = fields[i + 2];
-                values.Add(columns[i] with { Text = text, Number = NumberIn(text) });
+                values.Add(columns[i] with { Text = keepTexts ? text : "", Number = NumberIn(text) });
             }
             times.Add(TimeSpan.FromMilliseconds(elapsed));
             rows.Add(values);

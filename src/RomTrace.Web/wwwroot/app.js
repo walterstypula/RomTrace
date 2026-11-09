@@ -10,6 +10,7 @@
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTable.js and romTrace.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
+//   { type: "logAnalysis", ... }  a whole log for the Analyze page; see analyze.js.
 // To the server: { type: "connect", cable: "COM3" } and so on; see the send() calls.
 
 import { $ } from "./dom.js";
@@ -24,6 +25,7 @@ import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js"
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
+import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
 import { setUpSideTabs } from "./sideTabs.js";
 
@@ -42,6 +44,7 @@ function receive(message) {
       break;
     case "error":
       showError(message.title, message.text);
+      stopWaitingForLog();
       break;
     case "romState":
       renderRomState(message);
@@ -61,6 +64,10 @@ function receive(message) {
       break;
     case "replayState":
       renderReplayState(message);
+      showAnalyzeLogs(message.logFiles);
+      break;
+    case "logAnalysis":
+      showAnalysis(message);
       break;
   }
 }
@@ -194,5 +201,9 @@ setUpRomButtons();
 setUpRomGrid();
 setUpTrace();
 setUpReplay();
+setUpAnalyze();
 setUpTabButtons();
-connect(receive, stopWaitingForFolder);
+connect(receive, () => {
+  stopWaitingForFolder();
+  stopWaitingForLog();
+});

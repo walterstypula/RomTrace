@@ -1150,6 +1150,75 @@ input.cell-editor {
 .switch-states { padding: 12px; }
 .switch-states label { display: block; padding: 4px 0; cursor: pointer; }
 
+/* ---- The Analyze page ---- */
+
+main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.analyze-side { gap: 8px; overflow-y: auto; }
+.analyze-side p { margin: 0; }
+.analyze-side p:empty { display: none; }
+.analyze-logs { display: flex; flex-direction: column; flex: 0 1 auto; max-height: 34%; overflow-y: auto; }
+.analyze-logs label { padding: 6px 2px; cursor: pointer; overflow-wrap: anywhere; font-size: 13px; }
+.analyze-events { display: flex; flex-direction: column; gap: 4px; }
+.analyze-event {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 8px;
+  text-align: left;
+  background: var(--panel-alt);
+}
+.analyze-event[aria-pressed="true"] { border-color: var(--accent); }
+.analyze-event .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.analyze-event .detail { grid-column: 2 / -1; color: var(--muted); font-size: 12px; font-weight: 400; }
+.analyze-event .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.analyze-event .dot.knock { background: var(--knock); }
+.analyze-event .dot.boost { background: var(--changed); }
+
+.analyze-work { overflow-y: auto; }
+.analyze-empty { margin: auto; }
+.analyze-content { display: flex; flex-direction: column; gap: 10px; }
+.analyze-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.analyze-summary .stat {
+  display: flex;
+  flex: 1 1 110px;
+  flex-direction: column;
+  padding: 6px 10px;
+  background: var(--panel-alt);
+  border-radius: 8px;
+}
+.analyze-summary b { font-size: 18px; color: var(--reading); font-variant-numeric: tabular-nums; }
+.analyze-summary .stat.bad b { color: var(--knock); }
+.analyze-summary span { font-size: 12px; color: var(--muted); }
+.analyze-views { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.analyze-views .side-tabs { flex: 0 1 460px; }
+.analyze-view { display: flex; flex-direction: column; gap: 8px; }
+.analyze-view p { margin: 0; }
+.analyze-view button.primary { align-self: flex-start; }
+.analyze-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
+.analyze-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lane-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  background: var(--panel-alt);
+  border-radius: 14px;
+}
+.lane-chip button { min-height: 28px; padding: 0 8px; border: none; background: transparent; color: var(--muted); }
+
+/* touch-action: dragging across the chart zooms it, and doesn't scroll the page instead. */
+.analyze-chart { touch-action: pan-y; cursor: crosshair; user-select: none; }
+.chart { display: block; width: 100%; }
+.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart text.lane-name { fill: var(--text); font-weight: 600; }
+
+.analyze-grid-scroll { overflow-x: auto; }
+.analyze-grid { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.analyze-grid th { padding: 4px 6px; color: var(--muted); font-weight: 600; text-align: right; }
+.analyze-grid td { min-width: 46px; padding: 4px 6px; border: 1px solid var(--border); text-align: right; }
+.analyze-grid td.thin { opacity: 0.45; }
+
 /* Wide enough for the name of the table and all its tools on one row, with the name cut short if need be. */
 @media (min-width: 1240px) {
   .table-toolbar { flex-wrap: nowrap; }
@@ -1163,6 +1232,7 @@ input.cell-editor {
   #livePane { flex: 1 1 0; }
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
+  main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   #settingsDialog form { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .settings-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
   .settings-nav button { flex: 1; text-align: center; }

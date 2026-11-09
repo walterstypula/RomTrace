@@ -282,18 +282,31 @@ public sealed class ClientHub
 
     private void SendRomMessageToPages(RomMessage message) => SendToPagesSafely(message, message.Type);
 
-    private void SendReplayMessageToPages(ReplayMessage message) => SendToPagesSafely(message, message.Type);
+    private void SendReplayMessageToPages(ReplayMessage message)
+    {
+        bool sent = SendToPagesSafely(message, message.Type);
+
+        // A page waits for a log it asked to analyze, so it has to hear if that isn't coming.
+        if (!sent && message is LogAnalysisMessage)
+        {
+            var error = new ReplayErrorMessage("Couldn't analyze the log", "That log was too much to send to the page. Try a shorter one.");
+            SendToPagesSafely(error, error.Type);
+        }
+    }
 
     // Runs on whichever thread the session sends from. A failure here must not reach the session.
-    private void SendToPagesSafely(object message, string type)
+    // Gives false if the message could not be sent.
+    private bool SendToPagesSafely(object message, string type)
     {
         try
         {
             Broadcast(Serialize(message), CanSkip(message));
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Couldn't send a \"{Type}\" message to the pages", type);
+            return false;
         }
     }
 

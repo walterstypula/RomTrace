@@ -50,7 +50,7 @@ down. The simulator is there in a Debug build; in a Release build, turn it on wi
 `"showSimulator": true` in [settings.json](#settings).
 
 1. Click the connection button on the left (it says **Not connected**), pick your cable and
-   click **Connect**. The button's dot then fills in, on both pages, and its panel shows the ECU's ID.
+   click **Connect**. The button's dot then fills in, on every page, and its panel shows the ECU's ID.
 2. Click **Parameters** to open the list, and tick the ones you want. Their values update live
    on screen straight away. You can tick and untick parameters at any time. A value that comes
    in more than one units, like a temperature in C and F, is one row: pick the units from its
@@ -224,6 +224,32 @@ same name as a built-in one replaces it. One whose axes can't be matched up isn'
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
+## Analyzing logs
+
+The **Analyze** page, on the rail, looks back through a log from the log folder. Pick one on
+the left. RomTrace reads the whole log (up to 10 MB) and lists what it found: pulls, knocks
+and boost spikes. Click one to zoom to it. Across the top are the log's top boost, peak rpm,
+worst knock correction, and how many knocks and pulls it has.
+
+There are three ways to look at it:
+
+- **Timeline**: the values stacked on one time axis. Hover to read them, drag across to zoom
+  in, and click to pick a place to play from on the ROM table. Add or remove values at the top.
+- **On the table**: every row sorted into cells by two values (engine speed and load to begin
+  with), showing the average, lowest or highest of a third, or how many samples there were.
+  It can count only the rows above a throttle opening, or with a warm engine. Faded cells have
+  fewer than 5 samples.
+- **Compare pulls**: two pulls drawn over each other, lined up by engine speed.
+
+A **pull** is the throttle at 80% or more (if the log has a throttle column) while the revs
+climb at least 1,000 rpm over 2 seconds or more, at 150 rpm a second or faster. A **knock**
+uses the same rules as the knock marks on the table (see Settings). A **boost spike** is the
+highest boost of a pull, if it's 2 psi or more above where boost settles in the next second
+and a half. Spikes are only looked for in boost logged in psi, kPa, hPa or bar.
+
+Analyzing doesn't need `logger.json`, but playing from a place on the timeline does, as any
+replay does. A replay that's open stays open, though it can stutter while a log is read.
+
 ## Settings
 
 The **Settings** button on the left has four sections: Look, Logging, Knock and Folders. On
@@ -347,7 +373,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Trace.Tests` | Tests for the trace. |
-| `RomTrace.Replay` | Replays logs: reads a CSV log, and plays it like a video. No UI code. Uses Core and Trace. |
+| `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor and Replay. |
@@ -436,6 +462,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `ReplayMessages.cs`         | The replay's commands, and the messages it sends back.               |
 | `CsvLogReader.cs`           | Reads a CSV log, and finds which parameter each column is.           |
 | `Replayer.cs`               | Plays a log: play, pause, speed and seek, with no clock of its own.  |
+| `LogAnalyzer.cs`            | Finds the pulls, knocks and boost spikes in a whole log.             |
+| `LogColumnRoles.cs`         | Works out which column of a log is engine speed, boost and so on.    |
 | `LoggedRun.cs`              | One log, read: each row's time and values.                           |
 
 ## How the page and RomTrace talk
@@ -456,7 +484,8 @@ whatever RomTrace sends back:
 - a **romKnocks** message with the knock marks for the open table, each time a table is drawn and
   when they change (`romTrace.js`),
 - a **folderPicked** message with the answer from the folder window (`settings.js`),
-- **replayState** messages for replaying logs (`replay.js`).
+- **replayState** messages for replaying logs (`replay.js`),
+- a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.

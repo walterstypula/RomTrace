@@ -96,6 +96,91 @@ public sealed class ReplaySessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_WithAnAmount_PlaysFromThere()
+    {
+        await _session.RunAsync(new ReplayCommand("replay.open", Files: ["first.csv"], Amount: 1000));
+
+        // It's playing, so it may have moved on a little already.
+        Assert.InRange(LastState.PositionMs, 1000, 1999);
+        Assert.True(LastState.Playing);
+    }
+
+    [Fact]
+    public async Task Analyze_SendsTheWholeLog()
+    {
+        await _session.RunAsync(new ReplayCommand("replay.analyze", File: "first.csv"));
+
+        LogAnalysisMessage analysis = Assert.Single(_sent.OfType<LogAnalysisMessage>());
+        Assert.Equal("first.csv", analysis.File);
+        Assert.Equal([0d, 1000d, 2000d], analysis.TimesMs);
+        Assert.Equal([1000d, 2000d, 3000d], Assert.Single(analysis.Columns).Values);
+    }
+
+    [Fact]
+    public async Task Analyze_LeavesAReplayThatsOpen()
+    {
+        await _session.RunAsync(new ReplayCommand("replay.open", Files: ["first.csv"]));
+
+        await _session.RunAsync(new ReplayCommand("replay.analyze", File: "second.csv"));
+
+        Assert.True(_session.IsOpen);
+        Assert.Equal(["first.csv"], LastState.Open);
+    }
+
+    [Fact]
+    public async Task Analyze_NeedsNoLoggerJson()
+    {
+        using var session = new ReplaySession(() => _folder, () => null);
+        var sent = new List<ReplayMessage>();
+        session.Send += sent.Add;
+
+        await session.RunAsync(new ReplayCommand("replay.analyze", File: "first.csv"));
+
+        Assert.Single(sent.OfType<LogAnalysisMessage>());
+    }
+
+    [Fact]
+    public async Task Analyze_UsesTheKnockSettings()
+    {
+        File.WriteAllLines(Path.Combine(_folder, "knock.csv"),
+            ["Time,Elapsed (ms),My Correction (degrees)", "a,0,0", "b,100,-1.4"]);
+        using var session = new ReplaySession(() => _folder, () => null,
+            knockSettings: () => new KnockSettings { FallingValues = ["My Correction"] });
+        var sent = new List<ReplayMessage>();
+        session.Send += sent.Add;
+
+        await session.RunAsync(new ReplayCommand("replay.analyze", File: "knock.csv"));
+
+        Assert.Equal("knock", Assert.Single(Assert.Single(sent.OfType<LogAnalysisMessage>()).Events).Kind);
+    }
+
+    [Theory]
+    [InlineData(@"..\first.csv")]
+    [InlineData("../first.csv")]
+    [InlineData("missing.csv")]
+    [InlineData("settings.json")]
+    public async Task Analyze_ALogThatCantBeRead_SaysSo(string file)
+    {
+        await _session.RunAsync(new ReplayCommand("replay.analyze", File: file));
+
+        Assert.Equal("Couldn't analyze the log", Assert.Single(_sent.OfType<ReplayErrorMessage>()).Title);
+        Assert.Empty(_sent.OfType<LogAnalysisMessage>());
+    }
+
+    [Fact]
+    public async Task Analyze_TooMuchLog_SaysSo()
+    {
+        using (var big = new FileStream(Path.Combine(_folder, "big.csv"), FileMode.Create))
+        {
+            big.SetLength(ReplaySession.MaxLogBytes + 1);
+        }
+
+        await _session.RunAsync(new ReplayCommand("replay.analyze", File: "big.csv"));
+
+        Assert.Contains("Pick fewer, or shorter ones.", Assert.Single(_sent.OfType<ReplayErrorMessage>()).Text);
+    }
+
+    [Fact]
     public async Task Open_ThatFails_LeavesTheReplayThatWasOpen()
     {
         await _session.RunAsync(new ReplayCommand("replay.open", Files: ["first.csv"]));

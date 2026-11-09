@@ -10,11 +10,11 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <!-- Always at the side, on both pages, so the whole height is left for what's being looked at. -->
+  <!-- Always at the side, on every page, so the whole height is left for what's being looked at. -->
   <nav class="rail" aria-label="RomTrace">
     <div class="rail-mark" aria-hidden="true">RT</div>
 
-    <!-- Which page shows: the logger, or the ROM editor. Live values keep coming in on both. -->
+    <!-- Which page shows: the logger, the ROM editor, or looking through a log. Live values keep coming in on all of them. -->
     <div class="rail-tabs" role="tablist" aria-label="Show">
       <button type="button" class="rail-item" role="tab" data-tab-choice="logger" aria-controls="loggerTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 7-9"/><path d="M3 21h18"/></svg>
@@ -23,6 +23,10 @@
       <button type="button" class="rail-item" role="tab" data-tab-choice="rom" aria-controls="romTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16M15 4v16"/></svg>
         <span>ROM</span>
+      </button>
+      <button type="button" class="rail-item" role="tab" data-tab-choice="analyze" aria-controls="analyzeTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M7 12l2-3 2 2 3-4"/></svg>
+        <span>Analyze</span>
       </button>
     </div>
 
@@ -280,6 +284,79 @@
           <span id="replayTime" class="muted"></span>
         </div>
         <div id="traceValues"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Looking back at a log that's been saved. -->
+  <main id="analyzeTab" class="analyze" hidden>
+    <section class="analyze-side">
+      <div class="pane-head">
+        <h2>Logs</h2>
+        <button type="button" id="analyzeRefresh">Refresh</button>
+      </div>
+      <div id="analyzeLogs" class="analyze-logs"></div>
+      <p id="analyzeStatus" class="muted"></p>
+      <h3 id="analyzeEventsHeading" class="group-title">Found in this log</h3>
+      <div id="analyzeEvents" class="analyze-events"></div>
+    </section>
+
+    <section id="analyzeWork" class="analyze-work">
+      <p id="analyzeEmpty" class="analyze-empty muted">Pick a log on the left to look through it.</p>
+
+      <div id="analyzeContent" class="analyze-content" hidden>
+        <div id="analyzeSummary" class="analyze-summary"></div>
+
+        <div class="analyze-views">
+          <div class="side-tabs" role="tablist" aria-label="How to look at the log">
+            <button type="button" id="analyzeTabTimeline" role="tab" aria-selected="true" aria-controls="analyzeViewTimeline">Timeline</button>
+            <button type="button" id="analyzeTabTable" role="tab" aria-selected="false" aria-controls="analyzeViewTable">On the table</button>
+            <button type="button" id="analyzeTabCompare" role="tab" aria-selected="false" aria-controls="analyzeViewCompare">Compare pulls</button>
+          </div>
+          <button type="button" id="analyzeWholeLog">Whole log</button>
+        </div>
+
+        <div id="analyzeViewTimeline" class="analyze-view">
+          <div class="analyze-choices">
+            <span id="analyzeLaneChips" class="analyze-chips"></span>
+            <select id="analyzeAddLane" aria-label="Add a value"></select>
+          </div>
+          <div id="analyzeChart" class="analyze-chart"></div>
+          <p id="analyzeHint" class="muted">Hover to read the values. Drag across to zoom in. Click to pick a place to play from.</p>
+          <button type="button" id="analyzePlayFrom" class="primary" hidden></button>
+        </div>
+
+        <div id="analyzeViewTable" class="analyze-view" hidden>
+          <div class="analyze-choices">
+            <label>Across <select id="analyzeAcross"></select></label>
+            <label>Down <select id="analyzeDown"></select></label>
+            <label>Show <select id="analyzeShow"></select></label>
+            <label>As
+              <select id="analyzeSum">
+                <option value="average">Average</option>
+                <option value="lowest">Lowest</option>
+                <option value="highest">Highest</option>
+                <option value="count">Samples</option>
+              </select>
+            </label>
+            <label id="analyzeThrottleFilter">Throttle at least
+              <input id="analyzeThrottle" type="range" min="0" max="100" step="5" value="0">
+              <span id="analyzeThrottleValue" class="muted"></span>
+            </label>
+            <label id="analyzeWarmFilter"><input id="analyzeWarm" type="checkbox"> Warm engine only</label>
+          </div>
+          <div class="analyze-grid-scroll"><table id="analyzeGrid" class="analyze-grid"></table></div>
+          <p id="analyzeAxesNote" class="muted"></p>
+        </div>
+
+        <div id="analyzeViewCompare" class="analyze-view" hidden>
+          <div id="analyzeCompareChoices" class="analyze-choices">
+            <label>This pull <select id="analyzePullA"></select></label>
+            <label>against <select id="analyzePullB"></select></label>
+          </div>
+          <div id="analyzeCompareChart" class="analyze-chart"></div>
+          <p id="analyzeCompareText" class="muted"></p>
+        </div>
       </div>
     </section>
   </main>
