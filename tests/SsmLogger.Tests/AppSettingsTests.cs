@@ -20,7 +20,7 @@ public sealed class AppSettingsTests : IDisposable
 
         Assert.Equal([AppSettings.ConfigFolder], settings.DefinitionFolders);
         Assert.Equal([Path.Combine(AppSettings.ConfigFolder, "plugins")], settings.PluginFolders);
-        Assert.EndsWith(@"\SsmLogger", settings.LogFolder);
+        Assert.Equal(AppSettings.ConfigFolder, settings.LogFolder);
         Assert.Equal(Path.Combine(AppSettings.ConfigFolder, "ecu"), settings.RomDefinitionFolder);
         Assert.True(settings.FastPolling);
         Assert.Equal("amber", settings.Theme);

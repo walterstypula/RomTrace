@@ -235,7 +235,7 @@ Linux), which you can also edit by hand.
 | Setting                 | Default                               | Notes                                    |
 |-------------------------|---------------------------------------|------------------------------------------|
 | Theme                   | Amber gauge                           | The colours of the page, the same in every browser. In the file: `amber`, `rally`, `gunmetal`, `cherry`, `green`, `purple`, `oxblood`, `scope`, `contrast`, `light`, `powder`, `sand` or `original`. |
-| Log folder              | `Documents\SsmLogger`                 | **Open log folder** opens it.            |
+| Log folder              | `C:\Users\<you>\.ssmlogger`           | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.ssmlogger`           | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.ssmlogger\plugins`   | The plugins in all of them are loaded, when SsmLogger starts. If two folders have a plugin with the same name, the earlier folder's is used. |
 | ECU definitions folder  | `C:\Users\<you>\.ssmlogger\ecu`       | The ECU definitions, as JSON. Its subfolders are looked in too, after it. |

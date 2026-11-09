@@ -46,8 +46,7 @@ public sealed class AppSettings
     /// <summary>
     /// Where CSV log files go.
     /// </summary>
-    public string LogFolder { get; set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SsmLogger");
+    public string LogFolder { get; set; } = ConfigFolder;
 
     /// <summary>
     /// Folders to look in for logger.json, in order. The first one that has it is used.
