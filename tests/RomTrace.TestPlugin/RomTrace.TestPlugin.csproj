@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A plugin for RomTrace's tests, with a pretend device. It isn't a real sensor; it proves
+    that a plugin DLL loads and plugs in. It's also set up the way a real plugin should be.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Copies the DLLs the plugin needs into its output folder, so RomTrace can load them too. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Private=false and ExcludeAssets=runtime: build against RomTrace.PluginApi, but don't
+      copy it next to the plugin. At run time the plugin uses RomTrace's own copy.
+    -->
+    <ProjectReference Include="..\..\src\RomTrace.PluginApi\RomTrace.PluginApi.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

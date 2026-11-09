@@ -1,4 +1,4 @@
-# Working on SsmLogger
+# Working on RomTrace
 
 Instructions for AI coding agents (and a handy checklist for people). [README.md](README.md)
 says what the projects are and how they fit together; read it first.
@@ -26,7 +26,7 @@ what it does and why. So:
 - Names that say what things are. Small methods that do one thing.
 - Comments that explain *why*, in plain English, wherever the reason isn't obvious.
 - Comments are about the code they sit on. Don't name other classes, projects or settings in
-  them ("as LoggerSession does", "see SsmLogger.Core"): those go out of date when code moves.
+  them ("as LoggerSession does", "see RomTrace.Core"): those go out of date when code moves.
   Naming something the code right there uses or returns is fine.
 - The web page is plain HTML, CSS and JavaScript: no framework and no build step.
 - Match the style of the code around you.
@@ -35,10 +35,10 @@ what it does and why. So:
 
 - **No RomRaider data in the repo.** Never commit a real `logger.xml` or `logger.json`, or
   real parameter values copied from one. Test data is made up (see
-  `tests/SsmLogger.Tests/TestData/sample-logger.json`).
+  `tests/RomTrace.Tests/TestData/sample-logger.json`).
 - **Tests run without a car or a cable.** Use the simulator (`SimulatedEcuConnection`), fakes
-  like `TestDevice`, and temporary folders, never the user's own `.ssmlogger` folder.
-- **Build with no warnings, and run all the tests** (`dotnet test SsmLogger.slnx`) before
+  like `TestDevice`, and temporary folders, never the user's own `.romtrace` folder.
+- **Build with no warnings, and run all the tests** (`dotnet test RomTrace.slnx`) before
   saying something works.
 - **READMEs are short and plain**, like the existing ones. Update them when behaviour changes.
 - **Commit messages are short**: a one-line summary, then a few lines on what and why if needed.

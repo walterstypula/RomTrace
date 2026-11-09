@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
+    <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+    <ProjectReference Include="..\RomTrace.Session\RomTrace.Session.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RomTrace</AssemblyName>
+    <!--
+      On Windows, 32-bit, because most J2534 cable drivers (like the Tactrix OpenPort 2.0's)
+      are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL. Running it there needs
+      the x86 .NET Runtime. J2534 is Windows-only, so macOS and Linux run it as usual.
+    -->
+    <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('Windows'))">x86</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      The page goes next to RomTrace.exe, so bin\...\RomTrace.exe works when run by itself,
+      not only from Visual Studio or dotnet run (which serve wwwroot from this folder instead).
+    -->
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the tests reach the few members marked internal for them, like ClientHub.Broadcast. -->
+    <InternalsVisibleTo Include="RomTrace.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -5,10 +5,10 @@ that's easier to read and edit by hand. Built on .NET 10.
 
 The JSON keeps everything that's in the XML: every protocol, parameter, conversion, switch,
 extended parameter and per-ROM address. Its format is described below and is meant to stay
-stable: SsmLogger reads it as `logger.json`, and other programs can too.
+stable: RomTrace reads it as `logger.json`, and other programs can too.
 
 It's a supporting tool, kept apart from the app: it has its own solution,
-`LoggerXmlToJson.slnx`, and isn't part of `SsmLogger.slnx`.
+`LoggerXmlToJson.slnx`, and isn't part of `RomTrace.slnx`.
 
 ## Running it
 
@@ -19,11 +19,11 @@ dotnet run --project LoggerXmlToJson -- convert path\to\logger.xml [output.json]
 ```
 
 Without `output.json`, the JSON goes next to the XML file with a `.json` extension. To make
-it straight into the folder where SsmLogger looks for it by default (the folder must already
+it straight into the folder where RomTrace looks for it by default (the folder must already
 exist):
 
 ```
-dotnet run --project LoggerXmlToJson -- convert path\to\logger.xml %USERPROFILE%\.ssmlogger\logger.json
+dotnet run --project LoggerXmlToJson -- convert path\to\logger.xml %USERPROFILE%\.romtrace\logger.json
 ```
 
 The tool prints what it found:
@@ -255,7 +255,7 @@ so programs reading the JSON should ignore properties they don't know.
 `JsonSerializer.Deserialize<LoggerDefinition>(json, LoggerJson.Options)` (or any options with
 `PropertyNamingPolicy = JsonNamingPolicy.CamelCase`) you get them back.
 
-SsmLogger reads it in [`ParameterDatabase.cs`](../../src/SsmLogger.Core/ParameterDatabase.cs), from the
+RomTrace reads it in [`ParameterDatabase.cs`](../../src/RomTrace.Core/ParameterDatabase.cs), from the
 protocol with `"id": "SSM"`:
 
 - **Standard parameters**: `parameters` that have `addresses` (the ones with `depends` are

@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/J2534/J2534.csproj" />
+    <Project Path="src/RomTrace.Core/RomTrace.Core.csproj" />
+    <Project Path="src/RomTrace.PluginApi/RomTrace.PluginApi.csproj" />
+    <Project Path="src/RomTrace.Profiles/RomTrace.Profiles.csproj" />
+    <Project Path="src/RomTrace.Replay/RomTrace.Replay.csproj" />
+    <Project Path="src/RomTrace.RomEditor/RomTrace.RomEditor.csproj" />
+    <Project Path="src/RomTrace.Session/RomTrace.Session.csproj" />
+    <Project Path="src/RomTrace.Trace/RomTrace.Trace.csproj" />
+    <Project Path="src/RomTrace.Web/RomTrace.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
+    <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
+    <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
+    <Project Path="tests/RomTrace.RomEditor.Tests/RomTrace.RomEditor.Tests.csproj" />
+    <Project Path="tests/RomTrace.TestPlugin/RomTrace.TestPlugin.csproj" />
+    <Project Path="tests/RomTrace.Tests/RomTrace.Tests.csproj" />
+    <Project Path="tests/RomTrace.Trace.Tests/RomTrace.Trace.Tests.csproj" />
+    <Project Path="tests/RomTrace.Web.Tests/RomTrace.Web.Tests.csproj" />
+  </Folder>
+</Solution>

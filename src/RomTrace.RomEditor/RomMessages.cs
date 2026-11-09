@@ -1,0 +1,240 @@
+using RomTrace.Trace;
+
+namespace RomTrace.RomEditor;
+
+/// <summary>
+/// Something the user did on the ROM tab, for the ROM editor to do. <see cref="Type"/> says
+/// what; the other fields are filled in only for the commands that use them.
+/// </summary>
+/// <remarks>
+/// The commands:
+/// <list type="bullet">
+/// <item>rom.open (File): open a ROM file. Unsaved changes to the ROM that
+/// was open are lost, so the page asks the user first.</item>
+/// <item>rom.openTable (Table): show a table.</item>
+/// <item>rom.set (Table, Part, Indexes, Value): set the cells to a value.</item>
+/// <item>rom.add (Table, Part, Indexes, Amount): add to the cells.</item>
+/// <item>rom.multiply (Table, Part, Indexes, Amount): multiply the cells by a percentage (105 is 5% more).</item>
+/// <item>rom.step (Table, Part, Indexes, Amount, Coarse): move the cells up or down Amount steps.</item>
+/// <item>rom.paste (Table, Part, Indexes, Rows): paste rows of text with their top left at the first index.</item>
+/// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>
+/// <item>rom.undo, rom.redo: undo or redo the last change.</item>
+/// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
+/// <item>rom.resetHeatMap: start counting the open table's heat map again, and forget the knocks heard live.</item>
+/// <item>rom.openCompare (File): open a second ROM to compare with, and copy from. It's never changed.</item>
+/// <item>rom.closeCompare: stop comparing.</item>
+/// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
+/// same table in the ROM being compared with.</item>
+/// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
+/// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, from 0 to 1.</item>
+/// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
+/// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
+/// those windows, one at a time and without holding up the rest of RomTrace.</item>
+/// </list>
+/// A combined table (see <see cref="RomTableMessage.Combined"/>) can be shown and its cells changed
+/// like any other; the change goes to its base table.
+/// Interpolate copies cells onto the open table's own axes, rather than each value to the same
+/// place, so they still line up when the axes differ. The axes themselves are left as they are.
+/// File is a full path. With no File, RomTrace shows the computer's own Open or Save As window
+/// (only where <see cref="RomStateMessage.CanPickFiles"/> says it can).
+/// RomNumber is the <see cref="RomStateMessage.RomNumber"/> of the ROM a change is meant for.
+/// If another ROM has been opened since, the change is refused rather than made to that one.
+/// The page sends it with every change, undo, redo and save.
+/// CompareNumber does the same for the ROM being compared with (<see cref="CompareRomInfo.Number"/>),
+/// sent with every copy from it.
+/// Part is "cells", "x" (the axis across the top) or "y" (the axis down the side). Indexes
+/// count along the part row by row: cell (x, y) of a table is y * width + x.
+/// </remarks>
+public sealed record RomCommand(
+    string Type,
+    string? File = null,
+    string? Table = null,
+    string? Part = null,
+    List<int>? Indexes = null,
+    string? Value = null,
+    double? Amount = null,
+    bool Coarse = false,
+    List<List<string>>? Rows = null,
+    string? State = null,
+    int? RomNumber = null,
+    bool Interpolate = false,
+    int? CompareNumber = null,
+    string? Folder = null,
+    string? PickId = null);
+
+/// <summary>
+/// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
+/// </summary>
+public abstract record RomMessage(string Type);
+
+/// <summary>
+/// Everything the ROM tab shows, apart from the open table. Sent whenever any of it changes.
+/// </summary>
+public sealed record RomStateMessage(
+    bool CanPickFiles,                      // RomTrace shows the computer's Open, Save As and folder windows itself
+    int RomNumber,                          // goes up by one each time a ROM is opened (0 before the first)
+    OpenRomInfo? Rom,                      // null until a ROM is opened
+    CompareRomInfo? Compare,                // the ROM being compared with, or null
+    IReadOnlyList<RomTableInfo> Tables,     // the open ROM's tables
+    string? OpenTable,                      // the table being shown, if any
+    bool CanUndo,
+    bool CanRedo,
+    bool Busy,                              // opening a ROM, or waiting in one of those windows; wait before sending more
+    string Status)                          // a line of text about what's going on
+    : RomMessage("romState");
+
+/// <summary>
+/// The open ROM.
+/// </summary>
+/// <param name="Car">e.g. "2005 USDM Subaru Forester XT MT"</param>
+/// <param name="DefinitionFile">the definition file used, e.g. "metric\ecu_defs.json"</param>
+/// <param name="Checksums">what its checksums were like when it was opened or last saved</param>
+/// <param name="Unsaved">it has changes that aren't saved yet</param>
+/// <param name="SuggestedSavePath">the full path Save As suggests: "&lt;name&gt;-changed.bin", next to it</param>
+public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved);
+
+/// <summary>
+/// The ROM opened to compare with.
+/// </summary>
+/// <param name="Number">goes up by one each time a ROM is opened to compare with</param>
+public sealed record CompareRomInfo(string File, string Path, string XmlId, string Car, int Number);
+
+/// <summary>
+/// One table in the list. Kind is "3D", "2D" or "Switch". Combined tables are in the category
+/// "Combined".
+/// </summary>
+/// <param name="Compare">
+/// how it compares with the same table in the ROM being compared with: "same", "differs", or
+/// "missing" (that ROM hasn't got it). Null when nothing is being compared, and for the checksums.
+/// </param>
+public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified, string? Compare = null);
+
+/// <summary>
+/// The table being shown, with its values as text to show. Sent when it's opened, and after
+/// every change.
+/// </summary>
+/// <remarks>
+/// <see cref="Cells"/> go row by row, <see cref="SizeX"/> to a row. A switch has no cells; it
+/// has <see cref="States"/>, and the one it's in is <see cref="State"/> (null if its bytes
+/// match none of them).
+/// </remarks>
+public sealed record RomTableMessage(
+    int RomNumber,                          // the ROM this table is in, as in RomStateMessage
+    string Name,
+    string Kind,
+    string Category,
+    string Description,
+    string Units,
+    bool Editable,
+    int SizeX,
+    int SizeY,
+    RomAxisInfo? X,
+    RomAxisInfo? Y,
+    IReadOnlyList<string> Cells,
+    IReadOnlyList<double?> CellValues,      // the cells as numbers, at full precision, for the graphs (null for one that isn't a number)
+    IReadOnlyList<string> CellColours,      // a colour for each cell, like "#60a5fa", from the lowest value (blue) to the highest (red)
+    IReadOnlyList<ChangedValue> Changed,    // values that differ from the file, and what they were
+    IReadOnlyList<string> States,
+    string? State,
+    double FineIncrement,
+    double CoarseIncrement,
+    CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
+    bool Combined = false,                  // worked out from other tables (base + advance × IAM), not stored in the ROM
+    double? Iam = null)                     // for a combined table, the IAM it's worked out with; null for any other
+    : RomMessage("romTable");
+
+/// <summary>
+/// The same table in the ROM being compared with, to show beside the open one or below it.
+/// </summary>
+/// <param name="XLabels">its axis labels across the top, or null if it has no axis there</param>
+/// <param name="CellValues">its values as numbers, for the graphs: null for one that isn't a number</param>
+/// <param name="CellColours">a colour for each value, as for the open table</param>
+/// <param name="XColours">a colour for each label across the top (none for fixed labels), or null with no axis there</param>
+/// <param name="YColours">the same for the labels down the side</param>
+/// <param name="State">for a switch, the state it's in there</param>
+/// <param name="SameShape">it has as many columns and rows as the open table, so values can be copied one for one</param>
+/// <param name="SameAxes">its axes read the same as the open table's</param>
+/// <param name="Different">the open table's values that differ from it (only when it's the same shape)</param>
+public sealed record CompareTableInfo(
+    string File,
+    int SizeX,
+    int SizeY,
+    IReadOnlyList<string>? XLabels,
+    IReadOnlyList<string>? YLabels,
+    IReadOnlyList<string> Cells,
+    IReadOnlyList<double?> CellValues,
+    IReadOnlyList<string> CellColours,
+    IReadOnlyList<string>? XColours,
+    IReadOnlyList<string>? YColours,
+    string? State,
+    bool SameShape,
+    bool SameAxes,
+    IReadOnlyList<DifferentValue> Different);
+
+/// <summary>
+/// A value in the open table that differs from the ROM being compared with, and what that ROM
+/// has there, shown as the open table shows it. Part is "cells", "x" or "y".
+/// </summary>
+public sealed record DifferentValue(string Part, int Index, string Theirs);
+
+/// <summary>
+/// An axis: its labels as text, one per row or column.
+/// </summary>
+/// <param name="Colours">a colour for each label, as for the cells; none for an axis with fixed labels</param>
+/// <param name="LogParam">the logger parameter the axis follows, e.g. "P8" for engine speed, or null</param>
+/// <param name="Editable">false for an axis with fixed labels, or one whose definition can't turn values back into stored numbers</param>
+public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, IReadOnlyList<string> Colours, bool Editable, string? LogParam);
+
+/// <summary>
+/// Where the latest row of live values puts the car in the table being shown. Sent for every row.
+/// </summary>
+/// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
+/// <param name="Position">null when the row doesn't say (an axis's value isn't being read)</param>
+/// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
+/// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
+public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values)
+    : RomMessage("romTrace");
+
+/// <summary>
+/// Where the ECU heard knock in the table being shown: live since RomTrace started (or the last
+/// reset), or in the logs being replayed. Sent when a table is shown, and again whenever that
+/// changes.
+/// </summary>
+/// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
+/// <param name="Version">
+/// goes up by one with each of these messages. Two can be sent at once from different threads,
+/// so they can arrive the wrong way round; the page keeps the one with the higher version.
+/// </param>
+/// <param name="Marks">one for each cell where knock was heard</param>
+public sealed record RomKnocksMessage(int RomNumber, string Table, long Version, IReadOnlyList<KnockMark> Marks)
+    : RomMessage("romKnocks");
+
+/// <summary>
+/// A cell where the ECU heard knock.
+/// </summary>
+/// <param name="Count">how many times</param>
+/// <param name="Latest">the latest few of them, newest first</param>
+public sealed record KnockMark(int Column, int Row, int Count, IReadOnlyList<KnockDetail> Latest);
+
+/// <summary>
+/// One knock, to show when the mouse is over its cell.
+/// </summary>
+/// <param name="When">when it happened, e.g. "14:32:05", or "drive.csv at 1:42"</param>
+/// <param name="Values">the values to show with it: the table's own first, then the knock values and the others picked in the settings</param>
+public sealed record KnockDetail(string When, IReadOnlyList<LiveValue> Values);
+
+/// <summary>
+/// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".
+/// </summary>
+public sealed record ChangedValue(string Part, int Index, string Original);
+
+/// <summary>
+/// Something went wrong that the user should see straight away.
+/// </summary>
+public sealed record RomErrorMessage(string Title, string Text) : RomMessage("error");
+
+/// <summary>
+/// The answer to rom.pickFolder: the folder picked, or null if the user cancelled the window or it
+/// could not be shown. Every open page hears this, so PickId says which request it answers.
+/// </summary>
+public sealed record FolderPickedMessage(string? PickId, string? Folder) : RomMessage("folderPicked");

@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RomTrace</title>
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="app.css">
+  <!-- A module: app.js loads the page's other .js files itself. Modules wait for the page, like defer. -->
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <!-- Always at the side, on both pages, so the whole height is left for what's being looked at. -->
+  <nav class="rail" aria-label="RomTrace">
+    <div class="rail-mark" aria-hidden="true">RT</div>
+
+    <!-- Which page shows: the logger, or the ROM editor. Live values keep coming in on both. -->
+    <div class="rail-tabs" role="tablist" aria-label="Show">
+      <button type="button" class="rail-item" role="tab" data-tab-choice="logger" aria-controls="loggerTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 7-9"/><path d="M3 21h18"/></svg>
+        <span>Logger</span>
+      </button>
+      <button type="button" class="rail-item" role="tab" data-tab-choice="rom" aria-controls="romTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16M15 4v16"/></svg>
+        <span>ROM</span>
+      </button>
+    </div>
+
+    <span class="spacer"></span>
+
+    <!-- The connection in a word. Clicking it opens the panel for the cable and other devices. -->
+    <div class="popup-anchor">
+      <button id="connectionChip" type="button" class="rail-item" aria-expanded="false" aria-controls="connectionPanel" title="Connect the car and other devices">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="connectionText">Not connected</span>
+      </button>
+      <div id="connectionPanel" class="popup connection-panel" hidden>
+        <p id="connectionDetail" class="connection-detail"></p>
+        <h3 class="group-title">Car</h3>
+        <div class="toolbar list-row">
+          <select id="cable" aria-label="Cable" disabled></select>
+          <button id="refresh" type="button" class="icon-button" title="Look for cables again" aria-label="Look for cables again" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          </button>
+        </div>
+        <div class="toolbar">
+          <button id="connect" class="primary" disabled>Connect</button>
+          <button id="disconnect" disabled>Disconnect</button>
+        </div>
+
+        <h3 class="group-title">Other devices <span class="muted">(plugins, like a wideband)</span></h3>
+        <div class="toolbar list-row">
+          <select id="device" aria-label="Device" disabled></select>
+          <span class="muted">on</span>
+          <select id="port" aria-label="Port" disabled></select>
+        </div>
+        <div class="toolbar">
+          <button id="connectDevice" class="primary" disabled>Connect device</button>
+          <button id="disconnectDevices" disabled>Disconnect devices</button>
+        </div>
+        <span id="devices" class="badge">No devices connected</span>
+      </div>
+    </div>
+
+    <button id="settings" type="button" class="rail-item" title="Settings" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.1 10.1L22.1 10.4L22.1 13.6L19.1 13.9L18.4 15.7L20.3 18L18 20.3L15.7 18.4L13.9 19.1L13.6 22.1L10.4 22.1L10.1 19.1L8.3 18.4L6 20.3L3.7 18L5.6 15.7L4.9 13.9L1.9 13.6L1.9 10.4L4.9 10.1L5.6 8.3L3.7 6L6 3.7L8.3 5.6L10.1 4.9L10.4 1.9L13.6 1.9L13.9 4.9L15.7 5.6L18 3.7L20.3 6L18.4 8.3Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>Settings</span>
+    </button>
+    <button id="quit" type="button" class="rail-item" title="Stop RomTrace" aria-label="Stop RomTrace" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/></svg>
+      <span>Off</span>
+    </button>
+  </nav>
+
+  <div class="page">
+  <!-- Shown when the page loses touch with RomTrace. The page keeps trying to reconnect. -->
+  <div id="offline" class="banner error" hidden>Lost touch with RomTrace. Is it still running? Trying again...</div>
+  <div id="notices"></div>
+
+  <main id="loggerTab" role="tabpanel">
+    <section id="parametersPane" hidden>
+      <div class="pane-head">
+        <h2>Parameters</h2>
+        <span id="tickedCount" class="muted"></span>
+      </div>
+      <div class="toolbar">
+        <label for="profile" class="muted">Profile</label>
+        <select id="profile" disabled></select>
+        <button id="saveProfile" disabled>Save to profile...</button>
+        <button id="deleteProfile" class="danger" disabled>Delete</button>
+      </div>
+      <div class="toolbar">
+        <input id="filter" type="search" placeholder="Filter" aria-label="Filter parameters">
+        <label class="switch"><input id="tickedOnly" type="checkbox"> Ticked only</label>
+      </div>
+      <ul id="parameters"></ul>
+    </section>
+
+    <section id="livePane" aria-label="Live values">
+      <div class="pane-head">
+        <button id="parametersToggle" type="button" aria-expanded="false" aria-controls="parametersPane">Parameters</button>
+        <span class="spacer"></span>
+        <button id="resetMinMax" type="button" title="Start the min and max again from the next values">Reset min/max</button>
+        <div class="view" role="group" aria-label="Show live values as">
+          <button type="button" data-view-choice="table">Table</button>
+          <button type="button" data-view-choice="tiles">Tiles</button>
+          <button type="button" data-view-choice="gauges">Gauges</button>
+        </div>
+      </div>
+      <div id="live"></div>
+    </section>
+  </main>
+
+  <main id="romTab" class="rom" role="tabpanel" hidden>
+    <!-- The side bar has four tabs, and each gets the whole height: the ROM's tables, the ROM to
+         compare with, logs to replay, and the ROM itself. The whole bar folds away to give the
+         table more room. -->
+    <section id="romSidebar">
+      <div class="sidebar-head">
+        <div class="side-tabs" role="tablist" aria-label="Side bar">
+          <button type="button" role="tab" data-side-choice="tables" aria-controls="tablesPart">Tables</button>
+          <button id="compareTab" type="button" role="tab" data-side-choice="compare" aria-controls="comparePart">Compare</button>
+          <button id="replayTab" type="button" role="tab" data-side-choice="replay" aria-controls="replayPart">Replay</button>
+          <button type="button" role="tab" data-side-choice="rom" aria-controls="romPart">ROM</button>
+        </div>
+        <button id="sidebarToggle" type="button" class="icon-button" title="Hide the side bar" aria-label="Hide the side bar" aria-expanded="true" aria-controls="sidebarParts">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+      </div>
+      <div id="sidebarParts">
+        <div id="romPart" class="side-part" role="tabpanel" hidden>
+          <span id="romBadge" class="badge">No ROM open</span>
+          <p id="romInfo" class="muted"></p>
+          <div class="toolbar">
+            <button id="romOpen" type="button">Open ROM...</button>
+            <span class="spacer"></span>
+            <button id="romSaveAs" type="button" class="primary" disabled>Save as...</button>
+          </div>
+        </div>
+
+        <div id="tablesPart" class="side-part" role="tabpanel">
+          <input id="tableFilter" type="search" placeholder="Search tables" aria-label="Search tables">
+          <div class="toolbar">
+            <label class="switch"><input id="modifiedOnly" type="checkbox"> Modified only</label>
+            <label id="differentOnlySwitch" class="switch" hidden><input id="differentOnly" type="checkbox"> Different only</label>
+          </div>
+          <div id="romTables"></div>
+        </div>
+
+        <div id="comparePart" class="side-part" role="tabpanel" hidden>
+          <p id="compareRomInfo" class="muted"></p>
+          <div class="toolbar">
+            <button id="compareOpen" type="button" title="Open another ROM to see what's different, and copy tables from it">Compare with...</button>
+            <button id="compareClose" type="button" hidden>Stop comparing</button>
+          </div>
+        </div>
+
+        <div id="replayPart" class="side-part" role="tabpanel" hidden>
+          <div id="replayLogs" title="Tick the logs to replay. The first one ticked plays; the heat map has them all."></div>
+          <div class="toolbar">
+            <button id="replayOpen" type="button" disabled>Replay</button>
+            <button id="replayClose" type="button" hidden>Back to live values</button>
+            <span class="spacer"></span>
+            <button id="replayRefresh" type="button" class="icon-button" title="List the logs in the log folder again" aria-label="List the logs again">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+            </button>
+          </div>
+          <p id="replayStatus" class="muted"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="romTablePane">
+      <!-- The table's name and one row of tools. Each group of tools only shows when it can be used. -->
+      <div class="toolbar table-toolbar">
+        <div class="tool-group table-name">
+          <h2 id="tableTitle">No table open</h2>
+          <span id="tableInfo" class="muted"></span>
+          <div class="popup-anchor">
+            <button id="tableAbout" type="button" class="icon-button" title="About this table" aria-label="About this table" aria-expanded="false" aria-controls="tableDescription" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+            </button>
+            <p id="tableDescription" class="popup about-panel" hidden></p>
+          </div>
+        </div>
+        <div class="tool-group">
+          <button id="romUndo" type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+          </button>
+          <button id="romRedo" type="button" class="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+          </button>
+        </div>
+        <div id="editTools" class="tool-group" hidden>
+          <input id="editValue" type="text" inputmode="decimal" placeholder="Value" aria-label="Value for the selected cells">
+          <button id="setCells" type="button" class="icon-button" title="Set the selected cells to this value" aria-label="Set to the value">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>
+          </button>
+          <button id="addCells" type="button" class="icon-button" title="Add this to the selected cells (a minus number takes it off)" aria-label="Add the value">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button id="multiplyCells" type="button" class="icon-button" title="Multiply the selected cells by this percentage: 105 makes them 5% bigger, 90 makes them 10% smaller" aria-label="Multiply by the value as a percentage">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+          </button>
+        </div>
+        <div id="iamTools" class="tool-group" hidden>
+          <label for="iamValue">IAM</label>
+          <input id="iamValue" type="text" inputmode="decimal" title="What the advance is multiplied by: 1 is all of it, 0.5 half">
+          <button id="setIam" type="button">Use</button>
+        </div>
+        <div id="compareTools" class="tool-group compare-tools" hidden>
+          <button id="copySelection" type="button" class="icon-button" title="Copy the selected values from the ROM being compared with" aria-label="Copy the selected values from the ROM being compared with">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>
+          </button>
+          <button id="copyTable" type="button" class="icon-button" title="Copy the whole table from the ROM being compared with" aria-label="Copy the whole table from the ROM being compared with">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg>
+          </button>
+          <span id="compareInfo"></span>
+        </div>
+        <span id="selectionInfo" class="muted"></span>
+        <span class="spacer"></span>
+
+        <div id="tableViewTools" class="popup-anchor" hidden>
+          <button id="viewButton" type="button" aria-expanded="false" aria-controls="viewMenu">View ▾</button>
+          <div id="viewMenu" class="popup view-menu" hidden>
+            <label class="switch" title="A line for each row above the table, and for each column to its left"><input id="showGraphs" type="checkbox" checked> Graphs</label>
+            <label class="switch" title="Tint each cell by how often the car has been in it"><input id="heatMap" type="checkbox" checked> Heat map</label>
+            <label class="switch" title="A mark in each cell where the ECU heard knock"><input id="knockMarks" type="checkbox" checked> Knock marks</label>
+            <button id="resetHeatMap" type="button" title="Start the heat map and the knock marks again">Reset heat map and knocks</button>
+            <div id="compareViewChoice" hidden>
+              <label for="compareView">Their table</label>
+              <select id="compareView" title="Show the same table in the ROM being compared with">
+                <option value="hidden">Not shown</option>
+                <option value="beside">Beside</option>
+                <option value="below">Below</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="gridHelp" class="popup-anchor" hidden>
+          <button id="helpButton" type="button" class="icon-button" title="Keys and mouse" aria-label="Keys and mouse" aria-expanded="false" aria-controls="helpPanel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg>
+          </button>
+          <dl id="helpPanel" class="popup help-panel" hidden>
+            <dt>Pick cells</dt><dd>Click or drag; Shift+arrows to stretch</dd>
+            <dt>Set them</dt><dd>Type a number, then Enter</dd>
+            <dt>Change one</dt><dd>Double-click or F2 (start there for a minus number)</dd>
+            <dt>Step up or down</dt><dd>+ and −</dd>
+            <dt>Bigger steps</dt><dd>Ctrl with the number pad's + and −</dd>
+            <dt>Fill, add, multiply %</dt><dd>Ctrl+F, Ctrl+U, Ctrl+M</dd>
+            <dt>Copy and paste</dt><dd>Ctrl+C, Ctrl+V (Excel too)</dd>
+            <dt>Undo, redo</dt><dd>Ctrl+Z, Ctrl+Y</dd>
+            <dt>Everything else</dt><dd>Right-click the cells</dd>
+          </dl>
+        </div>
+      </div>
+
+      <div id="grids">
+        <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
+        <div id="compareGrid" aria-label="The same table in the ROM being compared with" hidden></div>
+      </div>
+      <div id="romStatus" class="status"></div>
+
+      <!-- The live or replayed values, along the bottom. Only there when there's something in it. -->
+      <div id="romLogger">
+        <div id="replayBar" class="toolbar" hidden>
+          <button id="replayPlay" type="button" class="icon-button" title="Play" aria-label="Play">
+            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+          </button>
+          <select id="replaySpeed" aria-label="Replay speed">
+            <option value="0.5">0.5×</option>
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+          </select>
+          <input id="replaySlider" type="range" min="0" max="0" step="100" value="0" aria-label="Place in the log">
+          <span id="replayTime" class="muted"></span>
+        </div>
+        <div id="traceValues"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <label class="switch"><input id="logging" type="checkbox" disabled> Log to CSV file</label>
+    <span id="recording" class="rec" hidden>● REC</span>
+    <span id="status" class="muted"></span>
+    <span id="rate" class="badge" hidden></span>
+    <button id="openLogFolder" disabled>Open log folder</button>
+  </footer>
+  </div>
+
+  <!-- The menu for the picked cells, opened by a right-click on them. -->
+  <div id="cellMenu" class="context-menu" role="menu" hidden>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+F" data-action="fill">Set to...<kbd aria-hidden="true">Ctrl+F</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+U" data-action="add">Add...<kbd aria-hidden="true">Ctrl+U</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+M" data-action="multiply">Multiply by %...<kbd aria-hidden="true">Ctrl+M</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Plus" data-action="stepUp">Step up<kbd aria-hidden="true">+</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="-" data-action="stepDown">Step down<kbd aria-hidden="true">−</kbd></button>
+    <hr role="separator">
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+C" data-action="copy">Copy<kbd aria-hidden="true">Ctrl+C</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+V" data-action="paste">Paste<kbd aria-hidden="true">Ctrl+V</kbd></button>
+    <div id="cellMenuCompare" role="group">
+      <hr role="separator">
+      <button type="button" role="menuitem" class="compare-item" data-action="copyFromCompare">Copy these from the other ROM</button>
+      <button type="button" role="menuitem" class="compare-item" data-action="copyTableFromCompare">Copy the whole table from the other ROM</button>
+    </div>
+    <hr role="separator">
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+Z" data-action="undo">Undo<kbd aria-hidden="true">Ctrl+Z</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+Y" data-action="redo">Redo<kbd aria-hidden="true">Ctrl+Y</kbd></button>
+  </div>
+
+  <dialog id="settingsDialog">
+    <form method="dialog">
+      <h2>Settings</h2>
+
+      <div id="settingsNav" class="settings-nav" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" aria-controls="settingsLook">Look</button>
+        <button type="button" role="tab" aria-controls="settingsLogging">Logging</button>
+        <button type="button" role="tab" aria-controls="settingsKnock">Knock</button>
+        <button type="button" role="tab" aria-controls="settingsFolders">Folders</button>
+      </div>
+
+      <div id="settingsLook" class="settings-page" role="tabpanel">
+        <div class="setting">
+          <label for="theme">Theme</label>
+          <select id="theme">
+            <option value="amber">Amber gauge</option>
+            <option value="rally">Rally blue</option>
+            <option value="gunmetal">Gunmetal</option>
+            <option value="cherry">Cherry</option>
+            <option value="green">Racing green</option>
+            <option value="purple">Midnight purple</option>
+            <option value="oxblood">Oxblood</option>
+            <option value="scope">Oscilloscope</option>
+            <option value="contrast">High contrast</option>
+            <option value="light">Light workshop</option>
+            <option value="powder">Powder and orange</option>
+            <option value="sand">Desert sand</option>
+            <option value="original">Original</option>
+          </select>
+          <p class="muted">Pick one to try it. OK keeps it.</p>
+        </div>
+      </div>
+
+      <div id="settingsLogging" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <label for="logFolder">Save logs in</label>
+          <div class="folder">
+            <input id="logFolder" type="text" required>
+            <button type="button" class="browse" data-folder-for="logFolder">Browse...</button>
+          </div>
+        </div>
+        <div class="setting">
+          <label class="switch"><input id="fastPolling" type="checkbox"> Fast polling</label>
+          <p class="muted">Reads several times faster. Turn it off if your ECU has trouble with it.</p>
+        </div>
+      </div>
+
+      <div id="settingsKnock" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <label for="knockPreset">Which values show knock</label>
+          <select id="knockPreset"></select>
+          <p class="muted">Used for the knock marks on ROM tables.</p>
+        </div>
+        <details id="knockOwn">
+          <summary>Choose my own values</summary>
+          <p class="muted">One per line. A value counts when its name has that text in it.</p>
+          <label for="knockFalling">A knock when one of these falls (like a knock correction)</label>
+          <textarea id="knockFalling" rows="2" spellcheck="false"></textarea>
+          <label for="knockRising">A knock when one of these goes up (like a knock count)</label>
+          <textarea id="knockRising" rows="2" spellcheck="false"></textarea>
+          <label for="knockDetails">Show these with each knock</label>
+          <textarea id="knockDetails" rows="3" spellcheck="false"></textarea>
+        </details>
+      </div>
+
+      <div id="settingsFolders" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <span class="setting-name">Parameter definitions (logger.json)</span>
+          <div id="definitionFolders" class="folders"></div>
+          <p class="muted">Looked at in order. The first folder with the file is used.</p>
+        </div>
+        <div class="setting">
+          <span class="setting-name">Device plugins</span>
+          <div id="pluginFolders" class="folders"></div>
+          <p class="muted">Changes count from the next time RomTrace starts.</p>
+        </div>
+        <div class="setting">
+          <label for="romDefinitionFolder">ECU definitions (JSON files)</label>
+          <div class="folder">
+            <input id="romDefinitionFolder" type="text" required>
+            <button type="button" class="browse" data-folder-for="romDefinitionFolder">Browse...</button>
+          </div>
+        </div>
+        <p class="muted">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
+      </div>
+
+      <div class="buttons">
+        <button id="settingsOk" value="save" class="primary">OK</button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="copyDialog">
+    <form method="dialog">
+      <h2>The axes are different</h2>
+      <p id="copyDialogText"></p>
+      <div class="buttons">
+        <button value="interpolate" class="primary">Onto this table's axes</button>
+        <button id="copyExactly" value="exactly">Exactly</button>
+        <button value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="errorDialog">
+    <form method="dialog">
+      <h2 id="errorTitle"></h2>
+      <p id="errorText"></p>
+      <div class="buttons"><button class="primary">OK</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,19 +1,19 @@
 # RomDefsXmlToJson
 
 A command-line tool that turns RomRaider ECU definition files (the XML files that say where
-each table is in a ROM) into JSON. SsmLogger's ROM editor reads the JSON. Built on .NET 10.
+each table is in a ROM) into JSON. RomTrace's ROM editor reads the JSON. Built on .NET 10.
 
 The JSON keeps everything that's in the XML: every ROM, table, axis, scaling, switch state
 and note. It's a supporting tool, kept apart from the app: it has its own solution,
-`RomDefsXmlToJson.slnx`, and isn't part of `SsmLogger.slnx`.
+`RomDefsXmlToJson.slnx`, and isn't part of `RomTrace.slnx`.
 
 ## Running it
 
 From this folder, to convert a whole folder of definitions straight into the folder where
-SsmLogger looks for them by default:
+RomTrace looks for them by default:
 
 ```
-dotnet run --project RomDefsXmlToJson -- convert-folder path\to\ecu %USERPROFILE%\.ssmlogger\ecu
+dotnet run --project RomDefsXmlToJson -- convert-folder path\to\ecu %USERPROFILE%\.romtrace\ecu
 ```
 
 Subfolders are converted too, into the same place in the JSON folder
