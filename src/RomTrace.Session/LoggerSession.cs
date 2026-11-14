@@ -137,7 +137,8 @@ public sealed class LoggerSession : IDisposable
     /// <summary>
     /// The settings in use now, for other parts of RomTrace to read, from any thread. Saving
     /// settings swaps in a whole new object, so the folders read from it are all old or all new,
-    /// never a mix.
+    /// never a mix. (The one exception: refreshing the cable list reads showSimulator and
+    /// logRawPackets from the file into this same object. Only commands read those two.)
     /// </summary>
     public AppSettings Settings => _settings;
 

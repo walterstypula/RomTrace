@@ -82,7 +82,8 @@ function sumOf(values, kind) {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
-// Blue for the lowest number showing, red for the highest, as on a ROM table.
+// Blue for the lowest number showing, red for the highest. A tint of the cell's background,
+// stronger the further from the middle, unlike a ROM table, which colours the numbers.
 function cellColor(fraction) {
   const hue = fraction < 0.5 ? "#3b78ad" : "#c04f42";
   const distanceFromMiddle = Math.abs(fraction - 0.5) * 2;
