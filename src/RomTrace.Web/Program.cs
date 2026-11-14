@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Microsoft.AspNetCore.Connections;
 using RomTrace.Dialogs.Linux;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Replay;
@@ -112,11 +113,12 @@ try
 {
     await app.StartAsync();
 }
-catch (IOException)
+catch (IOException ex) when (ex.InnerException is AddressInUseException)
 {
-    // The port is taken, almost certainly by RomTrace itself. Show that one instead.
-    Console.WriteLine($"RomTrace is already running. Opening {url}");
-    Log.Information("RomTrace is already running, so this one just opened its page");
+    // The port is taken, most likely by RomTrace itself. Show that one instead. (Any other
+    // failure to start goes on up, and is logged as a crash.)
+    Console.WriteLine($"Port {SiteAddress.Port} is in use, most likely by RomTrace, which is already running. Opening {url}");
+    Log.Information("Port {Port} is in use, most likely by RomTrace already running, so this one just opened its page", SiteAddress.Port);
     OpenBrowser(url);
     session.Dispose();
     Log.CloseAndFlush();
