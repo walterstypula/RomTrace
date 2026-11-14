@@ -188,6 +188,18 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public void PageHeaders_StopOtherSitesShowingThePage()
+    {
+        IHeaderDictionary headers = new HeaderDictionary();
+
+        PageHeaders.Add(headers);
+
+        Assert.Equal("frame-ancestors 'none'", headers.ContentSecurityPolicy);
+        Assert.Equal("DENY", headers.XFrameOptions);
+        Assert.Equal("no-cache", headers.CacheControl);
+    }
+
+    [Fact]
     public async Task BadMessages_AreIgnored_AndThePageStaysConnected()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);

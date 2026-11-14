@@ -88,6 +88,10 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationO
     Args = args,
     ContentRootPath = AppContext.BaseDirectory,
 });
+// Only answer requests that name this computer. A web page on another site that has pointed
+// its own address at 127.0.0.1 then can't read RomTrace's page. Set here, not in
+// appsettings.json, so it holds even if that file goes missing.
+builder.Configuration["AllowedHosts"] = "localhost;127.0.0.1";
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, SiteAddress.Port));
 builder.Services.AddSerilog(); // ASP.NET Core's own log goes to the same place
 builder.Services.AddSingleton(session);
@@ -99,10 +103,7 @@ WebApplication app = builder.Build();
 app.UseDefaultFiles(); // "/" serves index.html
 app.UseStaticFiles(new StaticFileOptions
 {
-    // Make the browser check for a newer page, script and style sheet every time (a quick "not
-    // changed" answer when they haven't). Otherwise, after an update, it can mix the new page
-    // with an old style sheet it kept.
-    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+    OnPrepareResponse = context => PageHeaders.Add(context.Context.Response.Headers),
 });
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
