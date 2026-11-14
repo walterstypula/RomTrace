@@ -198,21 +198,32 @@ public sealed class LoggerSession : IDisposable
 
         // Stop the reader and wait for it. It never needs the gate, so this can't get stuck on it.
         _stopReading?.Cancel();
+        bool readerStopped = true;
         try
         {
-            _reader.Wait(TimeSpan.FromSeconds(5));
+            readerStopped = _reader.Wait(TimeSpan.FromSeconds(5));
         }
         catch (AggregateException)
         {
-            // The reader went wrong. Everything below still has to run.
+            // The reader went wrong, so it has stopped. Everything below still has to run.
         }
 
         _stopReading?.Dispose();
         _stopReading = null; // so StopWhenTheReaderFailsAsync, if it's waiting, leaves it alone
 
         StopLogFile();
-        DisconnectEcu();
-        DisconnectDevices();
+        // A reader that didn't stop is stuck inside the cable's driver. Closing the connection
+        // would unload the driver under it and crash RomTrace, so leave it: RomTrace is closing
+        // anyway, and the system closes everything when it does.
+        if (readerStopped)
+        {
+            DisconnectEcu();
+            DisconnectDevices();
+        }
+        else
+        {
+            _logger.LogWarning("Reading didn't stop within 5 seconds, so the connections are left for the system to close");
+        }
         if (haveGate)
         {
             _gate.Release();
