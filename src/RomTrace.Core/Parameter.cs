@@ -60,6 +60,34 @@ public sealed record Parameter(
     public string FormatValue(double value) =>
         double.IsNaN(value) ? "" : value.ToString(Format, CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Why this parameter's length, formula or format can't be used, or null if they can.
+    /// Without this check, a bad one would only show up once reading starts, and stop it.
+    /// </summary>
+    public string? WhyItCantBeShown()
+    {
+        try
+        {
+            // Bytes of 0 are as good as any: this only checks the value can be worked out at all.
+            Convert(new byte[Length]);
+        }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException)
+        {
+            return $"its value can't be worked out: {ex.Message}";
+        }
+
+        try
+        {
+            FormatValue(1234.5);
+        }
+        catch (FormatException)
+        {
+            return $"its format \"{Format}\" can't show a number with decimals";
+        }
+
+        return null;
+    }
+
     // List boxes call ToString to decide what text to show.
     public override string ToString() => DisplayName;
 }

@@ -42,6 +42,17 @@ public class DeviceParameterTests
     }
 
     [Fact]
+    public void FormatValue_WithAFormatThatCantShowDecimals_UsesAPlainOne()
+    {
+        // "X2" fails for every double. The value is still shown, rather than stopping the reading.
+        var parameter = new DeviceParameter(new TestDevice(_ => null), new ExternalParameter("afr", "Test AFR", "AFR", "X2"));
+
+        Assert.Equal("14.7", parameter.FormatValue(14.7));
+        Assert.False(parameter.UsesItsOwnFormat);
+        Assert.True(new DeviceParameter(new TestDevice(_ => null), TestAfr).UsesItsOwnFormat);
+    }
+
+    [Fact]
     public void ToString_SaysWhichDeviceItsFrom()
     {
         var parameter = new DeviceParameter(new TestDevice(_ => null), TestAfr);

@@ -73,6 +73,10 @@ picked Table, Tiles or Gauges.
 If the ECU stops answering, RomTrace stops reading and disconnects from it. Click **Connect**
 to carry on: the same parameters are still ticked.
 
+When it connects, RomTrace leaves out any parameter whose formula or format in `logger.json`
+it can't use. The status says how many, and the application log says which.
+If a value can't be worked out while reading, reading stops, but everything stays connected.
+
 ## Profiles
 
 A profile is a list of ticked parameters you save, like "Track day", so you don't tick it all

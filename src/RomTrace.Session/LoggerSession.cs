@@ -467,6 +467,7 @@ public sealed class LoggerSession : IDisposable
         // Opening the port and talking to the ECU are slow, so they run on the thread pool.
         bool connected;
         string? tableNote = null; // what was ticked for the open ROM table
+        string? leftOutNote = null; // parameters that couldn't be used
         try
         {
             IEcuConnection ecu = await Task.Run(cable.Open);
@@ -474,6 +475,7 @@ public sealed class LoggerSession : IDisposable
 
             EcuInfo ecuInfo = await Task.Run(ecu.ReadEcuInfo);
             _ecuParameters = await Task.Run(() => ParameterDatabase.Load(definitionsPath, ecuInfo));
+            leftOutNote = LeaveOutParametersThatCantBeShown();
             // The simulator needs to know which value is where, to make each one believable.
             if (ecu is SimulatedEcuConnection simulator)
             {
@@ -503,7 +505,7 @@ public sealed class LoggerSession : IDisposable
         string message = "Not connected.";
         if (connected)
         {
-            message = WithNote($"Connected. {_ecuParameters.Count} parameters available.", tableNote);
+            message = WithNote(WithNote($"Connected. {_ecuParameters.Count} parameters available.", leftOutNote), tableNote);
             message = $"{message} {ReadingStatus()}";
         }
 
@@ -530,6 +532,36 @@ public sealed class LoggerSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Leaves out each ECU parameter whose formula or format can't be used, as ticking it would
+    /// stop the reading straight away. The application log says which and why. Returns a note
+    /// for the status, or null if none were left out.
+    /// </summary>
+    private string? LeaveOutParametersThatCantBeShown()
+    {
+        var usable = new List<Parameter>();
+        foreach (Parameter parameter in _ecuParameters)
+        {
+            string? whyNot = parameter.WhyItCantBeShown();
+            if (whyNot is null)
+            {
+                usable.Add(parameter);
+            }
+            else
+            {
+                _logger.LogWarning("Left out {Parameter}, as {Reason}", parameter.DisplayName, whyNot);
+            }
+        }
+
+        int leftOut = _ecuParameters.Count - usable.Count;
+        _ecuParameters = usable;
+        if (leftOut == 0)
+        {
+            return null;
+        }
+        return $"{leftOut} left out, as logger.json gives them a formula or format RomTrace can't use. The application log says which.";
+    }
+
     private async Task ConnectDeviceAsync(string? deviceName, string? portName)
     {
         DeviceType? deviceType = _deviceTypes.FirstOrDefault(type => type.Name == deviceName);
@@ -551,6 +583,12 @@ public sealed class LoggerSession : IDisposable
             _devices.Add(connected);
             _status = $"{deviceType.Name} connected on {portName}. Its {connected.Parameters.Count} values are in the parameter list.";
             _logger.LogInformation("Device {Device} connected on {Port}", deviceType.Name, portName);
+            // Noted for whoever wrote the plugin, as the values are shown anyway.
+            foreach (DeviceParameter parameter in connected.Parameters.Where(p => !p.UsesItsOwnFormat))
+            {
+                _logger.LogWarning("Device {Device}'s value {Parameter} has the format \"{Format}\", which can't show a number with decimals, so a plain one is used",
+                    deviceType.Name, parameter.DisplayName, parameter.Info.Format);
+            }
         }
         catch (Exception ex)
         {
@@ -663,8 +701,8 @@ public sealed class LoggerSession : IDisposable
         }
 
         // The reader has failed (the ECU stopped answering, say), and StopWhenTheReaderFailsAsync
-        // is waiting for the gate to tidy up: it disconnects what failed, then calls this again.
-        // Starting a new reader now would only try the broken connection again.
+        // is waiting for the gate to tidy up: if a connection failed, it closes it, then calls
+        // this again. Starting a new reader now would only try the broken connection again.
         if (_stopReading is not null && _reader.IsFaulted)
         {
             return null;
@@ -762,21 +800,23 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
-    /// The reader only stops by itself when something goes wrong, like the ECU no longer
-    /// answering. Then this tidies up, and closes the connection the reader was using, so the
-    /// page shows it's gone and nothing tries the broken connection again. The ticks are kept,
-    /// so connecting again carries on.
+    /// The reader only stops by itself when something goes wrong. Then this tidies up. If the
+    /// connection failed (the ECU no longer answering, say), it closes it, so the page shows it's
+    /// gone and nothing tries the broken connection again; the ticks are kept, so connecting
+    /// again carries on. If a value couldn't be worked out, the connections stay open.
     /// </summary>
     private async Task StopWhenTheReaderFailsAsync(Task reader, CancellationTokenSource run)
     {
+        Exception failure;
         try
         {
             await reader;
             return; // it was stopped on purpose, by StopReadingAsync, which tidies up itself
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // It failed. StopReadingAsync, below, tells the user.
+            failure = ex;
         }
 
         await _gate.WaitAsync();
@@ -786,25 +826,38 @@ public sealed class LoggerSession : IDisposable
             // maybe started a new one). Then there's nothing left to do.
             if (_stopReading == run)
             {
-                // Device values don't fail like this (a device with nothing new just shows blank),
-                // so when the ECU was being read, it's the ECU that stopped answering.
+                // Working out a value fails with one of these when its definition can't be used
+                // (a formula, format or length). That's not the connection's fault, so it stays open.
+                bool aValueCouldNotBeWorkedOut = failure is FormatException or NotSupportedException;
+                // Device values don't fail by themselves (a device with nothing new just shows
+                // blank), so when the ECU was being read, it's the ECU that stopped answering.
                 bool wasReadingFromTheEcu = IsReadingFromTheEcu();
                 string? savedNote = await StopReadingAsync(); // also shows the user the error
 
-                string message;
-                if (wasReadingFromTheEcu)
+                if (aValueCouldNotBeWorkedOut)
                 {
-                    DisconnectEcu();
-                    message = "Stopped reading, and disconnected from the ECU. Connect again to carry on.";
+                    // Not started again here: it would only stop the same way straight away.
+                    string message = "Stopped reading, as a value couldn't be worked out. The connections are still open. " +
+                        "Reading starts again with the next change, and stops the same way until that value is unticked.";
+                    _status = WithNote(message, savedNote);
                 }
                 else
                 {
-                    DisconnectDevices();
-                    message = "Stopped reading, and disconnected the devices. Connect again to carry on.";
-                }
+                    string message;
+                    if (wasReadingFromTheEcu)
+                    {
+                        DisconnectEcu();
+                        message = "Stopped reading, and disconnected from the ECU. Connect again to carry on.";
+                    }
+                    else
+                    {
+                        DisconnectDevices();
+                        message = "Stopped reading, and disconnected the devices. Connect again to carry on.";
+                    }
 
-                string? readingNote = await UpdateReadingAsync(); // values from what's still connected carry on
-                _status = WithNote(WithNote(message, savedNote), readingNote);
+                    string? readingNote = await UpdateReadingAsync(); // values from what's still connected carry on
+                    _status = WithNote(WithNote(message, savedNote), readingNote);
+                }
             }
         }
         catch (Exception ex)

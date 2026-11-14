@@ -23,6 +23,39 @@ public class ParameterTests
     }
 
     [Fact]
+    public void WhyItCantBeShown_IsNullForAGoodFormulaAndFormat()
+    {
+        var speed = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "x/8", "#,##0.0");
+
+        Assert.Null(speed.WhyItCantBeShown());
+    }
+
+    [Fact]
+    public void WhyItCantBeShown_SaysWhenTheFormulaIsBad()
+    {
+        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "(x*60)/P902", "0");
+
+        Assert.StartsWith("its value can't be worked out", bad.WhyItCantBeShown());
+    }
+
+    [Fact]
+    public void WhyItCantBeShown_SaysWhenTheLengthIsntOneRomTraceReads()
+    {
+        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, 3, false, null, "x", "0");
+
+        Assert.StartsWith("its value can't be worked out", bad.WhyItCantBeShown());
+    }
+
+    [Fact]
+    public void WhyItCantBeShown_SaysWhenTheFormatIsBad()
+    {
+        // "D1" is for whole numbers only: formatting a double with it fails.
+        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "x", "D1");
+
+        Assert.Equal("its format \"D1\" can't show a number with decimals", bad.WhyItCantBeShown());
+    }
+
+    [Fact]
     public void Convert_Switch_ReadsOneBit()
     {
         var testSwitch = new Parameter("S101", "Test Switch", "on/off", 0x110, 1, false, 3, "x", "0");

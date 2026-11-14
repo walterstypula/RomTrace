@@ -888,6 +888,63 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Connect_LeavesOutParametersWhoseFormulaOrFormatCantBeUsed()
+    {
+        // A formula with a bracket missing, and a format for whole numbers only.
+        string loggerJson = Path.Combine(_folder, "logger.json");
+        string text = File.ReadAllText(loggerJson)
+            .Replace("\"expression\": \"x/8\"", "\"expression\": \"(x/8\"")
+            .Replace("\"expression\": \"x/2\", \"format\": \"0.0\"", "\"expression\": \"x/2\", \"format\": \"D1\"");
+        File.WriteAllText(loggerJson, text);
+        var logs = new TestLoggerFactory();
+        using LoggerSession session = CreateSession(logs);
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        StateMessage state = LastState();
+        Assert.DoesNotContain(state.Parameters, p => p.Name is "Test Speed" or "Test Load");
+        Assert.Contains("2 left out, as logger.json gives them a formula or format RomTrace can't use.", state.Status);
+
+        // The rest still read.
+        await session.RunAsync(new Command("select", Key: state.Parameters.First(p => p.Source == "ECU").Key, On: true));
+        await WaitForRowsAsync(3);
+        Assert.NotNull(LastState().Ecu);
+    }
+
+    [Fact]
+    public async Task AValueThatCantBeWorkedOut_StopsReading_ButKeepsTheEcuConnected()
+    {
+        var ecu = new EcuThatCanStopAnswering { Failure = new FormatException("Unexpected '(' in \"((x\".") };
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = _ => ecu;
+        await StartReadingAsync(session);
+        await WaitForRowsAsync(3);
+
+        ecu.Answering = false;
+        StateMessage stopped = await WaitForAsync<StateMessage>(state => !state.Reading);
+
+        Assert.NotNull(stopped.Ecu);
+        Assert.StartsWith("Stopped reading, as a value couldn't be worked out. The connections are still open.", stopped.Status);
+        Assert.Equal("Stopped reading", Assert.Single(_messages.OfType<ErrorMessage>()).Title);
+    }
+
+    [Fact]
+    public async Task AClosedPort_CountsAsTheEcuStoppingAnswering()
+    {
+        // A USB cable pulled out can show as the port being closed, not as a timeout.
+        var ecu = new EcuThatCanStopAnswering { Failure = new InvalidOperationException("The port is closed.") };
+        using LoggerSession session = CreateSession();
+        session.OpenSimulator = _ => ecu;
+        await StartReadingAsync(session);
+        await WaitForRowsAsync(3);
+
+        ecu.Answering = false;
+        StateMessage stopped = await WaitForAsync<StateMessage>(state => state.Ecu is null);
+
+        Assert.Equal("Stopped reading, and disconnected from the ECU. Connect again to carry on.", stopped.Status);
+    }
+
+    [Fact]
     public async Task TheEcuStoppingAnswering_DisconnectsIt_SoTickingDoesNotTryAgain()
     {
         var ecu = new EcuThatCanStopAnswering();
@@ -1352,6 +1409,9 @@ public sealed class LoggerSessionTests : IDisposable
 
         public volatile bool Answering = true; // set by the test, read on the reader's thread
 
+        // What reading throws once it isn't answering. A test can make it something else.
+        public volatile Exception Failure = new TimeoutException("The ECU didn't answer.");
+
         public EcuInfo ReadEcuInfo() => _simulator.ReadEcuInfo();
 
         public byte[] ReadAddresses(IReadOnlyList<int> addresses)
@@ -1376,7 +1436,7 @@ public sealed class LoggerSessionTests : IDisposable
         {
             if (!Answering)
             {
-                throw new TimeoutException("The ECU didn't answer.");
+                throw Failure;
             }
         }
     }
