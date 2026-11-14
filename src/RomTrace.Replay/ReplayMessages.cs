@@ -68,6 +68,7 @@ public sealed record AnalysisColumn(string Name, string Units, string Role, IRea
 public sealed record LogEvent(string Kind, string Title, double StartMs, double EndMs, string Detail);
 
 /// <summary>
-/// Something went wrong that the user should see straight away.
+/// Something went wrong that the user should see straight away. It has its own type, so the
+/// page can tell a replay that went wrong from an error elsewhere.
 /// </summary>
-public sealed record ReplayErrorMessage(string Title, string Text) : ReplayMessage("error");
+public sealed record ReplayErrorMessage(string Title, string Text) : ReplayMessage("replayError");

@@ -7,6 +7,7 @@
 //   { type: "row", values, numbers, rowsPerSecond }  one row of live values, in the order of
 //       state.shown: as text to show, and as numbers (null for no value) for min/max and gauges.
 //   { type: "error", title, text }  something the user should see straight away.
+//   { type: "replayError", title, text }  the same, about replaying or analysing a log.
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTable.js and romTrace.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -43,6 +44,10 @@ function receive(message) {
       if (state) showRow(message);
       break;
     case "error":
+      showError(message.title, message.text);
+      break;
+    case "replayError":
+      // Only a replay's own error means a log the Analyze page asked for isn't coming.
       showError(message.title, message.text);
       stopWaitingForLog();
       break;
