@@ -106,8 +106,12 @@ public sealed class ClientHub
         _replaySession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
 
         Task sending = SendLoopAsync(socket, outbox.Reader, stop);
+        // The ROM and replay commands each run in a loop of their own (see below). Neither loop
+        // is waited for: each session catches every error in its own commands, so they can't fail.
         Channel<RomCommand> romCommands = Channel.CreateUnbounded<RomCommand>();
         _ = RunRomCommandsAsync(romCommands.Reader);
+        Channel<ReplayCommand> replayCommands = Channel.CreateUnbounded<ReplayCommand>();
+        _ = RunReplayCommandsAsync(replayCommands.Reader);
         try
         {
             while (true)
@@ -118,7 +122,7 @@ public sealed class ClientHub
                     break; // the page closed the socket
                 }
 
-                await RunCommandAsync(json, romCommands.Writer);
+                await RunCommandAsync(json, romCommands.Writer, replayCommands.Writer);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
@@ -127,9 +131,10 @@ public sealed class ClientHub
         }
         finally
         {
-            // Not waited for: an Open window left showing mustn't stop the page closing, or
-            // RomTrace quitting. The loop ends once the command it's running finishes.
+            // Not waited for: an Open window left showing, or a long analysis, mustn't stop the
+            // page closing, or RomTrace quitting. Each loop ends once the command it's running finishes.
             romCommands.Writer.TryComplete();
+            replayCommands.Writer.TryComplete();
             RemoveOutbox(outbox);
             await sending;
         }
@@ -152,7 +157,7 @@ public sealed class ClientHub
     /// Hands a command from a page to the session it's for. Anything that isn't a command our
     /// page sends is ignored.
     /// </summary>
-    private async Task RunCommandAsync(string json, ChannelWriter<RomCommand> romCommands)
+    private async Task RunCommandAsync(string json, ChannelWriter<RomCommand> romCommands, ChannelWriter<ReplayCommand> replayCommands)
     {
         try
         {
@@ -175,7 +180,7 @@ public sealed class ClientHub
                 ReplayCommand? replayCommand = JsonSerializer.Deserialize<ReplayCommand>(json, IncomingJson);
                 if (replayCommand is not null)
                 {
-                    await _replaySession.RunAsync(replayCommand);
+                    replayCommands.TryWrite(replayCommand);
                 }
             }
             else
@@ -228,6 +233,22 @@ public sealed class ClientHub
         await foreach (RomCommand command in romCommands.ReadAllAsync())
         {
             await _romSession.RunAsync(command);
+        }
+    }
+
+    /// <summary>
+    /// Runs one page's replay commands, one after another in the order they came.
+    /// </summary>
+    /// <remarks>
+    /// A loop of its own, because opening or analysing a long log takes a while, and the page's
+    /// other commands, like Quit, mustn't wait behind it. Not the ROM commands' loop either, or
+    /// an analysis would wait for an Open window to close.
+    /// </remarks>
+    private async Task RunReplayCommandsAsync(ChannelReader<ReplayCommand> replayCommands)
+    {
+        await foreach (ReplayCommand command in replayCommands.ReadAllAsync())
+        {
+            await _replaySession.RunAsync(command);
         }
     }
 

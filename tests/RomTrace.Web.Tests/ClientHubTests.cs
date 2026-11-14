@@ -21,6 +21,7 @@ public sealed class ClientHubTests : IAsyncLifetime
 
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTraceWeb").FullName;
     private readonly WaitingFileDialogs _dialogs = new();
+    private readonly ManualResetEventSlim _replayCanCarryOn = new(initialState: true);
     private LoggerSession _session = null!;
     private WebApplication _app = null!;
 
@@ -37,7 +38,12 @@ public sealed class ClientHubTests : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(_session);
         builder.Services.AddSingleton(romSession);
-        builder.Services.AddSingleton(new ReplaySession(() => _folder, () => null));
+        // Finding logger.json waits while a test holds it up, to make a replay command slow.
+        builder.Services.AddSingleton(new ReplaySession(() => _folder, () =>
+        {
+            _replayCanCarryOn.Wait(TimeSpan.FromSeconds(10));
+            return null;
+        }));
         builder.Services.AddSingleton<ClientHub>();
         _app = builder.Build();
         _app.UseWebSockets();
@@ -48,10 +54,12 @@ public sealed class ClientHubTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _dialogs.UserCancels.Set(); // closes any window a test left open
+        _replayCanCarryOn.Set(); // and finishes any replay command a test held up
         await _app.StopAsync();
         await _app.DisposeAsync();
         _session.Dispose();
         Directory.Delete(_folder, recursive: true);
+        _replayCanCarryOn.Dispose();
     }
 
     private ClientHub Hub => _app.Services.GetRequiredService<ClientHub>();
@@ -185,6 +193,23 @@ public sealed class ClientHubTests : IAsyncLifetime
         // Once the user cancels, the ROM editor says it's finished.
         _dialogs.UserCancels.Set();
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
+    public async Task WhileAReplayCommandIsSlow_ThePagesOtherCommandsStillRun()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+        _replayCanCarryOn.Reset();
+
+        await SendAsync(socket, "{\"type\":\"replay.open\",\"files\":[\"a.csv\"]}");
+        await SendAsync(socket, "{\"type\":\"refreshCables\"}");
+        Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
+
+        // Once it carries on, the replay says it couldn't open (there's no logger.json).
+        _replayCanCarryOn.Set();
+        Assert.Equal("replayError", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("replayState", TypeOf(await ReceiveAsync(socket)));
     }
 
     [Fact]
