@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using RomTrace.RomEditor;
@@ -183,7 +184,9 @@ public sealed class WindowsFileDialogs : IFileDialogs
 
         if (failure is not null)
         {
-            throw failure;
+            // Thrown again here, on the caller's thread, keeping where it went wrong on the
+            // window's thread, for the log.
+            ExceptionDispatchInfo.Capture(failure).Throw();
         }
         return result;
     }
