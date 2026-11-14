@@ -78,7 +78,8 @@ public sealed class LoggerSession : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            _notices.Add($"Couldn't read {settingsPath}, so RomTrace is using the default settings. {ex.Message}");
+            string copyNote = KeepACopyOf(settingsPath);
+            _notices.Add($"Couldn't read {settingsPath}, so RomTrace is using the default settings. {ex.Message}{copyNote}");
         }
 
         PluginScan scan = PluginLoader.Load(_settings.PluginFolders.Select(AppSettings.ExpandPath));
@@ -507,6 +508,26 @@ public sealed class LoggerSession : IDisposable
         }
 
         _status = WithNote(WithNote(message, savedNote), readingNote);
+    }
+
+    /// <summary>
+    /// Copies a settings file that couldn't be read to the same name plus ".bad". The next Save
+    /// writes over the file with the defaults, so this keeps what was in it, to put right by
+    /// hand. Returns a sentence saying where the copy is, or "" if there's nothing to copy.
+    /// </summary>
+    private string KeepACopyOf(string settingsPath)
+    {
+        string copyPath = settingsPath + ".bad";
+        try
+        {
+            File.Copy(settingsPath, copyPath, overwrite: true);
+            return $" What was in it is kept in {copyPath}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Couldn't keep a copy of {SettingsPath}", settingsPath);
+            return "";
+        }
     }
 
     private async Task ConnectDeviceAsync(string? deviceName, string? portName)

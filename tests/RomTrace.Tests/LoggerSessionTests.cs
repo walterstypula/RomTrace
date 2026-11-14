@@ -873,6 +873,8 @@ public sealed class LoggerSessionTests : IDisposable
         StateMessage state = LastState();
         Assert.Contains(state.Notices, notice => notice.StartsWith($"Couldn't read {SettingsPath}"));
         Assert.Equal(new AppSettings().LogFolder, state.Settings.LogFolder);
+        // Saving would write over it with the defaults, so a copy is kept first.
+        Assert.Equal("not json", File.ReadAllText(SettingsPath + ".bad"));
     }
 
     [Fact]

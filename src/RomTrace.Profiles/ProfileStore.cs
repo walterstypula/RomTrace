@@ -135,7 +135,7 @@ public sealed class ProfileStore(string folder)
     public void Save(string name, LogProfile profile)
     {
         Directory.CreateDirectory(folder);
-        WriteSafely(PathOf(name), JsonSerializer.Serialize(profile, JsonOptions));
+        SafeFile.WriteAllText(PathOf(name), JsonSerializer.Serialize(profile, JsonOptions));
     }
 
     public void Delete(string name) => File.Delete(PathOf(name));
@@ -167,7 +167,7 @@ public sealed class ProfileStore(string folder)
         }
 
         Directory.CreateDirectory(folder);
-        WriteSafely(LastUsedPath, name);
+        SafeFile.WriteAllText(LastUsedPath, name);
     }
 
     /// <summary>
@@ -220,27 +220,5 @@ public sealed class ProfileStore(string folder)
         }
 
         return Path.Combine(folder, name + ".json");
-    }
-
-    /// <summary>
-    /// Writes a file so that it's never left half-written: the text goes to a temporary file
-    /// first, which then replaces the real one in one step. A laptop in a car can lose power at
-    /// any moment; then the old file is still there, whole.
-    /// </summary>
-    private static void WriteSafely(string path, string text)
-    {
-        string temporary = path + ".tmp";
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
-        using (var writer = new StreamWriter(stream))
-        {
-            writer.Write(text);
-            writer.Flush();
-            // Windows and Linux can keep written data in memory for a while, and do the rename
-            // below first. Losing power then would leave an empty file. So make sure the text
-            // is on the disk before the temporary file replaces the real one.
-            stream.Flush(flushToDisk: true);
-        }
-
-        File.Move(temporary, path, overwrite: true);
     }
 }

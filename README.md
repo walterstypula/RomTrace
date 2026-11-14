@@ -271,7 +271,8 @@ The **Settings** button on the left has four sections: Look, Logging, Knock and 
 **Browse...** picks a folder in the computer's usual window; you can also type one.
 RomTrace saves the settings in
 `.romtrace/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
-Linux), which you can also edit by hand.
+Linux), which you can also edit by hand. If RomTrace can't read the file, it uses the
+defaults, and keeps a copy of the file as `settings.json.bad` so you can fix it by hand.
 
 | Setting                 | Default                               | Notes                                    |
 |-------------------------|---------------------------------------|------------------------------------------|
@@ -397,7 +398,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and the two Dialogs projects. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
-| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters.              |
+| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |

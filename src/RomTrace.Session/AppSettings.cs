@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RomTrace.Profiles;
 using RomTrace.Trace;
 
 namespace RomTrace.Session;
@@ -118,7 +119,7 @@ public sealed class AppSettings
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+        SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
 
     /// <summary>
