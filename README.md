@@ -261,10 +261,11 @@ Opening and saving a ROM, and **Browse...** for folders, use the computer's own 
 - **macOS:** the usual Open, Save and folder windows, shown through `osascript`, which every
   Mac has. The Open window lists every file, not only ROMs.
 - **Linux:** the desktop's own windows, through its file chooser portal. GNOME, KDE and most
-  other desktops have one.
+  other desktops have one. Only in a copy of RomTrace built on Linux.
 
 Where RomTrace can't show them, you type the full path instead: when it was started over
-SSH, or on Linux with no desktop or no portal. Its application log says why.
+SSH, on Linux with no desktop or no portal, or on Linux in a copy built on Windows or macOS.
+Its application log says why.
 
 On macOS and Linux, the Save window may ask whether to replace a file that's there already.
 RomTrace still won't overwrite it, and says so.
@@ -393,13 +394,13 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
-| `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Uses RomEditor and Session. |
+| `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Web uses it only when built on Linux, so the package isn't copied into the Windows and macOS builds. Uses RomEditor and Session. |
 | `RomTrace.Dialogs.Tests` | Tests for both, that run on any computer. |
 | `RomTrace.Trace.Tests` | Tests for the trace. |
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and the two Dialogs projects. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and Dialogs.Mac, and Dialogs.Linux when built on Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings use too. |

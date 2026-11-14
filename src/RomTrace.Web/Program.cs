@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net;
 using Microsoft.AspNetCore.Connections;
+#if LINUX_FILE_WINDOWS
 using RomTrace.Dialogs.Linux;
+#endif
 using RomTrace.Dialogs.Mac;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
@@ -164,8 +166,14 @@ static IFileDialogs? PickFileDialogs(Microsoft.Extensions.Logging.ILogger logger
     }
     if (OperatingSystem.IsLinux())
     {
+#if LINUX_FILE_WINDOWS
         // Only a desktop with a file chooser portal has them.
         return LinuxFileDialogs.IfAvailable(logger);
+#else
+        // A copy built on Windows or macOS leaves the Linux windows out, so say why there are none.
+        logger.LogInformation("No file windows, so paths are typed instead: this copy of RomTrace wasn't built on Linux.");
+        return null;
+#endif
     }
     return null;
 }

@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <!-- The macOS and Linux file windows, kept in projects of their own so their code and packages aren't mixed into this one. -->
-    <ProjectReference Include="..\RomTrace.Dialogs.Linux\RomTrace.Dialogs.Linux.csproj" />
+    <!-- The macOS file windows, kept in a project of their own so their code isn't mixed into this one. -->
     <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
     <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
     <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
@@ -21,6 +20,18 @@
     -->
     <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('Windows'))">x86</PlatformTarget>
   </PropertyGroup>
+
+  <!--
+    The Linux file windows, only when built on Linux. They need a D-Bus package, and this way
+    it's only copied next to RomTrace where it's used, not into the Windows and macOS copies.
+    LINUX_FILE_WINDOWS tells the code they're there.
+  -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <DefineConstants>$(DefineConstants);LINUX_FILE_WINDOWS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <ProjectReference Include="..\RomTrace.Dialogs.Linux\RomTrace.Dialogs.Linux.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <!--
