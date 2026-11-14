@@ -13,8 +13,9 @@ public sealed class CsvLogWriter : IDisposable
     private TimeSpan? _firstRowElapsed;
 
     public CsvLogWriter(string path, IReadOnlyList<ILogParameter> parameters)
-        // AutoFlush writes every line to disk straight away, so the file is still
-        // good if the laptop loses power in the car.
+        // AutoFlush hands every line to the operating system straight away, so a crash loses
+        // nothing. A power cut can still lose the last moments, which the system hadn't yet
+        // put on the disk; reading the log skips a last line that was cut off.
         : this(new StreamWriter(path) { AutoFlush = true }, parameters)
     {
     }
@@ -56,7 +57,8 @@ public sealed class CsvLogWriter : IDisposable
 
         for (int i = 0; i < _parameters.Count; i++)
         {
-            fields.Add(_parameters[i].FormatValue(row.Values[i]));
+            // A format like "#,##0" puts a comma in the value, so values are escaped too.
+            fields.Add(Escape(_parameters[i].FormatValue(row.Values[i])));
         }
 
         _writer.WriteLine(string.Join(",", fields));
@@ -64,9 +66,11 @@ public sealed class CsvLogWriter : IDisposable
 
     public void Dispose() => _writer.Dispose();
 
-    // In CSV, text containing a comma or a quote has to be wrapped in quotes.
+    // In CSV, text containing a comma or a quote has to be wrapped in quotes. A line break would
+    // start a new row, so it becomes a space.
     private static string Escape(string text)
     {
+        text = text.Replace('\r', ' ').Replace('\n', ' ');
         if (text.Contains(',') || text.Contains('"'))
         {
             return "\"" + text.Replace("\"", "\"\"") + "\"";

@@ -40,6 +40,21 @@ public class CsvLogWriterTests : IDisposable
     }
 
     [Fact]
+    public void AValueWithACommaInIt_IsInQuotes()
+    {
+        // "#,##0" writes 1234.5 as "1,235". Without quotes, every later column would shift.
+        var withThousands = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "x", "#,##0");
+
+        using (var writer = new CsvLogWriter(_csvPath, [withThousands, TestValue]))
+        {
+            writer.Write(new LogRow(DateTime.Now, TimeSpan.Zero, [1234.5, 1.5]));
+        }
+
+        string[] lines = File.ReadAllLines(_csvPath);
+        Assert.EndsWith(",0,\"1,235\",1.50", lines[1]);
+    }
+
+    [Fact]
     public void ElapsedStartsAtZero_WhenLoggingStartsPartWayThrough()
     {
         using (var writer = new CsvLogWriter(_csvPath, [TestSpeed]))

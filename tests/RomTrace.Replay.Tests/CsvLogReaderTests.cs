@@ -66,6 +66,48 @@ public sealed class CsvLogReaderTests
     }
 
     [Fact]
+    public void Read_AValueInQuotes_CanHaveThousandsCommas()
+    {
+        LoggedRun run = Read("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.000,0,\"2,450\"\n");
+
+        Assert.Equal(2450, run.Rows[0][0].Number);
+    }
+
+    [Fact]
+    public void Read_SkipsALineWithTooManyFields()
+    {
+        // An old log wrote "2,450" without quotes, which would push every value along a column.
+        LoggedRun run = Read(
+            "Time,Elapsed (ms),Engine Speed (rpm),Engine Load (g/rev)\n" +
+            "2026-10-29 10:15:00.000,0,2,450,1.20\n" +
+            "2026-10-29 10:15:00.100,100,2500,1.25\n");
+
+        Assert.Equal(2500, Assert.Single(run.Rows)[0].Number);
+    }
+
+    [Fact]
+    public void Read_NoRowWithTheRightNumberOfFields_SaysWhy()
+    {
+        var error = Assert.Throws<InvalidDataException>(() => Read(
+            "Time,Elapsed (ms),Engine Speed (rpm)\n" +
+            "2026-10-29 10:15:00.000,0,2,450\n"));
+
+        Assert.StartsWith("None of test.csv's rows can be read", error.Message);
+    }
+
+    [Fact]
+    public void Read_SkipsALastLineCutOffInsideItsLastValue()
+    {
+        // The power went after "13" of "1350": every field is there, but the value isn't whole.
+        LoggedRun run = Read(
+            "Time,Elapsed (ms),Engine Speed (rpm)\r\n" +
+            "2026-10-29 10:15:00.000,0,2450\r\n" +
+            "2026-10-29 10:15:00.100,100,13");
+
+        Assert.Equal(2450, Assert.Single(run.Rows)[0].Number);
+    }
+
+    [Fact]
     public void Read_AFileThatIsntALog_SaysSo()
     {
         var error = Assert.Throws<InvalidDataException>(() => Read("Name,Value\nA,1\n"));

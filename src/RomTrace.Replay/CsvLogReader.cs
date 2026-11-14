@@ -10,7 +10,9 @@ namespace RomTrace.Replay;
 /// <remarks>
 /// The file starts with a header: "Time", "Elapsed (ms)", then one column for each value, named
 /// like "Engine Speed (rpm)". The header doesn't say which logger parameter each column is, so
-/// that's looked up by name. Any log RomTrace has written can be read this way, old ones too.
+/// that's looked up by name, so old logs can be read too. The exception is an old log with a
+/// value written with a thousands comma ("1,234") and no quotes: its rows have one value too
+/// many, so they can't be read.
 /// </remarks>
 public static class CsvLogReader
 {
@@ -36,14 +38,16 @@ public static class CsvLogReader
 
         var times = new List<TimeSpan>();
         var rows = new List<IReadOnlyList<LiveValue>>();
+        int wrongSizeLines = 0;
         string? line;
-        while ((line = reader.ReadLine()) is not null)
+        while ((line = ReadCompleteLine(reader)) is not null)
         {
             List<string> fields = SplitLine(line);
-            // A line that's short of fields, or without its time, is skipped: the last line of
-            // a log cut off when the power went, say.
-            if (fields.Count < headings.Count)
+            // A line with the wrong number of fields, or without its time, is skipped: it's
+            // damaged, and its values would land in the wrong columns.
+            if (fields.Count != headings.Count)
             {
+                wrongSizeLines++;
                 continue;
             }
             if (!long.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long elapsed))
@@ -59,6 +63,14 @@ public static class CsvLogReader
             }
             times.Add(TimeSpan.FromMilliseconds(elapsed));
             rows.Add(values);
+        }
+
+        // Say why, rather than show a log with nothing in it.
+        if (rows.Count == 0 && wrongSizeLines > 0)
+        {
+            throw new InvalidDataException(
+                $"None of {file}'s rows can be read: each has a different number of values from its header. " +
+                "A log from an older RomTrace that wrote numbers like 1,234 has rows like that.");
         }
 
         return new LoggedRun(file, times, rows);
@@ -85,10 +97,29 @@ public static class CsvLogReader
         return new LiveValue(id, name, units, Text: "", Number: null);
     }
 
-    // The value as a number, or null for an empty field or one that isn't a number.
+    // The next line, or null at the end of the file. A last line with no line break after it
+    // counts as no line: it's still being written, or the power went part way through it, so a
+    // value in it may be only partly there ("13" of "1350").
+    private static string? ReadCompleteLine(TextReader reader)
+    {
+        var line = new StringBuilder();
+        int c;
+        while ((c = reader.Read()) != -1)
+        {
+            if (c == '\n')
+            {
+                return line.ToString().TrimEnd('\r'); // a Windows line break is \r\n
+            }
+            line.Append((char)c);
+        }
+        return null;
+    }
+
+    // The value as a number, or null for an empty field or one that isn't a number. A format
+    // like "#,##0" writes thousands with commas, so those are allowed.
     private static double? NumberIn(string text)
     {
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && double.IsFinite(number))
+        if (double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double number) && double.IsFinite(number))
         {
             return number;
         }
