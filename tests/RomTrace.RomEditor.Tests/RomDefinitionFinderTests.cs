@@ -63,6 +63,32 @@ public sealed class RomDefinitionFinderTests : IDisposable
     }
 
     [Fact]
+    public void Find_ANewerFormatVersion_IsRefused()
+    {
+        // A newer layout could put the tables somewhere else, and edits in the wrong place.
+        File.Delete(Path.Combine(_rom.DefinitionFolder, "sample.json"));
+        WriteDefinitions("rom.json", """
+            { "formatVersion": 2, "roms": [ { "romId": { "xmlId": "TEST0001", "internalIdAddress": "0x10", "internalIdString": "TEST0001" } } ] }
+            """);
+
+        var ex = Assert.Throws<RomDefinitionException>(() => _finder.Find(_rom.DefinitionFolder, TestRom.Bytes()));
+        Assert.Contains("uses format version 2, but this RomTrace reads version 1", ex.Message);
+    }
+
+    [Fact]
+    public void Find_ANewerFormatFileFirst_IsPassedOver_ForOneThatCanBeRead()
+    {
+        // "a.json" comes before "sample.json", and has the ROM too, but in a layout too new to read.
+        WriteDefinitions("a.json", """
+            { "formatVersion": 2, "roms": [ { "romId": { "xmlId": "TEST0001", "internalIdAddress": "0x10", "internalIdString": "TEST0001" } } ] }
+            """);
+
+        FoundDefinition found = _finder.Find(_rom.DefinitionFolder, TestRom.Bytes());
+
+        Assert.Equal("sample.json", found.File);
+    }
+
+    [Fact]
     public void Find_AMissingBase_SaysWhichOne()
     {
         File.Delete(Path.Combine(_rom.DefinitionFolder, "sample.json"));

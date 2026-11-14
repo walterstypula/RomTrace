@@ -34,6 +34,9 @@ public sealed class RomDefinitionFinder
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    // The layout of definition files this code understands.
+    private const int SupportedFormatVersion = 1;
+
     // For each file: when it last changed, its size, and its ROMs' IDs and bases.
     private readonly Dictionary<string, IndexedFile> _index = new(StringComparer.OrdinalIgnoreCase);
 
@@ -53,18 +56,32 @@ public sealed class RomDefinitionFinder
         }
 
         var matching = new List<(string File, string XmlId)>();
+        string? newerFileWithThisRom = null; // a file that has it, in a layout too new to read
         foreach (string file in files)
         {
             foreach (IndexedRom rom in RomsIn(file))
             {
                 if (IsThisRom(rom.RomId, image))
                 {
-                    matching.Add((file, rom.RomId!.XmlId!));
+                    // A file in a newer layout is passed over, so an older file that has this
+                    // ROM too can still be used.
+                    if (IsNewerFormat(file))
+                    {
+                        newerFileWithThisRom ??= file;
+                    }
+                    else
+                    {
+                        matching.Add((file, rom.RomId!.XmlId!));
+                    }
                     break;
                 }
             }
         }
 
+        if (matching.Count == 0 && newerFileWithThisRom is not null)
+        {
+            ThrowIfNewerFormat(newerFileWithThisRom, Indexed(newerFileWithThisRom).FormatVersion);
+        }
         if (matching.Count == 0)
         {
             throw new RomDefinitionException($"None of the definitions in {folder} has this ROM's ID.");
@@ -155,38 +172,55 @@ public sealed class RomDefinitionFinder
         return address + id.Length <= image.Length && image.AsSpan(address, id.Length).SequenceEqual(id);
     }
 
-    private List<IndexedRom> RomsIn(string file)
+    private List<IndexedRom> RomsIn(string file) => Indexed(file).Roms;
+
+    // True if the file uses a newer layout than this code reads.
+    private bool IsNewerFormat(string file) => Indexed(file).FormatVersion > SupportedFormatVersion;
+
+    // What the file says about itself, read once and kept until the file changes.
+    private IndexedFile Indexed(string file)
     {
         var info = new FileInfo(file);
         if (_index.TryGetValue(file, out IndexedFile? indexed) && indexed.LastWrite == info.LastWriteTimeUtc && indexed.Length == info.Length)
         {
-            return indexed.Roms;
+            return indexed;
         }
 
         List<IndexedRom> roms;
+        int formatVersion;
         try
         {
             using FileStream stream = File.OpenRead(file);
-            roms = JsonSerializer.Deserialize<IndexFile>(stream, JsonOptions)?.Roms ?? [];
+            IndexFile? read = JsonSerializer.Deserialize<IndexFile>(stream, JsonOptions);
+            roms = read?.Roms ?? [];
+            formatVersion = read?.FormatVersion ?? 0;
         }
         catch (JsonException)
         {
             // A broken file is skipped, the same as a file without this ROM. If it's the one
             // that was wanted, "no definition has this ROM's ID" says where to look.
             roms = [];
+            formatVersion = 0;
         }
 
-        _index[file] = new IndexedFile(info.LastWriteTimeUtc, info.Length, roms);
-        return roms;
+        indexed = new IndexedFile(info.LastWriteTimeUtc, info.Length, roms, formatVersion);
+        _index[file] = indexed;
+        return indexed;
     }
 
     private static DefinitionFile Load(string file)
     {
         try
         {
-            using FileStream stream = File.OpenRead(file);
-            return JsonSerializer.Deserialize<DefinitionFile>(stream, JsonOptions)
-                ?? throw new RomDefinitionException($"{file} is empty.");
+            DefinitionFile definitions;
+            using (FileStream stream = File.OpenRead(file))
+            {
+                definitions = JsonSerializer.Deserialize<DefinitionFile>(stream, JsonOptions)
+                    ?? throw new RomDefinitionException($"{file} is empty.");
+            }
+
+            ThrowIfNewerFormat(file, definitions.FormatVersion);
+            return definitions;
         }
         catch (JsonException ex)
         {
@@ -194,12 +228,24 @@ public sealed class RomDefinitionFinder
         }
     }
 
+    // A newer layout could mean something different by the same names (where a table is, how
+    // it's stored), and edits would land in the wrong place in a ROM that gets flashed. So it's
+    // refused. A file with no version (0) is from before versions were written.
+    private static void ThrowIfNewerFormat(string file, int formatVersion)
+    {
+        if (formatVersion > SupportedFormatVersion)
+        {
+            throw new RomDefinitionException(
+                $"{file} uses format version {formatVersion}, but this RomTrace reads version {SupportedFormatVersion}. Update RomTrace, or convert the definitions with the matching tool.");
+        }
+    }
+
     private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     // Just enough of a definition file to recognise its ROMs. Reading only this skips the tables.
-    private sealed record IndexFile(List<IndexedRom>? Roms);
+    private sealed record IndexFile(List<IndexedRom>? Roms, int FormatVersion);
 
     private sealed record IndexedRom(DefinitionRomId? RomId);
 
-    private sealed record IndexedFile(DateTime LastWrite, long Length, List<IndexedRom> Roms);
+    private sealed record IndexedFile(DateTime LastWrite, long Length, List<IndexedRom> Roms, int FormatVersion);
 }
