@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Net;
+using RomTrace.Dialogs.Linux;
+using RomTrace.Dialogs.Mac;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
@@ -43,11 +45,9 @@ using var loggerFactory = new SerilogLoggerFactory(Log.Logger);
 var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
-// so a change in the Settings window counts straight away. Windows has its own Open and Save As
-// windows built in; elsewhere, the page asks for the file's path instead, so nothing extra
-// has to be installed. The user's own combined tables, if any, are in the configuration folder.
-// Which values say the ECU heard knock are in the settings too.
-IFileDialogs? fileDialogs = OperatingSystem.IsWindows() ? new WindowsFileDialogs() : null;
+// so a change in the Settings window counts straight away. The user's own combined tables, if
+// any, are in the configuration folder. Which values say the ECU heard knock are in the settings too.
+IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     fileDialogs,
@@ -145,4 +145,24 @@ static void OpenBrowser(string url)
     {
         Console.WriteLine($"Couldn't open a browser ({ex.Message}). Open {url} yourself.");
     }
+}
+
+// The computer's own windows for picking a file or folder, or null where there are none to show.
+// Then the page asks for the path to be typed instead, so nothing extra has to be installed.
+static IFileDialogs? PickFileDialogs(Microsoft.Extensions.Logging.ILogger logger)
+{
+    if (OperatingSystem.IsWindows())
+    {
+        return new WindowsFileDialogs();
+    }
+    if (OperatingSystem.IsMacOS())
+    {
+        return MacFileDialogs.IfAvailable(logger);
+    }
+    if (OperatingSystem.IsLinux())
+    {
+        // Only a desktop with a file chooser portal has them.
+        return LinuxFileDialogs.IfAvailable(logger);
+    }
+    return null;
 }

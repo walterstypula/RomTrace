@@ -110,9 +110,9 @@ It needs the ECU definitions, which aren't included here. Convert RomRaider's EC
 ([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)), into the ECU
 definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settings)).
 
-1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere. On Windows it shows the
-   usual Open window; on macOS and Linux you type the file's full path. RomTrace finds its
-   definition by the ID in the ROM, and shows the car and whether its checksums are good.
+1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
+   Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
+   the ROM, and shows the car and whether its checksums are good.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
@@ -149,10 +149,9 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
    its own (red for the first row or column, through to blue for the last). A bump in a line
    points at the cell that makes it. The lines through the selection are drawn thicker, and
    the others faded: for a value on an axis, the line of its column or row.
-4. **Save as...** saves it as a new file, with its checksums fixed: in the Save As window on
-   Windows, or by its full path elsewhere. It suggests a name next to the ROM you opened. It
-   never overwrites a file, so the one you opened stays as it was. After saving, Undo starts
-   again from the saved file.
+4. **Save as...** saves it as a new file, with its checksums fixed, in the usual Save
+   window. It suggests a name next to the ROM you opened. It never overwrites a file, so the
+   one you opened stays as it was. After saving, Undo starts again from the saved file.
 
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a
@@ -250,10 +249,26 @@ and a half. Spikes are only looked for in boost logged in psi, kPa, hPa or bar.
 Analyzing doesn't need `logger.json`, but playing from a place on the timeline does, as any
 replay does. A replay that's open stays open, though it can stutter while a log is read.
 
+## File windows
+
+Opening and saving a ROM, and **Browse...** for folders, use the computer's own windows:
+
+- **Windows:** the usual Open, Save As and folder windows.
+- **macOS:** the usual Open, Save and folder windows, shown through `osascript`, which every
+  Mac has. The Open window lists every file, not only ROMs.
+- **Linux:** the desktop's own windows, through its file chooser portal. GNOME, KDE and most
+  other desktops have one.
+
+Where RomTrace can't show them, you type the full path instead: when it was started over
+SSH, or on Linux with no desktop or no portal. Its application log says why.
+
+On macOS and Linux, the Save window may ask whether to replace a file that's there already.
+RomTrace still won't overwrite it, and says so.
+
 ## Settings
 
-The **Settings** button on the left has four sections: Look, Logging, Knock and Folders. On
-Windows, **Browse...** picks a folder in the usual Windows window; you can also type one.
+The **Settings** button on the left has four sections: Look, Logging, Knock and Folders.
+**Browse...** picks a folder in the computer's usual window; you can also type one.
 RomTrace saves the settings in
 `.romtrace/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
 Linux), which you can also edit by hand.
@@ -372,11 +387,14 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
+| `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
+| `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Uses RomEditor and Session. |
+| `RomTrace.Dialogs.Tests` | Tests for both, that run on any computer. |
 | `RomTrace.Trace.Tests` | Tests for the trace. |
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor and Replay. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and the two Dialogs projects. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters.              |

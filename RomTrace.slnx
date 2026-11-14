@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/J2534/J2534.csproj" />
+    <Project Path="src/RomTrace.Dialogs.Linux/RomTrace.Dialogs.Linux.csproj" />
+    <Project Path="src/RomTrace.Dialogs.Mac/RomTrace.Dialogs.Mac.csproj" />
     <Project Path="src/RomTrace.Core/RomTrace.Core.csproj" />
     <Project Path="src/RomTrace.PluginApi/RomTrace.PluginApi.csproj" />
     <Project Path="src/RomTrace.Profiles/RomTrace.Profiles.csproj" />
@@ -12,6 +14,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
+    <Project Path="tests/RomTrace.Dialogs.Tests/RomTrace.Dialogs.Tests.csproj" />
     <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
     <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
     <Project Path="tests/RomTrace.RomEditor.Tests/RomTrace.RomEditor.Tests.csproj" />

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <!-- The macOS and Linux file windows, kept in projects of their own so their code and packages aren't mixed into this one. -->
+    <ProjectReference Include="..\RomTrace.Dialogs.Linux\RomTrace.Dialogs.Linux.csproj" />
+    <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
     <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
     <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
     <ProjectReference Include="..\RomTrace.Session\RomTrace.Session.csproj" />
