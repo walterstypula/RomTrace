@@ -191,6 +191,17 @@ public sealed class RomImage
             using (file)
             {
                 file.Write(bytes);
+                // This is the file that gets flashed to the car. Make sure it's on the disk, not
+                // just in memory, before saying it's saved: a power cut could otherwise leave a
+                // short file.
+                file.Flush(flushToDisk: true);
+            }
+
+            // Check it's all there: a short file must never look like a good ROM.
+            long written = new FileInfo(path).Length;
+            if (written != bytes.Length)
+            {
+                throw new IOException($"Only {written} of the ROM's {bytes.Length} bytes were saved.");
             }
         }
         catch

@@ -115,6 +115,19 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveAs_AFileOfTheWrongSize_SaysSoAgain()
+    {
+        // Too long, so the checksums can still be fixed. They are, but it may be the wrong ROM.
+        _testRom.Write("long.bin", [.. TestRom.Bytes(), .. new byte[100]]);
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("long.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("long-saved")));
+
+        Assert.StartsWith("Saved long-saved.bin.", LastState.Status);
+        Assert.EndsWith("This file is 1124 bytes, but the definition says 1kb, so it may not be the ROM the definition is for.", LastState.Status);
+    }
+
+    [Fact]
     public async Task Open_AFileTooBigToBeARom_IsRefused()
     {
         using (FileStream big = File.Create(RomPath("big.bin")))

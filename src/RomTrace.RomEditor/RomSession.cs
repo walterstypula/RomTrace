@@ -296,7 +296,8 @@ public sealed class RomSession
         _rom = loaded.Rom;
         _romNumber++;
         _romPath = path;
-        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File);
+        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File,
+            RomFiles.SizeWarning(bytes.Length, found.RomId.FileSize));
         _checksums = _rom.CheckChecksums().Text;
         _openTable = null;
         _combined = combined;
@@ -316,7 +317,7 @@ public sealed class RomSession
         {
             _status += $" Other definitions have this ROM too, but {found.File} was used.";
         }
-        _status += RomFiles.SizeWarning(bytes.Length, found.RomId.FileSize);
+        _status += _opened.SizeWarning;
         _status += stacksProblem;
     }
 
@@ -552,6 +553,9 @@ public sealed class RomSession
         _status = report.Status == ChecksumStatus.NoTable
             ? $"Saved {name}, but its checksums couldn't be fixed: {report.Text}"
             : $"Saved {name}. {report.Text}";
+        // Said again on saving: the file's checksums were just fixed, but it may still be the
+        // wrong ROM for this definition, and this is the file that would be flashed.
+        _status += _opened?.SizeWarning;
         _logger.LogInformation("Saved {Path}. {Checksums}", path, report.Text);
     }
 
@@ -818,7 +822,8 @@ public sealed class RomSession
     /// <summary>
     /// What was found out about the open ROM when it was opened.
     /// </summary>
-    private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile);
+    // SizeWarning: a sentence saying the file isn't the size its definition says, or "".
+    private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile, string SizeWarning);
 
     /// <summary>
     /// A ROM file just read, with what its definition says about it.
