@@ -19,7 +19,8 @@ again while it's running just opens the page. The **Off** button at the bottom o
 Ctrl+C, stops it.
 
 On Windows it's 32-bit (see [Cables](#cables)), so it needs the **x86** .NET 10 Runtime
-(ASP.NET Core). On macOS and Linux it runs as usual.
+(ASP.NET Core). On macOS and Linux it runs as usual. Or use a
+[release package](#release-packages), which needs no .NET installed.
 
 It also needs `logger.json`, the list of everything the ECU can log, which isn't included
 here. Make it from RomRaider's logger definitions (see [Credits](#credits)) with the
@@ -76,6 +77,54 @@ to carry on: the same parameters are still ticked.
 When it connects, RomTrace leaves out any parameter whose formula or format in `logger.json`
 it can't use. The status says how many, and the application log says which.
 If a value can't be worked out while reading, reading stops, but everything stays connected.
+
+## Release packages
+
+A release package carries its own .NET, so .NET doesn't have to be installed. Unpack it
+and run `RomTrace` (`RomTrace.exe` on Windows). The package also has the two converter
+tools, run the same way: `./LoggerXmlToJson convert logger.xml ~/.romtrace/logger.json` on
+macOS and Linux, `.\LoggerXmlToJson.exe convert ...` on Windows.
+
+On Linux, .NET needs the ICU library (for text in different languages). Most desktops have
+it; a minimal system, like Raspberry Pi OS Lite, may not, and RomTrace then stops at start-up
+saying it couldn't find ICU. Install it with `sudo apt install libicu-dev`, or your
+distribution's ICU package.
+
+The packages aren't signed by a known publisher, so the first time:
+
+- **Windows** may say it protected your PC. Click **More info**, then **Run anyway**.
+- **macOS** may refuse a program from the internet. Clear the download mark from the
+  unpacked folder: `xattr -dr com.apple.quarantine RomTrace-<version>-osx-arm64`.
+
+### Making a release
+
+On Windows:
+
+```
+.\build.ps1 -Version 1.2.0
+```
+
+On macOS or Linux, with PowerShell 7 installed:
+
+```
+pwsh ./build.ps1 -Version 1.2.0
+```
+
+It runs the tests, then makes these in `artifacts/1.2.0`:
+
+- a package for each system: `win-x86` (a .zip), and `osx-x64`, `osx-arm64`, `linux-x64` and
+  `linux-arm64` (each a .tar.gz, so the programs stay runnable);
+- `RomTrace-1.2.0-source.zip`, the source code of the commit it was built from;
+- `SHA256SUMS.txt`, each file's checksum. It's written last, so a folder without it isn't a
+  finished release.
+
+It needs the .NET 10 SDK and git. It stops if anything is uncommitted, so the source always
+matches the programs. `Get-Help .\build.ps1` lists the other options, like building for one
+system only.
+
+If Windows says running scripts is disabled, allow your own scripts once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. If the script came in a downloaded
+source zip, clear its download mark too: `Unblock-File .\build.ps1`.
 
 ## Profiles
 
@@ -261,10 +310,10 @@ Opening and saving a ROM, and **Browse...** for folders, use the computer's own 
 - **macOS:** the usual Open, Save and folder windows, shown through `osascript`, which every
   Mac has. The Open window lists every file, not only ROMs.
 - **Linux:** the desktop's own windows, through its file chooser portal. GNOME, KDE and most
-  other desktops have one. Only in a copy of RomTrace built on Linux.
+  other desktops have one. Only in a copy of RomTrace built for Linux.
 
 Where RomTrace can't show them, you type the full path instead: when it was started over
-SSH, on Linux with no desktop or no portal, or on Linux in a copy built on Windows or macOS.
+SSH, on Linux with no desktop or no portal, or on Linux in a copy built for Windows or macOS.
 Its application log says why.
 
 On macOS and Linux, the Save window may ask whether to replace a file that's there already.
@@ -394,13 +443,13 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
-| `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Web uses it only when built on Linux, so the package isn't copied into the Windows and macOS builds. Uses RomEditor and Session. |
+| `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Web uses it only in a build for Linux, so the package isn't copied into the Windows and macOS builds. Uses RomEditor and Session. |
 | `RomTrace.Dialogs.Tests` | Tests for both, that run on any computer. |
 | `RomTrace.Trace.Tests` | Tests for the trace. |
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and Dialogs.Mac, and Dialogs.Linux when built on Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings use too. |
@@ -558,9 +607,10 @@ The SSM project doesn't include a license.
 
 What RomTrace can log, and how, comes from [RomRaider](https://www.romraider.com)
 ([source](https://github.com/RomRaider/RomRaider)), the open-source Subaru tuning and logging
-suite, licensed under the GPL v2. Its logger definitions list each parameter's address and
-formula, and which bit of the ECU's init data says the ECU supports it. Newer definitions are
-maintained by the community in [Merp/SubaruDefs](https://github.com/Merp/SubaruDefs).
+suite, licensed under the GPL, version 2 or later. Its logger definitions list each
+parameter's address and formula, and which bit of the ECU's init data says the ECU supports
+it. Newer definitions are maintained by the community in
+[Merp/SubaruDefs](https://github.com/Merp/SubaruDefs).
 
 None of that data is in this repo. You convert the definitions to `logger.json` yourself with
 the LoggerXmlToJson tool, and the tests use `tests\RomTrace.Tests\TestData\sample-logger.json`, a
@@ -574,3 +624,22 @@ copied here.
 
 Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering
 that made the SSM protocol and these definitions public.
+
+## Licence
+
+Copyright (C) 2026 Waclaw Stypula.
+
+RomTrace is free software, under the same licence as RomRaider: the GNU General Public
+License, version 2 or (at your option) any later version. See [LICENSE](LICENSE). It comes
+with no warranty.
+
+The release packages also carry code from others (.NET, Serilog, and on Linux
+Tmds.DBus.Protocol), each under its own licence: see
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Serilog's licence, Apache 2.0, works
+with version 3 of the GPL but not version 2, so a release package as a whole is under
+version 3 or later.
+
+.NET's own notices are in `packaging`, for the .NET version the packages carry (10.0.12).
+When the .NET SDK is updated, replace them with the new version's, from the
+`THIRD-PARTY-NOTICES` files in the dotnet/runtime and dotnet/aspnetcore repositories, and
+change the version in THIRD-PARTY-NOTICES.txt.

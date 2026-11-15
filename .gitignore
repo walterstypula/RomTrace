@@ -12,3 +12,6 @@ ecu_defs.json
 
 # A temporary folder for test runs, when TEMP is pointed inside the repo.
 .tmp/
+
+# The packages build.ps1 makes.
+artifacts/

@@ -170,8 +170,8 @@ static IFileDialogs? PickFileDialogs(Microsoft.Extensions.Logging.ILogger logger
         // Only a desktop with a file chooser portal has them.
         return LinuxFileDialogs.IfAvailable(logger);
 #else
-        // A copy built on Windows or macOS leaves the Linux windows out, so say why there are none.
-        logger.LogInformation("No file windows, so paths are typed instead: this copy of RomTrace wasn't built on Linux.");
+        // A copy built for Windows or macOS leaves the Linux windows out, so say why there are none.
+        logger.LogInformation("No file windows, so paths are typed instead: this copy of RomTrace wasn't built for Linux.");
         return null;
 #endif
     }

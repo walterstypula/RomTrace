@@ -17,19 +17,33 @@
       On Windows, 32-bit, because most J2534 cable drivers (like the Tactrix OpenPort 2.0's)
       are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL. Running it there needs
       the x86 .NET Runtime. J2534 is Windows-only, so macOS and Linux run it as usual.
+      This is for an everyday build on Windows. A build for a named system (dotnet publish
+      -r win-x86, say) is 32 or 64-bit by that name instead.
     -->
-    <PlatformTarget Condition="$([MSBuild]::IsOSPlatform('Windows'))">x86</PlatformTarget>
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">x86</PlatformTarget>
+    <!-- No web.config: that's for hosting in IIS, and RomTrace runs as its own program. -->
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
   </PropertyGroup>
 
   <!--
-    The Linux file windows, only when built on Linux. They need a D-Bus package, and this way
+    Is this a build for Linux? Either one named for Linux (dotnet publish -r linux-x64, say),
+    or an everyday build on Linux with no system named.
+  -->
+  <PropertyGroup>
+    <BuildingForLinux>false</BuildingForLinux>
+    <BuildingForLinux Condition="$(RuntimeIdentifier.StartsWith('linux'))">true</BuildingForLinux>
+    <BuildingForLinux Condition="'$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux'))">true</BuildingForLinux>
+  </PropertyGroup>
+
+  <!--
+    The Linux file windows, only in a build for Linux. They need a D-Bus package, and this way
     it's only copied next to RomTrace where it's used, not into the Windows and macOS copies.
     LINUX_FILE_WINDOWS tells the code they're there.
   -->
-  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+  <PropertyGroup Condition="'$(BuildingForLinux)' == 'true'">
     <DefineConstants>$(DefineConstants);LINUX_FILE_WINDOWS</DefineConstants>
   </PropertyGroup>
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+  <ItemGroup Condition="'$(BuildingForLinux)' == 'true'">
     <ProjectReference Include="..\RomTrace.Dialogs.Linux\RomTrace.Dialogs.Linux.csproj" />
   </ItemGroup>
 

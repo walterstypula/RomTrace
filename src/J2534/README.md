@@ -2,7 +2,9 @@
 
 A small C# wrapper for J2534 (version 04.04) pass-thru cable drivers, like the one that
 comes with the Tactrix OpenPort 2.0. It has no dependencies and knows nothing about any
-particular car protocol, so you can copy this folder into any .NET 10 project.
+particular car protocol, so you can copy this folder into any .NET 10 project whose licence
+works with the GPL: it's under the same licence as RomTrace, the GPL, version 2 or later
+(see LICENSE at the top of the repository).
 
 ## Using it
 
