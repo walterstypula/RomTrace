@@ -16,6 +16,53 @@ with the same instructions (they're in that file).
 - Then fix what they agreed to, and say what you changed.
 - Never commit without being asked to.
 
+## The team of agents
+
+Besides the senior developer, `.claude/agents/` has an agent for each part of the work. In
+Claude Code they're there by name; other tools: start a fresh agent with the instructions in
+its file.
+
+RomTrace is for people tuning their own Subaru and for professional tuners working on
+customers' cars. The agents keep both in mind.
+
+| Agent                | Use it                                                       | Changes             |
+|----------------------|--------------------------------------------------------------|---------------------|
+| `product-manager`    | To plan a feature: what the user needs and what "done" means. At the end, to check it does that. | `docs/ROADMAP.md` |
+| `solution-architect` | To design a feature that adds a project, a message type, a setting or a file format, or touches several projects. | The Design part of the feature's roadmap entry |
+| `backend-developer`  | To build the C# side of a piece of work, and its tests.      | C# code, tests and the README |
+| `frontend-developer` | To build the page side (HTML, CSS, JavaScript).              | The page and the README |
+| `qa`                 | After the developers: runs the tests, writes the ones still missing, and writes steps to try it with the simulator. | Tests only |
+| `senior-developer`   | Before every commit (see above).                             | Nothing             |
+| `auditor`            | Before a release, when adding a dependency or code from elsewhere, and after changes to file handling, logging, the web server or saving ROMs. | Nothing |
+
+**Who runs it.** The agent you're working with (in Claude Code, the main session) leads: it
+briefs each agent, in this order, and shows you what each one found or changed. The other
+agents can't ask you anything themselves: they put their questions in their report, and the
+lead brings your answers back to them. You decide what's done about every finding, and
+nothing is committed until you ask.
+
+**A feature** goes:
+1. The product manager writes its entry in `docs/ROADMAP.md`, with its questions for you. The
+   lead asks you, and the product manager fills in your answers.
+2. The architect adds the design, if the feature needs one.
+3. The product manager moves the entry to In progress. The back-end developer builds the C#
+   side, then the front-end developer builds the page, one after the other, so they never
+   change the same files at once.
+4. QA tests it and fills in the missing tests.
+5. If it touches file handling, logging, the web server, saving ROMs or a dependency, the
+   auditor checks it.
+6. The senior developer reviews the whole change. Then the product manager checks it against
+   "Done means", and marks it done once you agree.
+
+**A small change** (a fix or a tweak) needs only the developer, QA and the review, plus the
+auditor if it touches any of the things in step 5.
+
+**Findings you agree to** go back to the developer whose code it is (back end first, if both),
+then QA and the review run again. The same goes when the page needs something new from the
+back end after the back end is finished.
+
+`docs/ROADMAP.md` is the one list of what's planned, being built and done.
+
 ## Keep the code simple
 
 A junior developer who has just joined the team must be able to read any file and follow
@@ -38,7 +85,11 @@ what it does and why. So:
   `tests/RomTrace.Tests/TestData/sample-logger.json`).
 - **Tests run without a car or a cable.** Use the simulator (`SimulatedEcuConnection`), fakes
   like `TestDevice`, and temporary folders, never the user's own `.romtrace` folder.
-- **Build with no warnings, and run all the tests** (`dotnet test RomTrace.slnx`) before
-  saying something works.
+- **Build with no warnings, and run all the tests** before saying something works. Set TEMP
+  and TMP to the repository's `.tmp` folder first, so the build's own files stay in the
+  repository. Then run `dotnet test RomTrace.slnx -c Release --nologo -v q`: Release, as
+  that's what's shipped, and some things differ in a Debug build (like the simulator being
+  shown). After it, `dotnet build-server shutdown`, so no build process is left running and
+  holding files. If a tool under `Tools` changed, run its own solution's tests too.
 - **READMEs are short and plain**, like the existing ones. Update them when behaviour changes.
 - **Commit messages are short**: a one-line summary, then a few lines on what and why if needed.
