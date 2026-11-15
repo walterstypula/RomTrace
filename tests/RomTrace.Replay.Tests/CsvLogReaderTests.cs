@@ -114,4 +114,78 @@ public sealed class CsvLogReaderTests
 
         Assert.Contains("isn't a RomTrace log", error.Message);
     }
+
+    private static TimeSpan? LengthOf(string text)
+    {
+        return CsvLogReader.LengthOf(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    [Fact]
+    public void LengthOf_IsTheTimeOfTheLastCompleteRow()
+    {
+        TimeSpan? length = LengthOf(
+            "Time,Elapsed (ms),Engine Speed (rpm)\r\n" +
+            "2026-10-29 10:15:00.000,0,2450\r\n" +
+            "2026-10-29 10:15:01.500,1500,2500\r\n" +
+            "2026-10-29 10:15:01.600,16"); // still being written
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), length);
+    }
+
+    // A stream that counts how many bytes are read from it. Every kind of read comes through
+    // this one: in a class made from MemoryStream, the others are passed on to it.
+    private sealed class CountingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public long BytesRead { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = base.Read(buffer, offset, count);
+            BytesRead += read;
+            return read;
+        }
+    }
+
+    [Fact]
+    public void LengthOf_ALongLog_ReadsOnlyItsEnd()
+    {
+        var text = new System.Text.StringBuilder("Time,Elapsed (ms),Engine Speed (rpm)\n");
+        for (int row = 0; row < 5000; row++)
+        {
+            text.Append($"2026-10-29 10:15:00.000,{row * 100},2450\n");
+        }
+        var stream = new CountingStream(System.Text.Encoding.UTF8.GetBytes(text.ToString()));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(499_900), CsvLogReader.LengthOf(stream));
+        Assert.True(stream.BytesRead <= 8192, $"read {stream.BytesRead} bytes");
+    }
+
+    [Fact]
+    public void LengthOf_ALogOfOneRow_IsThatRowsTime()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(250), LengthOf("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.250,250,2450\n"));
+    }
+
+    [Fact]
+    public void LengthOf_ALogEndingInABlankLine_IsTheTimeOfTheLastRow()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(100), LengthOf("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.100,100,2450\n\r\n"));
+    }
+
+    [Fact]
+    public void LengthOf_ALastRowLongerThanThePartRead_IsNull()
+    {
+        // Only the end of this row is read, so its time can't be found.
+        string longRow = $"2026-10-29 10:15:00.100,100,{new string('9', 10_000)}\n";
+
+        Assert.Null(LengthOf("Time,Elapsed (ms),Engine Speed (rpm)\n" + longRow));
+    }
+
+    [Fact]
+    public void LengthOf_ALogWithNoRows_IsNull()
+    {
+        Assert.Null(LengthOf("Time,Elapsed (ms),Engine Speed (rpm)\n"));
+        Assert.Null(LengthOf("Time,Elapsed (ms)")); // the header still being written
+        Assert.Null(LengthOf(""));
+    }
 }

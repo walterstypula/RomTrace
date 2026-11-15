@@ -34,7 +34,7 @@ public sealed class ReplaySession : IDisposable
     private readonly Func<KnockSettings> _knockSettings;
     private readonly ILogger _logger;
 
-    private List<string> _logFiles = [];
+    private List<LogFolderEntry> _logFiles = [];
     private List<LoggedRun> _open = [];
     private Replayer? _replayer;            // null when no log is open
     private string _status = "Pick logs to replay.";
@@ -181,16 +181,59 @@ public sealed class ReplaySession : IDisposable
                 return;
             }
 
+            List<LogFolderEntry> listedBefore = _logFiles;
             _logFiles = new DirectoryInfo(folder)
                 .GetFiles("*.csv")
                 .OrderByDescending(file => file.LastWriteTimeUtc)
-                .Select(file => file.Name)
+                .Select(file => DescribeLog(file, listedBefore))
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(ex, "Couldn't list the logs");
             _logFiles = [];
+        }
+    }
+
+    // A log's entry in the list. Its length is read from the file, which is slow for a folder
+    // of many logs, and the replay waits meanwhile. So a log that hasn't changed since it was
+    // last listed keeps the entry it had in listedBefore.
+    private static LogFolderEntry DescribeLog(FileInfo file, List<LogFolderEntry> listedBefore)
+    {
+        LogFolderEntry? before = listedBefore.Find(log => log.Name == file.Name);
+        if (before is not null && before.Bytes == file.Length && before.LastWrittenUtc == file.LastWriteTimeUtc)
+        {
+            return before;
+        }
+        return new LogFolderEntry(file.Name, file.Length, file.LastWriteTimeUtc, LengthOf(file), file.Length > MaxLogBytes);
+    }
+
+    // Windows marks a file that's only kept in the cloud (like OneDrive's "files on demand")
+    // with one of these. Reading any of such a file usually downloads all of it. The last two
+    // have no name in FileAttributes.
+    private const FileAttributes OnlyInTheCloud =
+        FileAttributes.Offline
+        | (FileAttributes)0x00040000    // FILE_ATTRIBUTE_RECALL_ON_OPEN
+        | (FileAttributes)0x00400000;   // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+
+    // How long a log runs, in milliseconds. A log that can't be read here is still listed, and
+    // picking it says what's wrong with it, so this just gives null. So does a log that's only
+    // in the cloud, rather than download every one of them just to list them.
+    private static double? LengthOf(FileInfo file)
+    {
+        if ((file.Attributes & OnlyInTheCloud) != 0)
+        {
+            return null;
+        }
+        try
+        {
+            // Shared with the writer, as the log being written now is in the list too.
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return CsvLogReader.LengthOf(stream)?.TotalMilliseconds;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

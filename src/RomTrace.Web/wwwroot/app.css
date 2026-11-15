@@ -842,6 +842,21 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 #romTables details.differs .differs-mark { display: inline; }
 #romTables .table-item.missing { color: var(--muted); font-style: italic; }
 
+/* A log in a list: when it was written, and under that how long it runs and how big it is. */
+.log-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.log-item input { grid-row: span 2; margin: 0; }
+.log-when { white-space: nowrap; }
+.log-about { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.log-item:has(input:checked) { background: var(--panel-alt); }
+.log-item:has(input:disabled) { cursor: default; opacity: 0.6; }
+
 #compareRomInfo { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
 #compareRomInfo:empty { display: none; }
 
@@ -854,7 +869,8 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
   border-top: 1px solid var(--border);
   font-size: 13px;
 }
-#replayLogs label { display: block; padding: 5px 8px; white-space: nowrap; cursor: pointer; }
+#replayLogs .log-item { padding: 5px 8px; }
+.replay-hint { margin: 0 0 6px; font-size: 12px; }
 #replayStatus { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 
 /* Play, speed and the place in the log, along the bottom while replaying. The button shows
@@ -1153,12 +1169,14 @@ input.cell-editor {
 /* ---- The Analyze page ---- */
 
 main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.analyze-side { gap: 8px; overflow-y: auto; }
+/* The logs and what was found in the one picked each scroll by themselves, so a long list of
+   logs never pushes what was found out of sight. */
+.analyze-side { gap: 8px; overflow: hidden; }
 .analyze-side p { margin: 0; }
 .analyze-side p:empty { display: none; }
-.analyze-logs { display: flex; flex-direction: column; flex: 0 1 auto; max-height: 34%; overflow-y: auto; }
-.analyze-logs label { padding: 6px 2px; cursor: pointer; overflow-wrap: anywhere; font-size: 13px; }
-.analyze-events { display: flex; flex-direction: column; gap: 4px; }
+.analyze-logs { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 60px; max-height: 40%; overflow-y: auto; font-size: 13px; }
+.analyze-logs .log-item { padding: 5px 6px; }
+.analyze-events { display: flex; flex-direction: column; gap: 4px; flex: 1 1 0; min-height: 80px; overflow-y: auto; }
 .analyze-event {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -1187,6 +1205,9 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   background: var(--panel-alt);
   border-radius: 8px;
 }
+/* A number that happened at one moment is a button that shows that moment. */
+.analyze-summary button.stat { align-items: flex-start; text-align: left; font: inherit; border: 1px solid transparent; }
+.analyze-summary button.stat:hover { border-color: var(--accent); }
 .analyze-summary b { font-size: 18px; color: var(--reading); font-variant-numeric: tabular-nums; }
 .analyze-summary .stat.bad b { color: var(--knock); }
 .analyze-summary span { font-size: 12px; color: var(--muted); }
@@ -1194,7 +1215,6 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
 .analyze-views .side-tabs { flex: 0 1 460px; }
 .analyze-view { display: flex; flex-direction: column; gap: 8px; }
 .analyze-view p { margin: 0; }
-.analyze-view button.primary { align-self: flex-start; }
 .analyze-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
 .analyze-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .lane-chip {
@@ -1207,17 +1227,29 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
 }
 .lane-chip button { min-height: 28px; padding: 0 8px; border: none; background: transparent; color: var(--muted); }
 
-/* touch-action: dragging across the chart zooms it, and doesn't scroll the page instead. */
+/* touch-action: dragging across the chart moves along the log, and doesn't scroll the page instead. */
 .analyze-chart { touch-action: pan-y; cursor: crosshair; user-select: none; }
+.analyze-chart.dragging { cursor: grabbing; }
+.analyze-zoom { display: flex; gap: 4px; margin-left: auto; }
+.analyze-zoom button { min-width: 32px; white-space: nowrap; }
+/* Room under the chart for the Play button, which sits under the place picked. */
+.analyze-chart-holder { position: relative; padding-bottom: 38px; }
+.play-here { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap; }
 .chart { display: block; width: 100%; }
 .chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart text.lane-name { fill: var(--text); font-weight: 600; }
 
+.analyze-axes summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.analyze-axes[open] summary { margin-bottom: 8px; }
+.analyze-marks { display: flex; align-items: center; gap: 10px; font-size: 13px; color: hsl(200 70% var(--graph-lightness)); }
 .analyze-grid-scroll { overflow-x: auto; }
 .analyze-grid { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .analyze-grid th { padding: 4px 6px; color: var(--muted); font-weight: 600; text-align: right; }
 .analyze-grid td { min-width: 46px; padding: 4px 6px; border: 1px solid var(--border); text-align: right; }
+.analyze-grid td:not(.none) { cursor: pointer; }
 .analyze-grid td.thin { opacity: 0.45; }
+/* The cells the pull, knock or spike picked from the list went through. */
+.analyze-grid td.picked { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Wide enough for the name of the table and all its tools on one row, with the name cut short if need be. */
 @media (min-width: 1240px) {
@@ -1233,6 +1265,9 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
+  /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
+  .analyze-side { overflow-y: auto; }
+  .analyze-logs, .analyze-events { flex: none; max-height: none; overflow: visible; }
   #settingsDialog form { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .settings-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); }
   .settings-nav button { flex: 1; text-align: center; }

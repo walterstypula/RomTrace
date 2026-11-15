@@ -55,12 +55,72 @@ public sealed class ReplaySessionTests : IDisposable
     public async Task TheLogs_AreListedFromTheStart_AndAgainOnRefresh()
     {
         _session.SendLastState(_sent.Enqueue);
-        Assert.Equal(["first.csv", "second.csv"], LastState.LogFiles.Order());
+        Assert.Equal(["first.csv", "second.csv"], LastState.LogFiles.Select(log => log.Name).Order());
 
         WriteLog("third.csv", 1000);
         await _session.RunAsync(new ReplayCommand("replay.refresh"));
 
-        Assert.Equal(["first.csv", "second.csv", "third.csv"], LastState.LogFiles.Order());
+        Assert.Equal(["first.csv", "second.csv", "third.csv"], LastState.LogFiles.Select(log => log.Name).Order());
+    }
+
+    [Fact]
+    public void EachLog_IsListedWithItsSizeAndLength()
+    {
+        _session.SendLastState(_sent.Enqueue);
+
+        LogFolderEntry first = LastState.LogFiles.Single(log => log.Name == "first.csv");
+        Assert.Equal(new FileInfo(Path.Combine(_folder, "first.csv")).Length, first.Bytes);
+        Assert.Equal(2000, first.LengthMs); // its last row is two seconds in
+        Assert.False(first.TooBig);
+    }
+
+    [Fact]
+    public async Task TheLogBeingWrittenNow_IsListedWithItsLength_WhichGrowsAsItsWritten()
+    {
+        // Open for writing as the logger keeps it, line by line.
+        using var writer = new StreamWriter(Path.Combine(_folder, "now.csv")) { AutoFlush = true };
+        writer.WriteLine("Time,Elapsed (ms),Engine Speed (rpm)");
+        writer.WriteLine("2026-10-29 10:15:00.000,0,2450");
+        writer.WriteLine("2026-10-29 10:15:01.000,1000,2500");
+        await _session.RunAsync(new ReplayCommand("replay.refresh"));
+
+        Assert.Equal(1000, LastState.LogFiles.Single(log => log.Name == "now.csv").LengthMs);
+
+        writer.WriteLine("2026-10-29 10:15:03.000,3000,2550");
+        await _session.RunAsync(new ReplayCommand("replay.refresh"));
+
+        Assert.Equal(3000, LastState.LogFiles.Single(log => log.Name == "now.csv").LengthMs);
+    }
+
+    [Fact]
+    public async Task ALogThatHasntChanged_IsntReadAgain()
+    {
+        string path = Path.Combine(_folder, "first.csv");
+        await _session.RunAsync(new ReplayCommand("replay.refresh"));
+        DateTime lastWritten = File.GetLastWriteTimeUtc(path);
+
+        // A different time on the last row, in a file of the same size and write time: only
+        // reading the file again would see it.
+        File.WriteAllText(path, File.ReadAllText(path).Replace(",2000,", ",9000,"));
+        File.SetLastWriteTimeUtc(path, lastWritten);
+        await _session.RunAsync(new ReplayCommand("replay.refresh"));
+
+        Assert.Equal(2000, LastState.LogFiles.Single(log => log.Name == "first.csv").LengthMs);
+    }
+
+    [Fact]
+    public async Task ALogTooBigToRead_IsListedAsTooBig()
+    {
+        // Only its size matters here, so it's nothing but zeros.
+        using (var file = File.Create(Path.Combine(_folder, "huge.csv")))
+        {
+            file.SetLength(ReplaySession.MaxLogBytes + 1);
+        }
+        await _session.RunAsync(new ReplayCommand("replay.refresh"));
+
+        LogFolderEntry huge = LastState.LogFiles.Single(log => log.Name == "huge.csv");
+        Assert.True(huge.TooBig);
+        Assert.Null(huge.LengthMs);
     }
 
     [Fact]

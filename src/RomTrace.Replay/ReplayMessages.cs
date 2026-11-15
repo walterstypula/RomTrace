@@ -31,7 +31,7 @@ public abstract record ReplayMessage(string Type);
 /// ten times a second, so the slider moves.
 /// </summary>
 public sealed record ReplayStateMessage(
-    IReadOnlyList<string> LogFiles,     // the logs in the log folder, newest first
+    IReadOnlyList<LogFolderEntry> LogFiles, // the logs in the log folder, newest first
     IReadOnlyList<string> Open,         // the logs opened, the one playing first; empty when not replaying
     bool Playing,
     double Speed,
@@ -39,6 +39,16 @@ public sealed record ReplayStateMessage(
     double DurationMs,                  // how long that log runs
     string Status)                      // a line of text about what's going on
     : ReplayMessage("replayState");
+
+/// <summary>
+/// One log in the log folder, with what the page shows about it so it can be told from the rest.
+/// </summary>
+/// <param name="Name">its file name, which is how the page asks for it</param>
+/// <param name="Bytes">how big the file is</param>
+/// <param name="LastWrittenUtc">when it was last written to: for a finished log, when logging stopped</param>
+/// <param name="LengthMs">how long it runs, or null if that couldn't be read</param>
+/// <param name="TooBig">whether it's more than RomTrace reads at once, so it can't be opened or analyzed</param>
+public sealed record LogFolderEntry(string Name, long Bytes, DateTime LastWrittenUtc, double? LengthMs, bool TooBig);
 
 /// <summary>
 /// A whole log, and the moments worth looking at in it. Every open page hears this, and only

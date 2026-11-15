@@ -220,7 +220,8 @@ latest values are in tiles along the bottom, the ones the axes follow first, wit
 They take two rows at most; any more scroll inside those two.
 
 The **Replay** tab, in the side bar, plays logs from the log folder on the open table instead.
-Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
+The logs are listed newest first, with when each was written, how long it runs and how big it
+is; one too big to replay is greyed out. Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
 marks have all of them. Along the bottom are play and pause, the speed (half speed to 8
 times), and a slider to jump to any place in the log. **Back to live values** stops
 replaying. Old logs work too: RomTrace finds each column's parameter by its name in
@@ -278,20 +279,28 @@ Opening another ROM or quitting asks first if there are changes that aren't save
 
 ## Analyzing logs
 
-The **Analyze** page, on the rail, looks back through a log from the log folder. Pick one on
-the left. RomTrace reads the whole log (up to 10 MB) and lists what it found: pulls, knocks
-and boost spikes. Click one to zoom to it. Across the top are the log's top boost, peak rpm,
-worst knock correction, and how many knocks and pulls it has.
+The **Analyze** page, on the rail, looks back through a log from the log folder. The logs are
+listed newest first, with when each was written, how long it runs and how big it is; one too
+big to read is greyed out. Pick one on the left. RomTrace reads the whole log (up to 10 MB) and lists what it found: pulls, knocks
+and boost spikes. Across the top are the log's top boost, peak rpm, worst knock correction,
+and how many knocks and pulls it has. Click the top boost, peak rpm or worst knock correction
+to see where it happened.
 
 There are three ways to look at it:
 
-- **Timeline**: the values stacked on one time axis. Hover to read them, drag across to zoom
-  in, and click to pick a place to play from on the ROM table. Add or remove values at the top.
-- **On the table**: every row sorted into cells by two values (engine speed and load to begin
-  with), showing the average, lowest or highest of a third, or how many samples there were.
-  It can count only the rows above a throttle opening, or with a warm engine. Faded cells have
-  fewer than 5 samples.
+- **Timeline**: the values stacked on one time axis. Hover to read them, scroll to zoom in
+  and out, and drag to move along. Click a place for a button to play the log from there on
+  the ROM table. Add or remove values at the top.
+- **Grid**: every row sorted into cells by two values (engine speed and load to begin with,
+  which can be changed), showing the average, lowest or highest of a third, or how many
+  samples there were. It can count only the rows above a throttle opening, or with a warm
+  engine. Faded cells have fewer than 5 samples. Click a cell to mark on the timeline when
+  the log was in it.
 - **Compare pulls**: two pulls drawn over each other, lined up by engine speed.
+
+Clicking a pull, knock or spike in the list shows it in every view: zoomed to on the timeline,
+its cells outlined on the grid, and its pull compared with the one before (or for the first
+pull, the one after).
 
 A **pull** is the throttle at 80% or more (if the log has a throttle column) while the revs
 climb at least 1,000 rpm over 2 seconds or more, at 150 rpm a second or faster. A **knock**

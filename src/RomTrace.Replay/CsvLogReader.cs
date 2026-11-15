@@ -76,6 +76,51 @@ public static class CsvLogReader
         return new LoggedRun(file, times, rows);
     }
 
+    /// <summary>
+    /// How long a log runs: the time of its last complete row. Only the end of the file is read,
+    /// so it's quick even for a long log. Null if there are no rows yet, or the last isn't a row.
+    /// </summary>
+    public static TimeSpan? LengthOf(Stream file)
+    {
+        // Far longer than a row, so the end of the file has the whole of the last one.
+        const int BytesFromTheEnd = 8192;
+        // Read once: a log being written grows meanwhile.
+        long fileLength = file.Length;
+        long start = Math.Max(0, fileLength - BytesFromTheEnd);
+        file.Seek(start, SeekOrigin.Begin);
+        byte[] bytes = new byte[fileLength - start];
+        file.ReadExactly(bytes);
+        string end = Encoding.UTF8.GetString(bytes);
+
+        // Only the lines that end in a line break are whole. Anything after the last one is a row
+        // still being written, so it doesn't count yet, just as when the log is read.
+        int lastBreak = end.LastIndexOf('\n');
+        if (lastBreak < 0)
+        {
+            return null;
+        }
+        string[] lines = end.Substring(0, lastBreak).Split('\n');
+
+        // The last line that isn't blank. When the part read starts part way into the file, its
+        // first line is only the end of a row, so it's left out.
+        int firstWholeLine = start > 0 ? 1 : 0;
+        for (int i = lines.Length - 1; i >= firstWholeLine; i--)
+        {
+            string line = lines[i].TrimEnd('\r'); // a Windows line break is \r\n
+            if (line.Length == 0)
+            {
+                continue;
+            }
+            List<string> fields = SplitLine(line);
+            if (fields.Count >= 2 && long.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long elapsed))
+            {
+                return TimeSpan.FromMilliseconds(elapsed);
+            }
+            return null; // the header: a log with no rows yet
+        }
+        return null;
+    }
+
     // A column's heading, like "Engine Speed (rpm)", as its parameter's ID, name and units.
     // A value from a device has no ID.
     private static LiveValue ColumnFor(string heading, IReadOnlyDictionary<string, string> idsByName)

@@ -25,6 +25,16 @@ export function setCompareLog(newAnalysis) {
   $("analyzePullB").selectedIndex = pulls.length - 2;
 }
 
+// Compares the pull this event is, or happened in, with another: the one before it, or for the
+// first pull, the one after. Gives false if it wasn't in a pull, or there aren't two to compare.
+export function comparePullOf(found) {
+  const index = pulls.findIndex(pull => found.startMs >= pull.startMs && found.startMs <= pull.endMs);
+  if (index < 0 || pulls.length < 2) return false;
+  $("analyzePullA").selectedIndex = index;
+  $("analyzePullB").selectedIndex = index > 0 ? index - 1 : 1;
+  return true;
+}
+
 // The numbers of the rows that are in this pull.
 function rowsOf(pull) {
   const rows = [];

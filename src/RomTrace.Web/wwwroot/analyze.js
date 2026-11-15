@@ -8,15 +8,15 @@
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
-import { clock } from "./replay.js";
+import { clock, logLabel } from "./replay.js";
 import { columnWithRole, lowestAndHighest, numberText } from "./analyzeChart.js";
-import { setTimelineLog, drawTimeline, zoomTimeline, setUpTimeline } from "./analyzeTimeline.js";
-import { setTableLog, drawTable, setUpTable } from "./analyzeTable.js";
-import { setCompareLog, drawCompare, setUpCompare } from "./analyzeCompare.js";
+import { setTimelineLog, drawTimeline, setTimelineView, markTimes, setUpTimeline } from "./analyzeTimeline.js";
+import { setTableLog, drawTable, showEventOnTable, setUpTable } from "./analyzeTable.js";
+import { setCompareLog, drawCompare, comparePullOf, setUpCompare } from "./analyzeCompare.js";
 
 // Zooming to an event leaves this much on each side, and shows at least this much in all.
 const ZOOM_MARGIN_MS = 1500;
-const SMALLEST_ZOOM_MS = 5000;
+const SMALLEST_EVENT_VIEW_MS = 5000;
 
 let analysis = null;
 let pickedEvent = null;
@@ -29,22 +29,23 @@ const VIEWS = [
   { tab: "analyzeTabCompare", panel: "analyzeViewCompare", draw: drawCompare },
 ];
 
-// Called with each replay state, which has the logs in the log folder.
+// Called with each replay state, which has the logs in the log folder, newest first: each
+// { name, bytes, lastWrittenUtc, lengthMs, tooBig }.
 export function showAnalyzeLogs(logFiles) {
-  const names = logFiles.join("\n");
-  if (names === shownLogFiles) return;
-  shownLogFiles = names;
+  const logs = JSON.stringify(logFiles);
+  if (logs === shownLogFiles) return;
+  shownLogFiles = logs;
 
-  const items = logFiles.map(name => {
-    const label = document.createElement("label");
+  const items = logFiles.map(log => {
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "analyzeLog";
-    radio.value = name;
-    radio.checked = analysis?.file === name;
-    radio.addEventListener("change", () => askForLog(name));
-    label.append(radio, ` ${name}`);
-    return label;
+    radio.value = log.name;
+    radio.checked = analysis?.file === log.name;
+    // Picking it would only say it's too big.
+    radio.disabled = log.tooBig;
+    radio.addEventListener("change", () => askForLog(log.name));
+    return logLabel(radio, log);
   });
   if (items.length === 0) {
     const empty = document.createElement("p");
@@ -108,13 +109,20 @@ function showView(picked) {
     $(view.tab).setAttribute("aria-selected", view === picked);
     $(view.panel).hidden = view !== picked;
   }
-  $("analyzeWholeLog").hidden = picked.tab !== "analyzeTabTimeline";
+  $("analyzeZoomButtons").hidden = picked.tab !== "analyzeTabTimeline";
   drawCurrentView();
 }
 
-function summaryItem(value, name, isBad) {
-  const item = document.createElement("div");
+// atMs is when it happened, for a number that happened at one moment: clicking it shows that
+// moment on the timeline. Null for a number about the whole log.
+function summaryItem(value, name, isBad, atMs) {
+  const item = document.createElement(atMs === null ? "div" : "button");
   item.className = isBad ? "stat bad" : "stat";
+  if (atMs !== null) {
+    item.type = "button";
+    item.title = `Show where on the timeline (${clock(atMs)})`;
+    item.addEventListener("click", () => showMoment(atMs));
+  }
   const number = document.createElement("b");
   number.textContent = value;
   const label = document.createElement("span");
@@ -123,28 +131,37 @@ function summaryItem(value, name, isBad) {
   return item;
 }
 
+// When this value was first at this number.
+function timeOf(column, number) {
+  return analysis.timesMs[column.values.indexOf(number)];
+}
+
 // Only for the values this log has.
 function showSummary() {
   const items = [];
   const boost = columnWithRole(analysis, "boost");
   const boostRange = boost ? lowestAndHighest(boost.values) : null;
-  if (boostRange) items.push(summaryItem(`${numberText(boostRange.highest, 1)} ${boost.units}`, "Top boost", false));
+  if (boostRange) {
+    items.push(summaryItem(`${numberText(boostRange.highest, 1)} ${boost.units}`, "Top boost", false, timeOf(boost, boostRange.highest)));
+  }
 
   const rpm = columnWithRole(analysis, "rpm");
   const rpmRange = rpm ? lowestAndHighest(rpm.values) : null;
-  if (rpmRange) items.push(summaryItem(numberText(rpmRange.highest, 0), "Peak rpm", false));
+  if (rpmRange) items.push(summaryItem(numberText(rpmRange.highest, 0), "Peak rpm", false, timeOf(rpm, rpmRange.highest)));
 
   const knock = columnWithRole(analysis, "knock");
   const knockRange = knock ? lowestAndHighest(knock.values) : null;
-  if (knockRange) items.push(summaryItem(numberText(knockRange.lowest, 2), "Worst knock correction", knockRange.lowest < 0));
+  if (knockRange) {
+    items.push(summaryItem(numberText(knockRange.lowest, 2), "Worst knock correction", knockRange.lowest < 0, timeOf(knock, knockRange.lowest)));
+  }
 
   const knocks = analysis.events.filter(found => found.kind === "knock").length;
   const pulls = analysis.events.filter(found => found.kind === "pull").length;
-  items.push(summaryItem(String(knocks), "Knock events", knocks > 0));
-  items.push(summaryItem(String(pulls), "Pulls", false));
+  items.push(summaryItem(String(knocks), "Knock events", knocks > 0, null));
+  items.push(summaryItem(String(pulls), "Pulls", false, null));
 
   const times = analysis.timesMs;
-  items.push(summaryItem(clock(times.length > 0 ? times[times.length - 1] : 0), "Length", false));
+  items.push(summaryItem(clock(times.length > 0 ? times[times.length - 1] : 0), "Length", false, null));
   $("analyzeSummary").replaceChildren(...items);
 }
 
@@ -168,7 +185,7 @@ function showEvents() {
     detail.textContent = found.detail;
     button.append(dot, title, when, detail);
 
-    button.addEventListener("click", () => zoomToEvent(found));
+    button.addEventListener("click", () => pickEvent(found));
     return button;
   });
   if (buttons.length === 0) {
@@ -180,12 +197,36 @@ function showEvents() {
   $("analyzeEvents").replaceChildren(...buttons);
 }
 
-function zoomToEvent(found) {
+// A pull, knock or boost spike picked from the list is shown in every view, so it's there in
+// whichever one is looked at next: zoomed to on the timeline, its cells outlined on the grid,
+// and its pull being compared. The view showing stays, unless it can't show this one. Each
+// view only takes note here, and is drawn once at the end.
+function pickEvent(found) {
   pickedEvent = found;
   showEvents();
+  zoomTimelineTo(found.startMs, found.endMs);
+  showEventOnTable(found);
+  const hasAPullToCompare = comparePullOf(found);
+  if (currentView().tab === "analyzeTabCompare" && !hasAPullToCompare) {
+    showView(VIEWS[0]);
+  } else {
+    drawCurrentView();
+  }
+}
+
+// A moment from the numbers at the top, on the timeline.
+function showMoment(ms) {
+  pickedEvent = null;
+  showEvents();
+  showEventOnTable(null);
+  zoomTimelineTo(ms, ms);
   showView(VIEWS[0]);
-  const spare = Math.max(ZOOM_MARGIN_MS, (SMALLEST_ZOOM_MS - (found.endMs - found.startMs)) / 2);
-  zoomTimeline(found.startMs - spare, found.endMs + spare);
+}
+
+// Sets what the timeline shows, without drawing it.
+function zoomTimelineTo(startMs, endMs) {
+  const spare = Math.max(ZOOM_MARGIN_MS, (SMALLEST_EVENT_VIEW_MS - (endMs - startMs)) / 2);
+  setTimelineView(startMs - spare, endMs + spare);
 }
 
 export function setUpAnalyze() {
@@ -197,9 +238,21 @@ export function setUpAnalyze() {
   }
   $("analyzeRefresh").addEventListener("click", () => send("replay.refresh"));
 
+  // A cell picked on the grid: when the log was in it, on the timeline.
+  document.addEventListener("analyzeCellPicked", event => {
+    const { times, cellName } = event.detail;
+    pickedEvent = null;
+    showEventOnTable(null);
+    showEvents();
+    const samples = times.length === 1 ? "the 1 sample" : `the ${times.length} samples`;
+    markTimes(times, `Marked: ${samples} at ${cellName}.`);
+    showView(VIEWS[0]);
+  });
+
   // Zooming by hand means the picked event no longer says what's showing.
   document.addEventListener("analyzeZoomed", () => {
     pickedEvent = null;
+    showEventOnTable(null);
     if (analysis) showEvents();
   });
 

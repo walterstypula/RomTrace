@@ -160,7 +160,8 @@
         </div>
 
         <div id="replayPart" class="side-part" role="tabpanel" hidden>
-          <div id="replayLogs" title="Tick the logs to replay. The first one ticked plays; the heat map has them all."></div>
+          <p class="muted replay-hint">Tick the logs to replay. The first one ticked plays; the heat map has them all.</p>
+          <div id="replayLogs"></div>
           <div class="toolbar">
             <button id="replayOpen" type="button" disabled>Replay</button>
             <button id="replayClose" type="button" hidden>Back to live values</button>
@@ -310,10 +311,14 @@
         <div class="analyze-views">
           <div class="side-tabs" role="tablist" aria-label="How to look at the log">
             <button type="button" id="analyzeTabTimeline" role="tab" aria-selected="true" aria-controls="analyzeViewTimeline">Timeline</button>
-            <button type="button" id="analyzeTabTable" role="tab" aria-selected="false" aria-controls="analyzeViewTable">On the table</button>
+            <button type="button" id="analyzeTabTable" role="tab" aria-selected="false" aria-controls="analyzeViewTable">Grid</button>
             <button type="button" id="analyzeTabCompare" role="tab" aria-selected="false" aria-controls="analyzeViewCompare">Compare pulls</button>
           </div>
-          <button type="button" id="analyzeWholeLog">Whole log</button>
+          <span id="analyzeZoomButtons" class="analyze-zoom">
+            <button type="button" id="analyzeZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" id="analyzeZoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+            <button type="button" id="analyzeWholeLog">Whole log</button>
+          </span>
         </div>
 
         <div id="analyzeViewTimeline" class="analyze-view">
@@ -321,15 +326,19 @@
             <span id="analyzeLaneChips" class="analyze-chips"></span>
             <select id="analyzeAddLane" aria-label="Add a value"></select>
           </div>
-          <div id="analyzeChart" class="analyze-chart"></div>
-          <p id="analyzeHint" class="muted">Hover to read the values. Drag across to zoom in. Click to pick a place to play from.</p>
-          <button type="button" id="analyzePlayFrom" class="primary" hidden></button>
+          <p id="analyzeMarksNote" class="analyze-marks" hidden>
+            <span id="analyzeMarksText"></span>
+            <button type="button" id="analyzeMarksClear">Clear</button>
+          </p>
+          <div class="analyze-chart-holder">
+            <div id="analyzeChart" class="analyze-chart"></div>
+            <button type="button" id="analyzePlayFrom" class="primary play-here" title="Play the log from here on the ROM table" hidden></button>
+          </div>
+          <p class="muted">Hover to read the values. Scroll to zoom in and out, and drag to move along. Click a place to play the log from there.</p>
         </div>
 
         <div id="analyzeViewTable" class="analyze-view" hidden>
           <div class="analyze-choices">
-            <label>Across <select id="analyzeAcross"></select></label>
-            <label>Down <select id="analyzeDown"></select></label>
             <label>Show <select id="analyzeShow"></select></label>
             <label>As
               <select id="analyzeSum">
@@ -345,6 +354,15 @@
             </label>
             <label id="analyzeWarmFilter"><input id="analyzeWarm" type="checkbox"> Warm engine only</label>
           </div>
+          <!-- The rows are sorted by engine speed and load to begin with, which is what's wanted
+               most of the time, so changing that is tucked away. -->
+          <details class="analyze-axes">
+            <summary id="analyzeAxesSummary"></summary>
+            <div class="analyze-choices">
+              <label>Across <select id="analyzeAcross"></select></label>
+              <label>Down <select id="analyzeDown"></select></label>
+            </div>
+          </details>
           <div class="analyze-grid-scroll"><table id="analyzeGrid" class="analyze-grid"></table></div>
           <p id="analyzeAxesNote" class="muted"></p>
         </div>

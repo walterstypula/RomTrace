@@ -3,7 +3,8 @@
 // live ones.
 //
 // From RomTrace: { type: "replayState", logFiles, open, playing, speed, positionMs,
-// durationMs, status }. logFiles are the logs in the log folder, newest first. open are the
+// durationMs, status }. logFiles are the logs in the log folder, newest first, as { name, bytes,
+// lastWrittenUtc, lengthMs, tooBig }; lengthMs is null if it couldn't be read. open are the
 // logs being replayed, the one playing first; empty when not replaying. While a log is
 // playing, this comes ten times a second, so the slider moves.
 
@@ -50,18 +51,21 @@ export function renderReplayState(message) {
 // One tick box for each log. It comes ten times a second while playing, so it's only drawn
 // again when the logs change: drawn afresh, a click could be lost.
 function drawLogList() {
-  const names = state.logFiles.join("\n");
-  if (names === shownLogFiles) return;
-  shownLogFiles = names;
+  const logs = JSON.stringify(state.logFiles);
+  if (logs === shownLogFiles) return;
+  shownLogFiles = logs;
 
   // A log no longer in the folder can't stay picked.
-  picked = picked.filter((name) => state.logFiles.includes(name));
+  const names = state.logFiles.map((log) => log.name);
+  picked = picked.filter((name) => names.includes(name));
   const items = [];
-  for (const name of state.logFiles) {
-    const label = document.createElement("label");
+  for (const log of state.logFiles) {
+    const name = log.name;
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = picked.includes(name);
+    // Ticking it would only say it's too big.
+    box.disabled = log.tooBig;
     box.addEventListener("change", () => {
       if (box.checked) {
         picked.push(name);
@@ -70,8 +74,7 @@ function drawLogList() {
       }
       $("replayOpen").disabled = picked.length === 0;
     });
-    label.append(box, ` ${name}`);
-    items.push(label);
+    items.push(logLabel(box, log));
   }
   if (items.length === 0) {
     const empty = document.createElement("p");
@@ -80,6 +83,40 @@ function drawLogList() {
     items.push(empty);
   }
   $("replayLogs").replaceChildren(...items);
+}
+
+// A log in a list, with its tick box or radio button: when it was written, how long it runs and
+// how big it is. The file name ("romtrace-20261029-101500.csv") says little, so it's only the
+// tooltip.
+export function logLabel(input, log) {
+  const label = document.createElement("label");
+  label.className = "log-item";
+  label.title = log.name;
+
+  const when = document.createElement("span");
+  when.className = "log-when";
+  const written = new Date(log.lastWrittenUtc);
+  const dateParts = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  // The year only for a log from another year, as most are from this one.
+  if (written.getFullYear() !== new Date().getFullYear()) dateParts.year = "numeric";
+  when.textContent = written.toLocaleString(undefined, dateParts);
+
+  const details = [];
+  if (log.lengthMs !== null) details.push(clock(log.lengthMs));
+  details.push(sizeText(log.bytes));
+  if (log.tooBig) details.push("too big to open");
+  const about = document.createElement("span");
+  about.className = "log-about";
+  about.textContent = details.join(" · ");
+
+  label.append(input, when, about);
+  return label;
+}
+
+// 2400000 bytes is "2.3 MB".
+function sizeText(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 // 83500 milliseconds is "1:23".

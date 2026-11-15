@@ -1,4 +1,4 @@
-// The "On the table" view of the Analyze page: the log's rows sorted into cells by two values,
+// The Grid view of the Analyze page: the log's rows sorted into cells by two values,
 // like engine speed and load, with what happened in each cell.
 
 import { $ } from "./dom.js";
@@ -11,9 +11,11 @@ const WARM_FAHRENHEIT = 176;
 const STRONGEST_TINT_PERCENT = 60;  // for the lowest and highest cells; the middle has none
 
 let analysis = null;
+let pickedEvent = null;   // the pull, knock or spike whose cells are outlined, or null
 
 export function setTableLog(newAnalysis) {
   analysis = newAnalysis;
+  pickedEvent = null;
   fillColumnChoices($("analyzeAcross"), ["rpm"]);
   fillColumnChoices($("analyzeDown"), ["load", "boost"]);
   fillColumnChoices($("analyzeShow"), ["af", "knock", "timing"]);
@@ -65,6 +67,18 @@ function isWarmEnough(coolant, row) {
   return temperature >= (isFahrenheit ? WARM_FAHRENHEIT : WARM_CELSIUS);
 }
 
+// Outlines the cells this event's rows went through, the next time the table is drawn. Null
+// for none.
+export function showEventOnTable(found) {
+  pickedEvent = found;
+}
+
+function isInPickedEvent(row) {
+  if (pickedEvent === null) return false;
+  const ms = analysis.timesMs[row];
+  return ms >= pickedEvent.startMs && ms <= pickedEvent.endMs;
+}
+
 // Whether to count a row, from the filters. A missing throttle or temperature doesn't count.
 function rowPasses(row, filters) {
   if (filters.throttle && filters.lowestThrottle > 0) {
@@ -109,6 +123,7 @@ export function drawTable() {
   const axisDown = down ? makeAxis(down.values) : null;
   if (axisAcross === null || axisDown === null || !shown) {
     $("analyzeGrid").replaceChildren();
+    $("analyzeAxesSummary").textContent = "Change what's across and down...";
     $("analyzeAxesNote").textContent = "There aren't any numbers in these columns to put in a table.";
     return;
   }
@@ -120,12 +135,18 @@ export function drawTable() {
     warmOnly: $("analyzeWarm").checked,
   };
   const cells = axisDown.points.map(() => axisAcross.points.map(() => []));
+  const cellTimes = axisDown.points.map(() => axisAcross.points.map(() => []));  // when each value was
+  const pickedCells = new Set();  // "down,across" for each cell the picked event went through
   for (let row = 0; row < analysis.timesMs.length; row++) {
     const x = across.values[row];
     const y = down.values[row];
     const value = shown.values[row];
     if (x === null || y === null || value === null || !rowPasses(row, filters)) continue;
-    cells[cellIndex(axisDown, y)][cellIndex(axisAcross, x)].push(value);
+    const cellDown = cellIndex(axisDown, y);
+    const cellAcross = cellIndex(axisAcross, x);
+    cells[cellDown][cellAcross].push(value);
+    cellTimes[cellDown][cellAcross].push(analysis.timesMs[row]);
+    if (isInPickedEvent(row)) pickedCells.add(`${cellDown},${cellAcross}`);
   }
 
   const sums = cells.map(line => line.map(values => (values.length > 0 ? sumOf(values, sum) : null)));
@@ -145,8 +166,12 @@ export function drawTable() {
         td.className = "none";
       } else {
         td.textContent = numberText(value, digits);
-        td.title = `${cells[y][x].length} samples`;
+        const count = cells[y][x].length;
+        td.title = `${count} ${count === 1 ? "sample" : "samples"}. Click to see when, on the timeline.`;
+        const cellName = `${numberText(axisAcross.points[x], axisAcross.digits)} ${across.name}, ${numberText(axisDown.points[y], axisDown.digits)} ${down.name}`;
+        td.addEventListener("click", () => showCellOnTimeline(cellTimes[y][x], cellName));
         td.classList.toggle("thin", cells[y][x].length < FEWEST_SAMPLES_TO_TRUST);
+        td.classList.toggle("picked", pickedCells.has(`${y},${x}`));
         const span = range.highest - range.lowest;
         td.style.background = cellColor(span > 0 ? (value - range.lowest) / span : 0.5);
       }
@@ -155,7 +180,14 @@ export function drawTable() {
     rows.push(tr);
   });
   $("analyzeGrid").replaceChildren(...rows);
-  $("analyzeAxesNote").textContent = `Across is ${across.name}, down is ${down.name}. Faded cells have fewer than ${FEWEST_SAMPLES_TO_TRUST} samples, so don't trust them yet.`;
+  $("analyzeAxesSummary").textContent = `Across is ${across.name}, down is ${down.name}. Change...`;
+  $("analyzeAxesNote").textContent = `Click a cell to see when the log was in it. Faded cells have fewer than ${FEWEST_SAMPLES_TO_TRUST} samples, so don't trust them yet.`;
+}
+
+// The page shows these moments on the timeline. It's an event for the page to hear, rather
+// than a call, as the timeline is another view.
+function showCellOnTimeline(times, cellName) {
+  document.dispatchEvent(new CustomEvent("analyzeCellPicked", { detail: { times, cellName } }));
 }
 
 export function setUpTable() {
