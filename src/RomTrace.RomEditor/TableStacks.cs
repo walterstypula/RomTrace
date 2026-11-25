@@ -3,34 +3,76 @@ using System.Text.Json;
 namespace RomTrace.RomEditor;
 
 /// <summary>
-/// A recipe for a combined table: what the ECU really uses, made from two tables that are
-/// stored apart. Its values are base + advance × IAM.
+/// How a part of a combined table is put together with what comes before it.
+/// </summary>
+public enum PartWay
+{
+    /// <summary>Its value is added, like a timing compensation in degrees.</summary>
+    Add,
+
+    /// <summary>Its value times a typed-in value is added, like the knock advance × IAM.</summary>
+    AddTimes,
+
+    /// <summary>Multiplies by 1 + its value / 100, like most fuel compensations.</summary>
+    Percent,
+
+    /// <summary>Multiplies by its value, for a table that is already a factor, like 1.05.</summary>
+    Multiply,
+}
+
+/// <summary>
+/// One table put together with a combined table's base.
+/// </summary>
+/// <param name="Tables">names to try, in order: the first one the ROM has is used</param>
+/// <param name="Times">for <see cref="PartWay.AddTimes"/>, the name of the typed-in value, like "IAM"; null for the other ways</param>
+public sealed record TablePart(List<string> Tables, PartWay Way, string? Times = null);
+
+/// <summary>
+/// A recipe for a combined table: what the ECU really uses, made from tables that are stored
+/// apart. Its values are the base's, with each part put together with them in the order listed.
 /// </summary>
 /// <remarks>
-/// Base and Advance each list table names to try, in order: the first one the ROM has is used.
-/// Different definitions call the same table by different names.
+/// Base lists table names to try, in order: the first one the ROM has is used. Different
+/// definitions call the same table by different names.
 /// </remarks>
 /// <param name="Name">what the combined table is called in the list, e.g. "Total Timing Cruise"</param>
-public sealed record TableStack(string Name, List<string> Base, List<string> Advance);
+public sealed record TableStack(string Name, List<string> Base, List<TablePart> Parts);
 
 /// <summary>
 /// The combined tables there can be: the built-in ones, and the user's own from
 /// table-stacks.json.
 /// </summary>
 /// <remarks>
-/// The file looks like this:
+/// The file looks like this (format version 2):
 /// <code>
 /// {
+///   "formatVersion": 2,
 ///   "stacks": [
-///     { "name": "My Total Timing", "base": ["My Base Timing"], "advance": ["My Advance"] }
+///     { "name": "My Total Timing", "base": ["My Base Timing"],
+///       "parts": [ { "tables": ["My Advance"], "way": "addTimes", "times": "IAM" }, { "tables": ["My Comp"], "way": "add" } ] }
 ///   ]
 /// }
 /// </code>
-/// A recipe in the file with the same name as a built-in one is used instead of it.
+/// A file with no formatVersion is version 1, from before there were parts: each of its stacks
+/// has "advance" (names to try) instead, which is read as one addTimes part by the IAM. Version 2
+/// reads that too, so a file edited by hand can have both kinds of stack, but not both in one.
+///
+/// A recipe in the file with the same name as a built-in one (ignoring capitals) is used
+/// instead of it.
 /// </remarks>
 public static class TableStacks
 {
     public const string FileName = "table-stacks.json";
+
+    /// <summary>
+    /// The newest file format this version of RomTrace reads.
+    /// </summary>
+    public const int NewestFormatVersion = 2;
+
+    /// <summary>
+    /// The name of the typed-in value the knock advance is multiplied by.
+    /// </summary>
+    public const string Iam = "IAM";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -42,16 +84,18 @@ public static class TableStacks
     [
         new("Total Timing Cruise",
             ["Base Timing Primary Cruise"],
-            ["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"]),
+            [new TablePart(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], PartWay.AddTimes, Iam)]),
         new("Total Timing Non-Cruise",
             ["Base Timing Primary Non-Cruise"],
-            ["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"]),
+            [new TablePart(["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"], PartWay.AddTimes, Iam)]),
     ];
 
     /// <summary>
     /// The built-in recipes, and the ones in <paramref name="path"/> if it's given and there.
     /// </summary>
-    /// <exception cref="InvalidDataException">The file isn't as it should be.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The file isn't as it should be, or was written by a newer RomTrace.
+    /// </exception>
     public static List<TableStack> Load(string? path)
     {
         var stacks = new List<TableStack>(BuiltIn);
@@ -70,21 +114,123 @@ public static class TableStacks
             throw new InvalidDataException($"{path} isn't written right: {ex.Message}");
         }
 
-        foreach (TableStack? stack in file?.Stacks ?? [])
-        {
-            // Read from JSON, so anything can be missing, whatever the types say.
-            if (stack is null || string.IsNullOrWhiteSpace(stack.Name) || IsEmpty(stack.Base) || IsEmpty(stack.Advance))
-            {
-                throw new InvalidDataException($"Each combined table in {path} needs a name, and the names of its base and advance tables.");
-            }
+        CheckFormatVersion(file?.FormatVersion, path);
 
-            stacks.RemoveAll(s => s.Name == stack.Name);
+        foreach (StackInFile? stackInFile in file?.Stacks ?? [])
+        {
+            TableStack stack = ReadStack(stackInFile, path);
+            // Names that differ only in capitals would look like the same table in the list.
+            stacks.RemoveAll(s => string.Equals(s.Name, stack.Name, StringComparison.OrdinalIgnoreCase));
             stacks.Add(stack);
         }
         return stacks;
     }
 
+    // No version at all is a file from before versions were written, which is version 1.
+    private static void CheckFormatVersion(int? formatVersion, string path)
+    {
+        int version = formatVersion ?? 1;
+        if (version > NewestFormatVersion)
+        {
+            throw new InvalidDataException($"{path} was written by a newer RomTrace (format version {version}), so only the built-in combined tables are shown.");
+        }
+        if (version < 1)
+        {
+            throw new InvalidDataException($"{path} isn't written right: there's no format version {version}.");
+        }
+    }
+
+    /// <summary>
+    /// One stack as it's written in the file, checked, in the shape the rest of RomTrace uses.
+    /// </summary>
+    private static TableStack ReadStack(StackInFile? stack, string path)
+    {
+        // Read from JSON, so anything can be missing, whatever the types say.
+        if (stack is null || string.IsNullOrWhiteSpace(stack.Name) || IsEmpty(stack.Base))
+        {
+            throw new InvalidDataException($"Each combined table in {path} needs a name, and the names of its base table.");
+        }
+
+        string name = stack.Name;
+        bool hasAdvance = stack.Advance is not null;
+        bool hasParts = stack.Parts is not null;
+        if (hasAdvance && hasParts)
+        {
+            throw new InvalidDataException($"\"{name}\" in {path} has both \"advance\" and \"parts\". Give it one or the other.");
+        }
+
+        if (hasAdvance)
+        {
+            if (IsEmpty(stack.Advance))
+            {
+                throw new InvalidDataException($"\"{name}\" in {path} needs the names of its advance tables.");
+            }
+            // How it was written before there were parts: base + advance × IAM.
+            return new TableStack(name, stack.Base!, [new TablePart(stack.Advance!, PartWay.AddTimes, Iam)]);
+        }
+
+        if (stack.Parts is null || stack.Parts.Count == 0)
+        {
+            throw new InvalidDataException($"\"{name}\" in {path} needs the tables to combine with its base, in \"parts\".");
+        }
+        var parts = new List<TablePart>();
+        foreach (PartInFile? part in stack.Parts)
+        {
+            parts.Add(ReadPart(part, name, path));
+        }
+        return new TableStack(name, stack.Base!, parts);
+    }
+
+    private static TablePart ReadPart(PartInFile? part, string stackName, string path)
+    {
+        if (part is null || IsEmpty(part.Tables))
+        {
+            throw new InvalidDataException($"Each part of \"{stackName}\" in {path} needs the names of its tables.");
+        }
+
+        PartWay way = WayCalled(part.Way)
+            ?? throw new InvalidDataException($"Each part of \"{stackName}\" in {path} needs a way: add, addTimes, percent or multiply.");
+
+        if (way != PartWay.AddTimes)
+        {
+            return new TablePart(part.Tables!, way);
+        }
+        if (string.IsNullOrWhiteSpace(part.Times))
+        {
+            throw new InvalidDataException($"A part of \"{stackName}\" in {path} is added times a value (addTimes), so it needs the value's name in \"times\".");
+        }
+        return new TablePart(part.Tables!, way, part.Times.Trim());
+    }
+
+    // The way a part is written in the file, or null if it's missing or not one of the four.
+    // Capitals are ignored, as a file edited by hand may have them either way.
+    private static PartWay? WayCalled(string? way)
+    {
+        if (string.Equals(way, "add", StringComparison.OrdinalIgnoreCase))
+        {
+            return PartWay.Add;
+        }
+        if (string.Equals(way, "addTimes", StringComparison.OrdinalIgnoreCase))
+        {
+            return PartWay.AddTimes;
+        }
+        if (string.Equals(way, "percent", StringComparison.OrdinalIgnoreCase))
+        {
+            return PartWay.Percent;
+        }
+        if (string.Equals(way, "multiply", StringComparison.OrdinalIgnoreCase))
+        {
+            return PartWay.Multiply;
+        }
+        return null;
+    }
+
     private static bool IsEmpty(List<string>? names) => names is null || names.Count == 0;
 
-    private sealed record StacksFile(List<TableStack?>? Stacks);
+    // The file as it's written, with everything that can be left out able to be null.
+    private sealed record StacksFile(int? FormatVersion, List<StackInFile?>? Stacks);
+
+    private sealed record StackInFile(string? Name, List<string>? Base, List<string>? Advance, List<PartInFile?>? Parts);
+
+    private sealed record PartInFile(List<string>? Tables, string? Way, string? Times);
 }

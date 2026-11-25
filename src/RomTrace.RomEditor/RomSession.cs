@@ -36,10 +36,11 @@ public sealed class RomSession
     private string _checksums = "";         // what its checksums were like when opened or last saved
     private string? _openTable;
     private List<CombinedTable> _combined = []; // the open ROM's combined tables
-    // What the combined tables' advance is multiplied by: the IAM as a share of the advance,
-    // 1 for all of it. Kept as a share, not as typed, so an IAM typed on a 16-bit ROM means the
-    // same on a 32-bit one opened next, though the two ECUs count it differently.
-    private double _iamShare = 1.0;
+    // The values typed in that the combined tables are worked out with, by key, kept for every
+    // ROM opened. One not typed yet is 1. The IAM is kept as a share of the advance, 1 for all
+    // of it, not as typed, so an IAM typed on a 16-bit ROM means the same on a 32-bit one
+    // opened next, though the two ECUs count it differently.
+    private readonly Dictionary<string, double> _typedValues = new(StringComparer.OrdinalIgnoreCase);
     private ComparedRom? _compare;          // the ROM being compared with, or null
     private int _compareNumber;             // goes up by one each time a ROM is opened to compare with
     private bool _busy;
@@ -218,7 +219,8 @@ public sealed class RomSession
             case "rom.multiply":
             case "rom.step":
             case "rom.paste":
-                _status = Describe(EditValues(command));
+                // Typing into a combined table changes its base table, so the status says so.
+                _status = Describe(EditValues(command), FindCombined(command.Table)?.Base.Name);
                 break;
 
             case "rom.setSwitch":
@@ -403,7 +405,7 @@ public sealed class RomSession
         {
             throw new ArgumentException(IamRange(kind));
         }
-        _iamShare = amount / top;
+        _typedValues[CombinedTable.IamKey] = amount / top;
         _status = $"Combined tables are worked out with an IAM of {amount.ToString(CultureInfo.InvariantCulture)}.";
     }
 
@@ -512,22 +514,22 @@ public sealed class RomSession
         {
             case "rom.set":
                 double value = ParseNumber(Required(command.Value, "value"));
-                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.Added);
+                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.ShownAs);
 
             case "rom.add":
-                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.Added);
+                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
 
             case "rom.multiply":
-                return ValueEditor.MultiplyPercent(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.Added);
+                return ValueEditor.MultiplyPercent(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
 
             case "rom.step":
                 int steps = (int)Required(command.Amount, "amount");
-                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.Added);
+                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.ShownAs);
 
             case "rom.paste":
                 // The pasted rows go with their top left at the first index.
                 List<List<string>> rows = Required(command.Rows, "rows");
-                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.Added);
+                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.ShownAs);
 
             default:
                 throw new ArgumentException($"\"{command.Type}\" doesn't change values.");
@@ -549,12 +551,12 @@ public sealed class RomSession
         CombinedTable? combined = FindCombined(command.Table);
         if (combined is not null)
         {
-            // Its cells are its base table's, with the advance added.
+            // Its cells are its base table's, shown with the other parts put together with them.
             if (command.Part != "cells")
             {
                 throw new InvalidOperationException($"These axes are {combined.Base.Name}'s. Change them there.");
             }
-            return new EditTarget(combined.Base.Cells!, indexes, combined.AddedValues(rom, _iamShare));
+            return new EditTarget(combined.Base.Cells!, indexes, combined.ShownAs(rom, _typedValues));
         }
 
         TableDefinition table = Table(command);
@@ -564,17 +566,45 @@ public sealed class RomSession
         }
         StoredValues values = PartOf(table, command.Part)
             ?? throw new InvalidOperationException("That axis has fixed labels, so it can't be changed.");
-        return new EditTarget(values, indexes, Added: null);
+        return new EditTarget(values, indexes, ShownAs: null);
     }
 
-    private static string Describe(EditResult result)
+    /// <summary>
+    /// What an edit did, for the status.
+    /// </summary>
+    /// <param name="changedTable">
+    /// the table whose values changed, to name it when that isn't the one being typed into (a
+    /// combined table changes its base table); null to name none
+    /// </param>
+    private static string Describe(EditResult result, string? changedTable = null)
     {
-        string text = result.Changed switch
+        string inTable = changedTable is null ? "" : $" in {changedTable}";
+        string text;
+        if (result.Changed == 0 && result.Unreachable > 0)
         {
-            0 => "Nothing changed: the values are already that, or as near to it as the ROM can store.",
-            1 => "Changed 1 value.",
-            _ => $"Changed {result.Changed} values.",
-        };
+            // The sentence about the values that couldn't be changed says why.
+            text = "Nothing changed.";
+        }
+        else if (result.Changed == 0)
+        {
+            text = "Nothing changed: the values are already that, or as near to it as the ROM can store.";
+        }
+        else if (result.Changed == 1)
+        {
+            text = $"Changed 1 value{inTable}.";
+        }
+        else
+        {
+            text = $"Changed {result.Changed} values{inTable}.";
+        }
+        if (result.Unreachable == 1)
+        {
+            text += " 1 value couldn't be changed: the parts multiply it by less than 0.1 there.";
+        }
+        else if (result.Unreachable > 1)
+        {
+            text += $" {result.Unreachable} values couldn't be changed: the parts multiply them by less than 0.1 there.";
+        }
         if (result.Clamped > 0)
         {
             text += $" {result.Clamped} went as far as the ROM can store, and no further.";
@@ -688,7 +718,8 @@ public sealed class RomSession
     }
 
     // The open ROM's combined table of this name, or null.
-    private CombinedTable? FindCombined(string? name) => _combined.FirstOrDefault(c => c.Name == name);
+    private CombinedTable? FindCombined(string? name) =>
+        _combined.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The numbers a command changes: the table's cells, or one of its axes. Null for an axis
@@ -756,7 +787,7 @@ public sealed class RomSession
             // Not compared: the other ROM's combined tables aren't worked out.
             foreach (CombinedTable combined in _combined)
             {
-                bool modified = _rom.IsModified(combined.Base) || _rom.IsModified(combined.Advance);
+                bool modified = combined.IsModified(_rom);
                 tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), modified));
             }
         }
@@ -838,7 +869,7 @@ public sealed class RomSession
         if (combined is not null)
         {
             _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _iamShare);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues);
         }
 
         TableDefinition? table = rom.FindTable(name);
@@ -887,7 +918,7 @@ public sealed class RomSession
     private sealed record LoadedRom(RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
-    /// The values a command changes. Added is null, except for a combined table.
+    /// The values a command changes. ShownAs is null, except for a combined table.
     /// </summary>
-    private sealed record EditTarget(StoredValues Values, List<int> Indexes, IReadOnlyList<double>? Added);
+    private sealed record EditTarget(StoredValues Values, List<int> Indexes, IReadOnlyList<FactorAndAdded>? ShownAs);
 }

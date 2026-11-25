@@ -256,26 +256,51 @@ to copy cells:
 - **Exactly** copies each value to the same place, and a whole table takes the other axes too.
   Only for tables of the same size.
 
-Tables in the **Combined** category are what the ECU really uses, worked out from two
-tables: base + advance × IAM. Built in are Subaru's total timing, cruise and non-cruise (base
-timing plus the knock correction advance). The advance is worked out at the base table's axis
-values, so the two needn't have the same axes: each advance axis is matched with the base axis
-that follows the same logged value (or has the same name). Change a combined table's cells like
-any other: the base table changes so the total is what you typed, and the advance stays as it
-is. Its axes are the base table's, changed there. It isn't compared with, or copied from,
-another ROM. **IAM**, above the grid, starts at all of the advance. A 16-bit ECU counts it
-from 0 to 16, and a 32-bit one (or one whose definition doesn't say) from 0 to 1: type 8 or
-0.5 and click **Use** to see the timing with half the advance. It's kept as that share, so
-opening a ROM of the other kind shows the same share on its own scale.
+Tables in the **Combined** category are what the ECU really uses, worked out from a base table
+and other tables put together with it. Built in are Subaru's total timing, cruise and
+non-cruise: base timing + the knock correction advance × IAM. Each other table is worked out at
+the base table's axis values, so they needn't have the same axes: each of its axes is matched
+with the base axis that follows the same logged value (or, when either follows none, has the
+same name), and their units must match. Change a combined table's cells like any other: the
+base table changes so the total is what you typed, and the other tables stay as they are. A
+cell where another table multiplies by less than 0.1 can't be changed that way, as it would
+take a huge base value; the status says how many, and which table changed. Tables stored in
+the same place in the ROM can't be combined. Its axes are the base table's, changed there. It
+isn't compared with, or copied from, another ROM. **IAM**, above the grid of one with a part
+times the IAM, starts at all of the advance. A 16-bit ECU counts it from 0 to 16, and a 32-bit
+one (or one whose definition doesn't say) from 0 to 1: type 8 or 0.5 and click **Use** to see
+the timing with half the advance. It's kept as that share, so opening a ROM of the other kind
+shows the same share on its own scale.
 
-Add your own in `~\.romtrace\table-stacks.json`; it's read when a ROM is opened. For each, the
-base and advance tables are lists of names, and the first one the ROM has is used. One with the
-same name as a built-in one replaces it. One whose axes can't be matched up isn't shown.
+Add your own in `~\.romtrace\table-stacks.json`; it's read when a ROM is opened. Each has a
+base and its parts, each a list of table names: the first one the ROM has is used. The parts
+are applied in the order listed, left to right, each in one of four ways:
+
+- `add` adds its value, like a timing compensation in degrees.
+- `addTimes` adds its value times a value named in `times`. For now that can only be `IAM`.
+- `percent` multiplies by 1 + its value ÷ 100, like most fuel compensations.
+- `multiply` multiplies by its value, for a table that is already a factor, like 1.05.
+
+One with the same name as a built-in one (ignoring capitals) replaces it. One that can't be
+worked out on the open ROM, such as one with an axis the base table hasn't got, isn't shown, and
+RomTrace's own log says why. An older file, with no `formatVersion` and `advance` instead of
+`parts`, still works: base + advance × IAM. A file from a newer RomTrace isn't read: only the
+built-in ones are shown, and the status says so. The names here are made up:
 
 ```json
 {
+  "formatVersion": 2,
   "stacks": [
-    { "name": "My Total Timing", "base": ["My Base Timing"], "advance": ["My Advance A", "My Advance B"] }
+    {
+      "name": "Example Total Timing",
+      "base": ["Example Base Timing"],
+      "parts": [
+        { "tables": ["Example Advance A", "Example Advance B"], "way": "addTimes", "times": "IAM" },
+        { "tables": ["Example Timing Comp"], "way": "add" }
+      ]
+    },
+    { "name": "Example Fuel Total", "base": ["Example Fuel Base"],
+      "parts": [ { "tables": ["Example Fuel Comp"], "way": "percent" } ] }
   ]
 }
 ```
@@ -522,8 +547,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
 | `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
 | `TableInterpolation.cs`     | Works out a table's value between its cells.                         |
-| `TableStacks.cs`            | The recipes for combined tables.                                     |
-| `CombinedTable.cs`          | A combined table: base + advance × IAM, worked out from the ROM.     |
+| `TableStacks.cs`            | The recipes for combined tables, and reading `table-stacks.json`.    |
+| `CombinedTable.cs`          | A combined table: a base table with its parts put together, worked out from the ROM. |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `EcuKind.cs`                | Whether the ECU is 16-bit or 32-bit, from the definition's memModel. |

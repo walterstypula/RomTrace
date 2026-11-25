@@ -8,12 +8,27 @@ namespace RomTrace.RomEditor;
 /// <param name="Changed">cells whose value changed</param>
 /// <param name="Clamped">cells set to the smallest or largest value they can hold, because the value wanted didn't fit</param>
 /// <param name="LeftOut">pasted values that were past the table's edge</param>
-public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0);
+/// <param name="Unreachable">cells left as they were, because they're shown at their value times less than 0.1</param>
+public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0, int Unreachable = 0);
 
 /// <summary>
-/// The byte edits a change would make, one per value that changes, and how many values didn't fit.
+/// The byte edits a change would make, one per value that changes, how many values didn't fit,
+/// and how many couldn't be reached at all.
 /// </summary>
-internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped);
+internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped, int Unreachable = 0);
+
+/// <summary>
+/// How a value is shown in a table made of several tables put together: value × Factor + Added.
+/// </summary>
+public sealed record FactorAndAdded(double Factor, double Added)
+{
+    /// <summary>
+    /// A value shown as it is.
+    /// </summary>
+    public static readonly FactorAndAdded None = new(1, 0);
+
+    public double Show(double value) => value * Factor + Added;
+}
 
 /// <summary>
 /// The ways the user can change a table's values. Each one is a single step for Undo.
@@ -23,33 +38,41 @@ internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped);
 /// rounded to what the storage type holds. So the value that ends up in the table can differ a
 /// little from the one typed: it's the nearest one the ROM can store.
 ///
-/// Each change can be given <c>added</c>: an amount added to each value before it's shown, for
-/// a table made of two tables added together. Then the change is to the values as shown (base
-/// + added), and the stored ones are set to what gives that: setting 30 where 4 is added
-/// stores 26. Without it, nothing is added.
+/// Each change can be given <c>shownAs</c>: for each value, how it's shown in a table made of
+/// several tables put together, as value × Factor + Added. Then the change is to the values as
+/// shown, and the stored ones are set to what gives that: setting 30 where the Factor is 1 and
+/// 4 is added stores 26. Without it, values are shown as they are.
 /// </remarks>
 public static class ValueEditor
 {
-    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<double>? added = null) =>
-        Change(rom, values, indexes, (index, current) => value, added: added);
+    /// <summary>
+    /// The smallest Factor a value can be changed through. Below it, the cell is left as it is.
+    /// </summary>
+    public const double SmallestFactor = 0.1;
 
-    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<double>? added = null) =>
-        Change(rom, values, indexes, (index, current) => current + amount, added: added);
+    // How far under SmallestFactor a Factor can be and still count as it, for rounding in sums.
+    private const double FactorTolerance = 1e-9;
+
+    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
+        Change(rom, values, indexes, (index, current) => value, shownAs: shownAs);
+
+    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
+        Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs);
 
     /// <summary>
     /// Multiplies by a percentage: 105 makes values 5% bigger, 90 makes them 10% smaller.
     /// </summary>
-    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent, IReadOnlyList<double>? added = null) =>
-        Change(rom, values, indexes, (index, current) => current * percent / 100, added: added);
+    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
+        Change(rom, values, indexes, (index, current) => current * percent / 100, shownAs: shownAs);
 
     /// <summary>
     /// Moves values up (positive <paramref name="steps"/>) or down by the scaling's fine
     /// increment, or its coarse one.
     /// </summary>
-    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<double>? added = null)
+    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<FactorAndAdded>? shownAs = null)
     {
         double increment = coarse ? values.Scaling.CoarseIncrement : values.Scaling.FineIncrement;
-        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), added: added);
+        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), shownAs: shownAs);
     }
 
     /// <summary>
@@ -60,7 +83,7 @@ public static class ValueEditor
     /// </summary>
     /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
     public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<double>? added = null)
+        IReadOnlyList<FactorAndAdded>? shownAs = null)
     {
         CheckIndex(values, firstIndex);
         int height = values.Count / width;
@@ -103,7 +126,7 @@ public static class ValueEditor
             }
         }
 
-        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], added: added);
+        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], shownAs: shownAs);
         return result with { LeftOut = leftOut };
     }
 
@@ -165,13 +188,13 @@ public static class ValueEditor
     /// less than the difference between two stored numbers, and would otherwise round back to
     /// where it was, so the step would do nothing.
     /// </param>
-    /// <param name="added">what's added to each value before it's shown, or null (see the class's remarks)</param>
+    /// <param name="shownAs">how each value is shown, or null (see the class's remarks)</param>
     private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
-        int nudge = 0, IReadOnlyList<double>? added = null)
+        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null)
     {
-        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, added);
+        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, shownAs);
         rom.Apply(planned.Edits);
-        return new EditResult(planned.Edits.Count, planned.Clamped);
+        return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
     }
 
     /// <summary>
@@ -180,7 +203,7 @@ public static class ValueEditor
     /// axes, say) plans each part, then applies all the edits together, as one step for Undo.
     /// </summary>
     internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
-        int nudge = 0, IReadOnlyList<double>? added = null)
+        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null)
     {
         if (!values.Scaling.CanConvertBack)
         {
@@ -189,16 +212,36 @@ public static class ValueEditor
 
         var edits = new List<ByteEdit>();
         int clamped = 0;
+        int unreachable = 0;
         foreach (int index in indexes.Distinct())
         {
             CheckIndex(values, index);
+            FactorAndAdded shownHere = shownAs is null ? FactorAndAdded.None : shownAs[index];
+            // A part whose value isn't a number (a formula dividing by zero, say) gives no total
+            // to work back from. Nothing has been written yet, so throwing changes nothing.
+            if (!double.IsFinite(shownHere.Factor) || !double.IsFinite(shownHere.Added))
+            {
+                throw new ArgumentException("A part's value isn't a number there, so nothing was changed.");
+            }
+
+            // Times 0, every value is shown the same, so none of them gives what was asked for.
+            // Times less than 0, a bigger value is shown smaller, so stepping and clamping would
+            // go the wrong way. Times a tiny amount, the value worked back would be huge, and the
+            // combined table would hide that. Either way the cell is left as it is.
+            // The tolerance is there because sums like 1 - 0.9 come out a hair under 0.1, and
+            // exactly a tenth is allowed.
+            if (shownHere.Factor < SmallestFactor - FactorTolerance)
+            {
+                unreachable++;
+                continue;
+            }
+
             double current = rom.ReadValue(values, index);
             double storedNow = rom.ReadStored(values, index);
 
-            // The new value is worked out from the value as shown, and what's added is taken
-            // off again before storing it.
-            double addedHere = added is null ? 0 : added[index];
-            double wanted = newValue(index, current + addedHere) - addedHere;
+            // The new value is worked out from the value as shown, then turned back into the
+            // value that shows as that.
+            double wanted = (newValue(index, shownHere.Show(current)) - shownHere.Added) / shownHere.Factor;
             double stored = values.Scaling.ToStored(wanted);
             if (!double.IsFinite(stored))
             {
@@ -239,7 +282,7 @@ public static class ValueEditor
             }
         }
 
-        return new PlannedChange(edits, clamped);
+        return new PlannedChange(edits, clamped, unreachable);
     }
 
     private static void CheckIndex(StoredValues values, int index)

@@ -1,7 +1,8 @@
 namespace RomTrace.RomEditor.Tests;
 
 /// <summary>
-/// Combined tables: Sample Timing as the base, with Sample Advance added on top.
+/// Combined tables: Sample Timing as the base, with Sample Advance added on top, and the
+/// recipes for them in table-stacks.json.
 /// </summary>
 /// <remarks>
 /// Sample Timing's cells are 0, 5, 10 and 15, 20, 25, at loads 0.5, 1.0 and 1.5 and at 1000 and
@@ -14,9 +15,20 @@ public sealed class CombinedTableTests : IDisposable
 
     public void Dispose() => _testRom.Dispose();
 
-    private static readonly TableStack SampleStack = new("Sample Total", ["Sample Timing"], ["Sample Advance"]);
+    private static readonly TableStack SampleStack = AdvanceStack("Sample Total", "Sample Timing", "Sample Advance");
+
+    // A recipe in the shape of the first table-stacks.json: base + advance × IAM.
+    private static TableStack AdvanceStack(string name, string baseTable, string advance) =>
+        new(name, [baseTable], [new TablePart([advance], PartWay.AddTimes, TableStacks.Iam)]);
 
     private CombinedTable SampleTotal(RomImage rom) => CombinedTable.FindAll(rom, [SampleStack], out _).Single();
+
+    // The typed-in values with the IAM at this share of the advance.
+    private static Dictionary<string, double> AtIam(double share) => new() { [CombinedTable.IamKey] = share };
+
+    // What's added to each cell at this IAM.
+    private static List<double> Added(CombinedTable table, RomImage rom, double iam) =>
+        table.ShownAs(rom, AtIam(iam)).Select(shown => shown.Added).ToList();
 
     // The path of a table-stacks.json with this text, in the test's own folder.
     private string StacksFile(string json)
@@ -32,9 +44,29 @@ public sealed class CombinedTableTests : IDisposable
         RomImage rom = _testRom.Open();
         CombinedTable total = SampleTotal(rom);
 
-        Assert.Equal([1, 1.5, 2, 3, 3.5, 4], total.AddedValues(rom, iam: 1));
-        Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], total.AddedValues(rom, iam: 0.5));
-        Assert.Equal([1, 6.5, 12, 18, 23.5, 29], total.Totals(rom, total.AddedValues(rom, iam: 1)));
+        Assert.Equal([1, 1.5, 2, 3, 3.5, 4], Added(total, rom, iam: 1));
+        Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], Added(total, rom, iam: 0.5));
+        Assert.Equal([1, 6.5, 12, 18, 23.5, 29], total.Totals(rom, total.ShownAs(rom, AtIam(1))));
+        Assert.All(total.ShownAs(rom, AtIam(1)), shown => Assert.Equal(1, shown.Factor));
+    }
+
+    [Fact]
+    public void WithNoIamTyped_AllOfTheAdvanceIsAdded()
+    {
+        RomImage rom = _testRom.Open();
+        CombinedTable total = SampleTotal(rom);
+
+        Assert.Equal([1, 1.5, 2, 3, 3.5, 4], total.ShownAs(rom, new Dictionary<string, double>()).Select(shown => shown.Added));
+    }
+
+    [Fact]
+    public void TheIam_IsFoundIgnoringCapitals()
+    {
+        RomImage rom = _testRom.Open();
+        var stack = new TableStack("Total", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.AddTimes, "iam")]);
+        CombinedTable total = CombinedTable.FindAll(rom, [stack], out _).Single();
+
+        Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], Added(total, rom, iam: 0.5));
     }
 
     [Fact]
@@ -56,9 +88,9 @@ public sealed class CombinedTableTests : IDisposable
         };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, bySpeed]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [new TableStack("Total", ["Sample Timing"], ["Advance By Speed"])], out _).Single();
+        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceStack("Total", "Sample Timing", "Advance By Speed")], out _).Single();
 
-        Assert.Equal([1, 1, 1, 2, 2, 2], total.AddedValues(rom, iam: 1));
+        Assert.Equal([1, 1, 1, 2, 2, 2], Added(total, rom, iam: 1));
     }
 
     [Fact]
@@ -71,48 +103,56 @@ public sealed class CombinedTableTests : IDisposable
         TableDefinition swapped = sampleAdvance with { Name = "Swapped", XAxis = sampleAdvance.YAxis, YAxis = sampleAdvance.XAxis };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, swapped]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [new TableStack("Total", ["Sample Timing"], ["Swapped"])], out _).Single();
+        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceStack("Total", "Sample Timing", "Swapped")], out _).Single();
 
-        Assert.Equal([1, 2, 3, 2, 3, 4], total.AddedValues(rom, iam: 1));
+        Assert.Equal([1, 2, 3, 2, 3, 4], Added(total, rom, iam: 1));
     }
 
     [Fact]
     public void FindAll_UsesTheFirstNameTheRomHas()
     {
         RomImage rom = _testRom.Open();
-        var stack = new TableStack("Sample Total", ["Not In This Rom", "Sample Timing"], ["Nope", "Sample Advance"]);
+        var stack = new TableStack("Sample Total", ["Not In This Rom", "Sample Timing"],
+            [new TablePart(["Nope", "Sample Advance"], PartWay.AddTimes, TableStacks.Iam)]);
 
         CombinedTable total = CombinedTable.FindAll(rom, [stack], out _).Single();
 
         Assert.Equal("Sample Timing", total.Base.Name);
-        Assert.Equal("Sample Advance", total.Advance.Name);
+        Assert.Equal("Sample Advance", total.Parts.Single().Table.Name);
     }
 
     [Fact]
-    public void FindAll_LeavesOutRecipesItCantMake()
+    public void FindAll_LeavesOutRecipesItCantMake_AndSaysWhy()
     {
         RomImage rom = _testRom.Open();
         TableStack[] stacks =
         [
-            new("No Base", ["Nope"], ["Sample Advance"]),
-            new("No Advance", ["Sample Timing"], ["Nope"]),
-            new("A Switch", ["Sample Timing"], ["sample switch"]),
-            new("Sample Limit", ["Sample Timing"], ["Sample Advance"]), // the ROM has a table called that
-            new("Itself", ["Sample Timing"], ["Sample Timing"]),
-            new("By Gear", ["Sample Timing"], ["Sample Row"]),         // Sample Timing has no gear axis to line it up by
-            new("Fixed Labels", ["Sample Timing"], ["Sample Limit"]),  // its axis has labels, not values
+            AdvanceStack("No Base", "Nope", "Sample Advance"),
+            AdvanceStack("No Advance", "Sample Timing", "Nope"),
+            new("None Of Them", ["Sample Timing"], [new TablePart(["Nope", "Nor This"], PartWay.Add)]),
+            AdvanceStack("A Switch", "Sample Timing", "sample switch"),
+            AdvanceStack("sample LIMIT", "Sample Timing", "Sample Advance"), // the ROM has a table called that, in other capitals
+            AdvanceStack("Itself", "Sample Timing", "Sample Timing"),
+            new("Twice", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.Add), new TablePart(["Sample Advance"], PartWay.Add)]),
+            AdvanceStack("By Gear", "Sample Timing", "Sample Row"),         // Sample Timing has no gear axis to line it up by
+            AdvanceStack("Fixed Labels", "Sample Timing", "Sample Limit"),  // its axis has labels that aren't numbers
+            new("By Coolant", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.AddTimes, "Coolant")]),
         ];
 
         Assert.Empty(CombinedTable.FindAll(rom, stacks, out List<string> leftOut));
 
-        // Why each was left out, for the log. Not for the two whose tables the ROM hasn't got.
+        // Why each was left out, for the log. Not for the one whose base the ROM hasn't got.
         Assert.Equal(
         [
-            "A Switch: a switch has no values to add up.",
-            "Sample Limit: the ROM has a table of its own called that.",
-            "Itself: its base and advance are the same table.",
-            "By Gear: Sample Row's axes can't be matched with Sample Timing's. Each needs values stored in the ROM, not fixed labels, and the same logged value or name as one of them.",
-            "Fixed Labels: Sample Limit's axes can't be matched with Sample Timing's. Each needs values stored in the ROM, not fixed labels, and the same logged value or name as one of them.",
+            "No Advance: This ROM hasn't got Nope.",
+            "None Of Them: This ROM hasn't got any of Nope, Nor This.",
+            "A Switch: sample switch is a switch, so it has no values to work with.",
+            "sample LIMIT: The ROM has a table of its own called sample LIMIT.",
+            "Itself: Sample Timing is picked twice.",
+            "Twice: Sample Advance is picked twice.",
+            "By Gear: Sample Row's Gear axis goes by none of Sample Timing's axes, so it needs a value typed in, which can't be done yet.",
+            "Fixed Labels: Sample Limit's Limit axis has labels that aren't numbers, so it can't be lined up or typed in.",
+            "By Coolant: Sample Advance is added times Coolant, and only the IAM can be typed in for now.",
         ], leftOut);
     }
 
@@ -121,19 +161,27 @@ public sealed class CombinedTableTests : IDisposable
     {
         RomImage rom = _testRom.Open();
         CombinedTable total = SampleTotal(rom);
-        List<double> added = total.AddedValues(rom, iam: 1);
+        List<FactorAndAdded> shownAs = total.ShownAs(rom, AtIam(1));
 
         // Cell 1 adds 1.5, so a total of 10 needs a base of 8.5.
-        ValueEditor.Set(rom, total.Base.Cells!, [1], 10, added);
+        ValueEditor.Set(rom, total.Base.Cells!, [1], 10, shownAs);
         Assert.Equal(8.5, rom.ReadValue(total.Base.Cells!, 1));
-        Assert.Equal(10, total.Totals(rom, total.AddedValues(rom, iam: 1))[1]);
+        Assert.Equal(10, total.Totals(rom, total.ShownAs(rom, AtIam(1)))[1]);
 
         // Doubling cell 0's total of 1 makes it 2: a base of 1.
-        ValueEditor.MultiplyPercent(rom, total.Base.Cells!, [0], 200, added);
+        ValueEditor.MultiplyPercent(rom, total.Base.Cells!, [0], 200, shownAs);
         Assert.Equal(1, rom.ReadValue(total.Base.Cells!, 0));
 
         // The advance stays as it was.
-        Assert.Equal([1, 2, 3, 4], rom.ReadAllValues(total.Advance.Cells!));
+        Assert.Equal([1, 2, 3, 4], rom.ReadAllValues(total.Parts.Single().Table.Cells!));
+    }
+
+    [Fact]
+    public void Description_SaysHowItsWorkedOut()
+    {
+        RomImage rom = _testRom.Open();
+
+        Assert.Equal("Sample Timing + Sample Advance × IAM. Changing a value changes Sample Timing.", SampleTotal(rom).Description);
     }
 
     [Fact]
@@ -144,13 +192,158 @@ public sealed class CombinedTableTests : IDisposable
     }
 
     [Fact]
-    public void Load_AddsTheUsersRecipes_AndOneNamedLikeABuiltInOneIsUsedInstead()
+    public void AnOldFile_AndTheSameRecipeInVersion2_GiveTheSameTotals()
+    {
+        RomImage rom = _testRom.Open();
+        TableStack old = TableStacks.Load(StacksFile("""
+            { "stacks": [ { "name": "Made Up Total", "base": ["Sample Timing"], "advance": ["Not Here", "Sample Advance"] } ] }
+            """)).Single(s => s.Name == "Made Up Total");
+        TableStack version2 = TableStacks.Load(StacksFile("""
+            { "formatVersion": 2, "stacks": [ { "name": "Made Up Total", "base": ["Sample Timing"],
+              "parts": [ { "tables": ["Not Here", "Sample Advance"], "way": "addTimes", "times": "IAM" } ] } ] }
+            """)).Single(s => s.Name == "Made Up Total");
+
+        CombinedTable oldTotal = CombinedTable.FindAll(rom, [old], out _).Single();
+        CombinedTable version2Total = CombinedTable.FindAll(rom, [version2], out _).Single();
+
+        foreach (double iam in new[] { 0, 0.3, 1 })
+        {
+            Assert.Equal(oldTotal.Totals(rom, oldTotal.ShownAs(rom, AtIam(iam))), version2Total.Totals(rom, version2Total.ShownAs(rom, AtIam(iam))));
+        }
+        Assert.Equal(oldTotal.Description, version2Total.Description);
+    }
+
+    [Fact]
+    public void Load_TwoRecipesInTheFileWhoseNamesDifferOnlyInCapitals_KeepsTheLastOne()
+    {
+        string path = StacksFile("""
+            {
+              "formatVersion": 2,
+              "stacks": [
+                { "name": "Made Up Total", "base": ["First Base"], "advance": ["Made Up Advance"] },
+                { "name": "MADE UP total", "base": ["Second Base"], "advance": ["Made Up Advance"] }
+              ]
+            }
+            """);
+
+        List<TableStack> stacks = TableStacks.Load(path);
+
+        TableStack kept = Assert.Single(stacks, s => string.Equals(s.Name, "made up total", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(["Second Base"], kept.Base);
+    }
+
+    [Fact]
+    public void Load_TheWayAndTimes_AreReadWhateverTheirCapitals_AndTimesIsTrimmed()
+    {
+        string path = StacksFile("""
+            { "formatVersion": 2, "stacks": [ { "name": "Made Up Total", "base": ["B"], "parts": [
+              { "tables": ["A"], "way": "ADDTIMES", "times": "  iam " }, { "tables": ["C"], "way": "Percent" } ] } ] }
+            """);
+
+        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Made Up Total");
+
+        Assert.Equal(PartWay.AddTimes, stack.Parts[0].Way);
+        Assert.Equal("iam", stack.Parts[0].Times);
+        Assert.Equal(PartWay.Percent, stack.Parts[1].Way);
+    }
+
+    [Fact]
+    public void Load_AnOldFile_ReadsEachAdvanceAsOnePartTimesTheIam()
+    {
+        string path = StacksFile("""
+            { "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Advance A", "Advance B"] } ] }
+            """);
+
+        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Sample Total");
+
+        Assert.Equal(["Sample Timing"], stack.Base);
+        TablePart part = Assert.Single(stack.Parts);
+        Assert.Equal(["Advance A", "Advance B"], part.Tables);
+        Assert.Equal(PartWay.AddTimes, part.Way);
+        Assert.Equal("IAM", part.Times);
+    }
+
+    [Fact]
+    public void Load_AVersion2File_ReadsItsPartsInOrder()
+    {
+        string path = StacksFile("""
+            {
+              "formatVersion": 2,
+              "stacks": [
+                {
+                  "name": "Made Up Total",
+                  "base": ["Made Up Base"],
+                  "parts": [
+                    { "tables": ["Made Up Advance A", "Made Up Advance B"], "way": "addTimes", "times": "IAM" },
+                    { "tables": ["Made Up Comp"], "way": "add" },
+                    { "tables": ["Made Up Temp Comp"], "way": "percent" },
+                    { "tables": ["Made Up Mult"], "way": "Multiply", "times": "ignored" }
+                  ]
+                }
+              ]
+            }
+            """);
+
+        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Made Up Total");
+
+        Assert.Equal(
+        [
+            new TablePart(["Made Up Advance A", "Made Up Advance B"], PartWay.AddTimes, "IAM"),
+            new TablePart(["Made Up Comp"], PartWay.Add),
+            new TablePart(["Made Up Temp Comp"], PartWay.Percent),
+            new TablePart(["Made Up Mult"], PartWay.Multiply),
+        ], stack.Parts, new TablePartComparer());
+    }
+
+    [Fact]
+    public void Load_AVersion2File_CanHaveOldStacksAndNewOnes()
+    {
+        string path = StacksFile("""
+            {
+              "formatVersion": 2,
+              "stacks": [
+                { "name": "Old Kind", "base": ["Made Up Base"], "advance": ["Made Up Advance"] },
+                { "name": "New Kind", "base": ["Made Up Base"], "parts": [ { "tables": ["Made Up Comp"], "way": "add" } ] }
+              ]
+            }
+            """);
+
+        List<TableStack> stacks = TableStacks.Load(path);
+
+        Assert.Equal(PartWay.AddTimes, stacks.Single(s => s.Name == "Old Kind").Parts.Single().Way);
+        Assert.Equal(PartWay.Add, stacks.Single(s => s.Name == "New Kind").Parts.Single().Way);
+    }
+
+    [Fact]
+    public void Load_AStackWithBothAdvanceAndParts_SaysSo()
+    {
+        string path = StacksFile("""
+            { "formatVersion": 2, "stacks": [ { "name": "Both", "base": ["B"], "advance": ["A"], "parts": [ { "tables": ["C"], "way": "add" } ] } ] }
+            """);
+
+        var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
+        Assert.Equal($"\"Both\" in {path} has both \"advance\" and \"parts\". Give it one or the other.", error.Message);
+    }
+
+    [Fact]
+    public void Load_AFileFromANewerRomTrace_IsntRead()
+    {
+        string path = StacksFile("""
+            { "formatVersion": 3, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
+            """);
+
+        var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
+        Assert.Equal($"{path} was written by a newer RomTrace (format version 3), so only the built-in combined tables are shown.", error.Message);
+    }
+
+    [Fact]
+    public void Load_AddsTheUsersRecipes_AndOneNamedLikeABuiltInOneIsUsedInstead_IgnoringCapitals()
     {
         string path = StacksFile("""
             {
               "stacks": [
                 { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
-                { "name": "Total Timing Cruise", "base": ["My Base"], "advance": ["My Advance"] }
+                { "name": "TOTAL TIMING cruise", "base": ["My Base"], "advance": ["My Advance"] }
               ]
             }
             """);
@@ -159,19 +352,40 @@ public sealed class CombinedTableTests : IDisposable
 
         Assert.Equal(TableStacks.BuiltIn.Count + 1, stacks.Count);
         Assert.Equal(["Sample Timing"], stacks.Single(s => s.Name == "Sample Total").Base);
-        Assert.Equal(["My Base"], stacks.Single(s => s.Name == "Total Timing Cruise").Base);
+        Assert.DoesNotContain(stacks, s => s.Name == "Total Timing Cruise");
+        Assert.Equal(["My Base"], stacks.Single(s => s.Name == "TOTAL TIMING cruise").Base);
     }
 
     [Theory]
     [InlineData("""{ "stacks": [ { "name": "No Advance", "base": ["Sample Timing"] } ] }""")]
     [InlineData("""{ "stacks": [ { "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }""")]
+    [InlineData("""{ "stacks": [ { "name": "Empty Advance", "base": ["Sample Timing"], "advance": [] } ] }""")]
     [InlineData("""{ "stacks": [ null ] }""")]
     [InlineData("""{ "stacks": [""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "No Parts", "base": ["B"], "parts": [] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Null Part", "base": ["B"], "parts": [ null ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "No Tables", "base": ["B"], "parts": [ { "way": "add" } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "No Way", "base": ["B"], "parts": [ { "tables": ["C"] } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Odd Way", "base": ["B"], "parts": [ { "tables": ["C"], "way": "divide" } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "No Times", "base": ["B"], "parts": [ { "tables": ["C"], "way": "addTimes" } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 0, "stacks": [] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Blank Way", "base": ["B"], "parts": [ { "tables": ["C"], "way": " " } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Blank Times", "base": ["B"], "parts": [ { "tables": ["C"], "way": "addTimes", "times": "  " } ] } ] }""")]
+    [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Empty Tables", "base": ["B"], "parts": [ { "tables": [], "way": "add" } ] } ] }""")]
     public void Load_AFileThatIsntRight_SaysSo(string json)
     {
         string path = StacksFile(json);
 
         var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
         Assert.Contains(path, error.Message);
+    }
+
+    // Parts hold lists, which records compare by reference, so their names are compared here.
+    private sealed class TablePartComparer : IEqualityComparer<TablePart>
+    {
+        public bool Equals(TablePart? a, TablePart? b) =>
+            a is not null && b is not null && a.Tables.SequenceEqual(b.Tables) && a.Way == b.Way && a.Times == b.Times;
+
+        public int GetHashCode(TablePart part) => part.Way.GetHashCode();
     }
 }

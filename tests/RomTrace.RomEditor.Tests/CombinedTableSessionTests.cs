@@ -383,6 +383,298 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task ItsName_IsFoundIgnoringCapitals()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "sample TOTAL"));
+        Assert.Null(LastError);
+        Assert.Equal("Sample Total", LastTable.Name);
+        Assert.Equal("Sample Total", LastState.OpenTable);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "SAMPLE total", Part: "cells", Indexes: [1], Value: "10"));
+        Assert.Null(LastError);
+        Assert.Equal("10.0", LastTable.Cells[1]);
+    }
+
+    [Fact]
+    public async Task AVersion2Recipe_WithPartsAddedAndAsAPercentage_IsListedAndShown()
+    {
+        // Sample Scalar is 3.25: added to Sample Total's totals, then 3.25% more of all of it.
+        File.WriteAllText(_stacksFile, """
+            {
+              "formatVersion": 2,
+              "stacks": [
+                { "name": "Sample Total", "base": ["Sample Timing"], "parts": [
+                  { "tables": ["Sample Advance"], "way": "addTimes", "times": "IAM" },
+                  { "tables": ["Sample Scalar"], "way": "add" } ] },
+                { "name": "Sample Percent", "base": ["Sample Timing"], "parts": [
+                  { "tables": ["Sample Scalar"], "way": "percent" } ] }
+              ]
+            }
+            """);
+
+        await OpenTotalAsync();
+        Assert.Equal(["4.3", "9.8", "15.3", "21.3", "26.8", "32.3"], LastTable.Cells);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Percent"));
+        double[] expected = [0, 5.1625, 10.325, 15.4875, 20.65, 25.8125];
+        Assert.Equal(expected.Length, LastTable.CellValues.Count);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], LastTable.CellValues[i]!.Value, 10);
+        }
+        Assert.Contains(LastState.Tables, t => t.Name == "Sample Percent" && t.Category == "Combined");
+    }
+
+    [Fact]
+    public async Task ARecipeThatNeedsATypedAxis_IsLeftOutOfTheList()
+    {
+        // Sample Row goes by gear, which Sample Timing hasn't got an axis for.
+        File.WriteAllText(_stacksFile, """
+            {
+              "formatVersion": 2,
+              "stacks": [
+                { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
+                { "name": "By Gear", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }
+              ]
+            }
+            """);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        Assert.Contains(LastState.Tables, t => t.Name == "Sample Total");
+        Assert.DoesNotContain(LastState.Tables, t => t.Name == "By Gear");
+    }
+
+    [Fact]
+    public async Task TypingWhereAPartMultipliesBy0_LeavesThoseCells_AndSaysSo_AsOneUndoStep()
+    {
+        // Sample Advance as a factor. With its first cell made 0, Sample Total's first cell is
+        // its base times 0, and its second cell (half way to the next advance cell, 2) is times 1.
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
+            """);
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0], Value: "0"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1], Value: "8"));
+
+        Assert.Null(LastError);
+        Assert.Equal("Changed 1 value in Sample Timing. 1 value couldn't be changed: the parts multiply it by less than 0.1 there.", LastState.Status);
+        Assert.Equal(["0.0", "8.0"], LastTable.Cells.Take(2));
+
+        await _session.RunAsync(new RomCommand("rom.undo"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal(["0.0", "5.0"], LastTable.Cells.Take(2));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Advance"));
+        Assert.Equal("0.00", LastTable.Cells[0]); // the change before it is still there
+    }
+
+    [Fact]
+    public async Task TypingWhereEveryPickedCellIsMultipliedBy0_ChangesNothing_AndSaysWhy()
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
+            """);
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0], Value: "0"));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "8"));
+
+        Assert.Equal("Nothing changed. 1 value couldn't be changed: the parts multiply it by less than 0.1 there.", LastState.Status);
+    }
+
+    // Each value is within a millionth of the one expected.
+    private static void AssertCloseTo(double[] expected, IReadOnlyList<double?> values)
+    {
+        Assert.Equal(expected.Length, values.Count);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i], values[i]!.Value, 6);
+        }
+    }
+
+    [Fact]
+    public async Task OnA16BitEcu_AnIamPartThenAPercentPart_TakesTheIamAsAShareOf16_ThenAddsThePercentage()
+    {
+        // (base + advance × IAM ÷ 16) × (1 + Sample Scalar's 3.25 / 100). The IAM's name is in
+        // other capitals, so it must still be found as the IAM.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Mix", "base": ["Sample Timing"], "parts": [
+              { "tables": ["Sample Advance"], "way": "addTimes", "times": "Iam" },
+              { "tables": ["Sample Scalar"], "way": "percent" } ] } ] }
+            """);
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Mix"));
+
+        // At an IAM of 16, all of the advance: 1, 6.5, 12, 18, 23.5, 29, then 3.25% more.
+        Assert.Equal(16, LastTable.Iam);
+        AssertCloseTo([1.0325, 6.71125, 12.39, 18.585, 24.26375, 29.9425], LastTable.CellValues);
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        Assert.Null(LastError);
+        Assert.Equal(8, LastTable.Iam);
+        AssertCloseTo([0.51625, 5.936875, 11.3575, 17.03625, 22.456875, 27.8775], LastTable.CellValues);
+
+        // A total of 10.84125 in the first cell is (10 + 1 × 8 ÷ 16) × 1.0325: a base of 10.
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [0], Value: "10.84125"));
+        Assert.Null(LastError);
+        Assert.Equal(10.84125, LastTable.CellValues[0]!.Value, 6);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal("10.0", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task TypingATotal_ThroughPercentAndMultiplyParts_ReadsBackAsTyped_AndUndoPutsItBackExactly()
+    {
+        // Sample Timing, 3.25% more (Sample Scalar), then times Sample Advance. Cell 1's advance
+        // is 1.5, so it's shown as its base × 1.0325 × 1.5 = base × 1.54875: 5 is 7.74375.
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Mix", "base": ["Sample Timing"], "parts": [
+              { "tables": ["Sample Scalar"], "way": "percent" },
+              { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
+            """);
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Mix"));
+        List<double?> before = [.. LastTable.CellValues];
+        Assert.Equal(7.74375, before[1]!.Value, 10);
+
+        // 12.39 ÷ 1.54875 is a base of 8, which Sample Timing can store exactly.
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [1], Value: "12.39"));
+
+        Assert.Null(LastError);
+        Assert.Equal("Changed 1 value in Sample Timing.", LastState.Status);
+        Assert.Equal(12.39, LastTable.CellValues[1]!.Value, 10);
+        Assert.Equal("12.4", LastTable.Cells[1]);
+        Assert.Equal([new ChangedValue("cells", 1, "7.7")], LastTable.Changed); // what the total was
+        Assert.True(LastState.Tables.Single(t => t.Name == "Sample Mix").Modified);
+
+        await _session.RunAsync(new RomCommand("rom.undo"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Mix"));
+        Assert.Equal(before, LastTable.CellValues);
+        Assert.Empty(LastTable.Changed);
+        Assert.False(LastState.Tables.Single(t => t.Name == "Sample Mix").Modified);
+
+        // The parts were never changed.
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal("5.0", LastTable.Cells[1]);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Scalar"));
+        Assert.Equal("3.25", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task ChangingAPercentPart_MarksTheCombinedTableModified_AndChangesItsTotals()
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Percent", "base": ["Sample Timing"], "parts": [
+              { "tables": ["Sample Scalar"], "way": "percent" } ] } ] }
+            """);
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+        Assert.False(LastState.Tables.Single(t => t.Name == "Sample Percent").Modified);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Scalar", Part: "cells", Indexes: [0], Value: "50"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Percent"));
+
+        Assert.True(LastState.Tables.Single(t => t.Name == "Sample Percent").Modified);
+        Assert.Equal(["0.0", "7.5", "15.0", "22.5", "30.0", "37.5"], LastTable.Cells);
+    }
+
+    [Fact]
+    public async Task ARecipeThatNeedsAValueOtherThanTheIam_IsLeftOutOfTheList()
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [
+              { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
+              { "name": "By Boost", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "addTimes", "times": "Boost" } ] } ] }
+            """);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        Assert.Contains(LastState.Tables, t => t.Name == "Sample Total");
+        Assert.DoesNotContain(LastState.Tables, t => t.Name == "By Boost");
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Boost"));
+        Assert.NotNull(LastError);
+    }
+
+    [Fact]
+    public async Task ACombinedTableWithNoPartByTheIam_HasNoIam_ButSetIamStillWorks()
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [
+              { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
+              { "name": "Sample Plus", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] } ] }
+            """);
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Plus"));
+        Assert.True(LastTable.Combined);
+        Assert.Null(LastTable.Iam);
+        Assert.Null(LastTable.IamTop);
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.5));
+        Assert.Null(LastError);
+        Assert.Null(LastTable.Iam);
+        Assert.Equal(["1.0", "6.5", "12.0", "18.0", "23.5", "29.0"], LastTable.Cells); // the IAM changes nothing here
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+        Assert.Equal(0.5, LastTable.Iam);
+        Assert.Equal(1, LastTable.IamTop);
+    }
+
+    [Fact]
+    public async Task TypingIntoACombinedTable_SaysWhichTableChanged()
+    {
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Total", Part: "cells", Indexes: [4], Rows: [["30", "31"]]));
+
+        Assert.Equal("Changed 2 values in Sample Timing.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task TypingIntoATableOfItsOwn_DoesntNameIt()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0, 1], Value: "3"));
+
+        Assert.Equal("Changed 2 values.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task TypingWhereSeveralCellsAreUnreachable_SaysHowMany_InThePlural()
+    {
+        // Sample Advance as a factor, with its first two cells made 0: Sample Total's cells at
+        // loads 0.5 and 1.5 are then times 0, and the one between them too.
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
+            """);
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0, 1], Value: "0"));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1, 2, 3], Value: "8"));
+
+        Assert.Equal("Changed 1 value in Sample Timing. 3 values couldn't be changed: the parts multiply them by less than 0.1 there.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task ARecipeFileFromANewerRomTrace_ShowsOnlyTheBuiltInOnes_AndSaysSo()
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 3, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
+            """);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+
+        Assert.Null(LastError);
+        Assert.Contains("was written by a newer RomTrace (format version 3), so only the built-in combined tables are shown.", LastState.Status);
+        Assert.DoesNotContain(LastState.Tables, t => t.Category == "Combined");
+    }
+
+    [Fact]
     public async Task ARecipeFileThatIsntRight_StillOpensTheRom_AndSaysSo()
     {
         File.WriteAllText(_stacksFile, "{ not json");

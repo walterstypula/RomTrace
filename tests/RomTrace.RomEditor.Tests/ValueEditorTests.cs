@@ -164,6 +164,119 @@ public sealed class ValueEditorTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => ValueEditor.Set(_rom, _timing.Cells!, [6], 1));
     }
 
+    // How each of Sample Timing's 6 cells is shown: value × Factor + Added.
+    private static List<FactorAndAdded> ShownAs(params (double Factor, double Added)[] cells)
+    {
+        var shownAs = new List<FactorAndAdded>();
+        foreach ((double factor, double added) in cells)
+        {
+            shownAs.Add(new FactorAndAdded(factor, added));
+        }
+        return shownAs;
+    }
+
+    [Fact]
+    public void Set_ThroughAFactorAndAnAddedAmount_StoresWhatShowsAsTheValueWanted()
+    {
+        // Cell 0 is shown as value × 2 + 4, so 30 needs a value of 13. Cell 1 is shown as it is.
+        List<FactorAndAdded> shownAs = ShownAs((2, 4), (1, 0), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        EditResult result = ValueEditor.Set(_rom, _timing.Cells!, [0, 1], 30, shownAs);
+
+        Assert.Equal(new EditResult(Changed: 2), result);
+        Assert.Equal([13, 30, 10, 15, 20, 25], Values(_timing.Cells!));
+    }
+
+    [Fact]
+    public void Add_AndStep_ThroughAFactor_WorkFromTheValueAsShown()
+    {
+        // Cell 1 is 5, shown as 5 × 2 + 4 = 14. Adding 2 makes it 16: a value of 6.
+        List<FactorAndAdded> shownAs = ShownAs((1, 0), (2, 4), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        ValueEditor.Add(_rom, _timing.Cells!, [1], 2, shownAs);
+        Assert.Equal(6, _rom.ReadValue(_timing.Cells!, 1));
+
+        // A coarse step of 2 shown is 1 stored.
+        ValueEditor.Step(_rom, _timing.Cells!, [1], steps: 1, coarse: true, shownAs);
+        Assert.Equal(7, _rom.ReadValue(_timing.Cells!, 1));
+    }
+
+    [Fact]
+    public void ThroughAFactor_AValueThatDoesntFit_IsStillClamped()
+    {
+        // (1000 - 4) ÷ 2 = 498, past the 117.5 the cell can hold.
+        List<FactorAndAdded> shownAs = ShownAs((2, 4), (1, 0), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        EditResult result = ValueEditor.Set(_rom, _timing.Cells!, [0], 1000, shownAs);
+
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), result);
+        Assert.Equal(117.5, _rom.ReadValue(_timing.Cells!, 0));
+    }
+
+    [Fact]
+    public void ACellShownTimes0OrLess_IsLeftAsItIs_AndCounted_AndTheRestIsOneUndoStep()
+    {
+        // Cell 0 is shown times 0, cell 1 times -1; cells 2 and 3 can be changed.
+        List<FactorAndAdded> shownAs = ShownAs((0, 4), (-1, 0), (1, 0), (2, 0), (1, 0), (1, 0));
+
+        EditResult result = ValueEditor.Set(_rom, _timing.Cells!, [0, 1, 2, 3], 20, shownAs);
+
+        Assert.Equal(new EditResult(Changed: 2, Unreachable: 2), result);
+        Assert.Equal([0, 5, 20, 10, 20, 25], Values(_timing.Cells!));
+
+        _rom.Undo();
+        Assert.Equal([0, 5, 10, 15, 20, 25], Values(_timing.Cells!));
+        Assert.False(_rom.CanUndo);
+    }
+
+    [Theory]
+    [InlineData(0.004, false)]
+    [InlineData(0.0999, false)]
+    [InlineData(0.1, true)]
+    public void OnAWholeNumberBase_ACellShownTimesLessThanATenth_IsLeftAsItIs(double factor, bool changed)
+    {
+        // Cell 0 is 0, stored as whole numbers of half a degree. 2 through a factor of 0.1 is 20.
+        List<FactorAndAdded> shownAs = ShownAs((factor, 0), (1, 0), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        EditResult result = ValueEditor.Set(_rom, _timing.Cells!, [0], 2, shownAs);
+
+        if (changed)
+        {
+            Assert.Equal(new EditResult(Changed: 1), result);
+            Assert.Equal(20, _rom.ReadValue(_timing.Cells!, 0));
+        }
+        else
+        {
+            Assert.Equal(new EditResult(Changed: 0, Unreachable: 1), result);
+            Assert.False(_rom.HasUnsavedChanges);
+        }
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0)]
+    [InlineData(1, double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity, 0)]
+    public void ACellWhoseFactorOrAddedIsntANumber_RefusesTheWholeEdit(double factor, double added)
+    {
+        List<FactorAndAdded> shownAs = ShownAs((1, 0), (factor, added), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        var error = Assert.Throws<ArgumentException>(() => ValueEditor.Set(_rom, _timing.Cells!, [0, 1], 2, shownAs));
+
+        Assert.Equal("A part's value isn't a number there, so nothing was changed.", error.Message);
+        Assert.False(_rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Paste_ThroughAFactor_SkipsCellsShownTimes0()
+    {
+        List<FactorAndAdded> shownAs = ShownAs((0, 0), (1, 1), (1, 0), (1, 0), (1, 0), (1, 0));
+
+        EditResult result = ValueEditor.Paste(_rom, _timing.Cells!, width: 3, firstIndex: 0, [["7", "8"]], shownAs);
+
+        Assert.Equal(new EditResult(Changed: 1, Unreachable: 1), result);
+        Assert.Equal([0, 7, 10, 15, 20, 25], Values(_timing.Cells!));
+    }
+
     [Fact]
     public void SetSwitch_WritesTheStatesBytes()
     {

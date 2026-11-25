@@ -5,9 +5,10 @@
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
 // coarseIncrement, compare, combined, iam, iamTop }. An axis is { name, units, labels, colours, editable, logParam }.
 // compare is the same table in the ROM being compared with (see romCompare.js).
-// combined is true for a table worked out from others (base + advance × IAM); then iam is the
-// IAM used, which the user can change, and iamTop its top value (16 or 1, by the ECU). Its
-// cells are changed like any others; RomTrace changes the base for them.
+// combined is true for a table worked out from a base and other tables; then iam is the IAM
+// used, which the user can change, and iamTop its top value (16 or 1, by the ECU). Both are
+// null when no part of the table uses the IAM. Its cells are changed like any others;
+// RomTrace changes the base for them.
 //
 // The grid itself is drawn by romGridDrawing.js; this file puts it on the page, and handles
 // picking and changing values.
@@ -72,13 +73,15 @@ export function renderRomTable(message) {
   $("gridHelp").hidden = isSwitch || !table.editable;
   // Graphs and the heat map are for a grid of values, not a switch's buttons.
   $("tableViewTools").hidden = isSwitch;
-  $("iamTools").hidden = !table.combined;
+  // A combined table with no part that uses the IAM has no IAM to change.
+  const usesIam = table.combined && table.iam !== null;
+  $("iamTools").hidden = !usesIam;
   // Not while the user is typing a new one in it.
-  if (table.combined && document.activeElement !== $("iamValue")) {
+  if (usesIam && document.activeElement !== $("iamValue")) {
     $("iamValue").value = String(table.iam);
   }
   // A 16-bit ECU counts the IAM from 0 to 16, a 32-bit one from 0 to 1. RomTrace says which.
-  if (table.combined) {
+  if (usesIam) {
     $("iamValue").title = `The IAM, from 0 to ${table.iamTop}: ${table.iamTop} is all of the advance, 0 none`;
   }
   // A table just opened: ask the logger to tick what its axes follow, so it can show where

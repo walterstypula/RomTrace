@@ -143,9 +143,9 @@ public sealed record RomTableMessage(
     double FineIncrement,
     double CoarseIncrement,
     CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
-    bool Combined = false,                  // worked out from other tables (base + advance × IAM), not stored in the ROM
-    double? Iam = null,                     // for a combined table, the IAM it's worked out with, on the ROM's own scale; null for any other
-    double? IamTop = null)                  // for a combined table, the IAM's top value: 16 on a 16-bit ECU, 1 otherwise; null for any other
+    bool Combined = false,                  // worked out from other tables (a base, with other tables put together with it), not stored in the ROM
+    double? Iam = null,                     // for a combined table with a part added times the IAM, the IAM it's worked out with, on the ROM's own scale; null for any other
+    double? IamTop = null)                  // with Iam, the IAM's top value: 16 on a 16-bit ECU, 1 otherwise; null when Iam is
     : RomMessage("romTable");
 
 /// <summary>

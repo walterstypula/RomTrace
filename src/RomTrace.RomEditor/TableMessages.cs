@@ -40,19 +40,21 @@ internal static class TableMessages
     }
 
     /// <summary>
-    /// A combined table: its base table, with what's added to each cell. Its axes are the base
-    /// table's, and are changed there, not here. It isn't compared with another ROM.
+    /// A combined table: its base table, with the other parts put together with each cell. Its
+    /// axes are the base table's, and are changed there, not here. It isn't compared with
+    /// another ROM.
     /// </summary>
-    /// <param name="iamShare">the share of the advance that's added: 1 is all of it, 0 none</param>
-    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, double iamShare)
+    /// <param name="typedValues">the values typed in, by key; the IAM is a share of the advance: 1 is all of it, 0 none</param>
+    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, IReadOnlyDictionary<string, double> typedValues)
     {
         RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
         StoredValues baseCells = combined.Base.Cells!;
         Scaling scaling = baseCells.Scaling;
-        List<double> added = combined.AddedValues(rom, iamShare);
+        List<FactorAndAdded> shownAs = combined.ShownAs(rom, typedValues);
         // The page shows the IAM the way this ROM's ECU counts it.
         double iamTop = EcuKinds.IamTop(rom.EcuKind);
-        List<double> totals = combined.Totals(rom, added);
+        double iamShare = CombinedTable.TypedValue(typedValues, CombinedTable.IamKey);
+        List<double> totals = combined.Totals(rom, shownAs);
 
         var cells = new List<string>();
         foreach (double total in totals)
@@ -60,14 +62,14 @@ internal static class TableMessages
             cells.Add(scaling.Show(total));
         }
 
-        // A changed cell shows what it was: the base table's value in the file, with what's
-        // added to it now. (A change to the advance table isn't marked here.)
+        // A changed cell shows what it was: the base table's value in the file, with the other
+        // parts as they are now. (A change to another part's table isn't marked here.)
         var changed = new List<ChangedValue>();
         foreach (ChangedValue value in baseMessage.Changed)
         {
             if (value.Part == "cells")
             {
-                double original = rom.ReadOriginalValue(baseCells, value.Index) + added[value.Index];
+                double original = shownAs[value.Index].Show(rom.ReadOriginalValue(baseCells, value.Index));
                 changed.Add(value with { Original = scaling.Show(original) });
             }
             else
@@ -90,8 +92,9 @@ internal static class TableMessages
             CellColours = ValueColours.ColoursFor(totals),
             Changed = changed,
             Combined = true,
-            Iam = iamShare * iamTop,
-            IamTop = iamTop,
+            // Only a table the IAM changes has an IAM to show.
+            Iam = combined.UsesIam ? iamShare * iamTop : null,
+            IamTop = combined.UsesIam ? iamTop : null,
         };
     }
 

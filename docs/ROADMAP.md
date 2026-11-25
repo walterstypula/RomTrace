@@ -96,6 +96,7 @@ the compensations the ECU applies on top. Today they can't find or make combined
   is refused, with the range in the message. When RomTrace can't tell from the definition
   which kind of ECU it is, the box goes 0 to 1 and says it's a share of the advance (1 is all
   of it). An IAM typed on one ROM means the same share on the next, whichever kind it is.
+- A combined table with no part that uses the IAM shows no IAM box.
 - Above the grid it says which typed values the table is shown at (for example "Coolant
   90 °C"), so nobody takes it for the whole picture.
 - A combined table works like the built-in ones: values, colours, graphs, where the car is,
@@ -106,14 +107,18 @@ the compensations the ECU applies on top. Today they can't find or make combined
   −1% = 12.5".
 - Typing into a combined table changes its first table (the base) so the result is what was
   typed, as one step for Undo; the other parts stay as they are. A value the base can't store
-  becomes the nearest it can. A cell where a part multiplies by 0 or less is left as it is,
-  and the status says so: "<n> values couldn't be changed: a part multiplies them by 0 or less
-  there."
+  becomes the nearest it can. The status names the base table that changed. A cell where the
+  parts multiply by less than 0.1 is left as it is (working back through so small a factor
+  would write a huge base value the combined grid hides), and the status says so: "<n> values
+  couldn't be changed: the parts multiply them by less than 0.1 there." (with "1 value" and
+  "it" when there's one).
 - Combined tables are kept for all ROMs on this computer, as today, and hold only table names,
   never a customer's details.
 - Things that go wrong get a plain message in the builder, not a silent leave-out: a part
   whose axes can't be matched and have no value to type, a switch picked as a part, the same
-  table picked twice, or a name already used by a table in the ROM.
+  table picked twice, a name already used by a table in the ROM, or two of its tables (the
+  base and a part, or two parts) that share their place in the ROM under different names:
+  "<part> and <base> share their place in the ROM, so they can't be combined."
 - On a ROM whose definition has no tables that can be used (only switches, say), the builder
   says there's nothing to combine.
 - Recipes already in `table-stacks.json` keep working, and show in the builder like any other.
@@ -287,6 +292,8 @@ first one found is the one given):
 - "Another combined table is called <name>." (builder only)
 - "<table> is a switch, so it has no values to work with."
 - "<table> is picked twice."
+- "<part> and <base> share their place in the ROM, so they can't be combined." (also for two
+  parts)
 - "<part>'s <axis> and <axis> axes both go by <base>'s <axis> axis."
 - "<part>'s <axis> axis is in <units>, but <base>'s is in <units>."
 - "<part>'s <axis> axis gives no units, so it can't be checked against <base>'s."
@@ -428,9 +435,10 @@ So total = base + advance × IAM ÷ 16 on a 16-bit ECU, and base + advance × IA
 
 *Editing.* `ValueEditor`'s `added` becomes a per-cell `(Factor, Added)`: shown = stored value
 × Factor + Added, and the stored value wanted is (wanted total − Added) ÷ Factor, then clamped
-as today. A cell whose Factor is 0 or less can't be reached: it's left as it is and counted
-in a new `EditResult.Unreachable`; the status says "<n> values couldn't be changed: a part
-multiplies them by 0 or less there." One `rom.Apply`, so one Undo step, as today. Only the
+as today. A cell whose Factor is less than 0.1 can't be reached: dividing by so small a
+factor would write a huge base value the combined grid hides. It's left as it is and counted
+in a new `EditResult.Unreachable`; the status says "<n> values couldn't be changed: the parts
+multiply them by less than 0.1 there." One `rom.Apply`, so one Undo step, as today. Only the
 base's cells change; its axes are changed on the base table, as today.
 
 *Changed marks.* A combined cell is marked changed when its total from the ROM now differs
@@ -455,13 +463,15 @@ today's page can show.
    - **Parts:** the version 2 recipe shape and reading old files; parts, lining up and
      reasons; `(Factor, Added)` editing; the names ignoring capitals. Old messages kept: the
      table list has only recipes whose part axes all match the base's, and whose only typed
-     value is the IAM. `rom.setIam` sets `value:IAM`. Recipes that need a typed axis box, and
+     value is the IAM. `rom.setIam` sets `value:IAM`. A recipe without an IAM part sends no
+     `Iam`, so the page hides the IAM box. Recipes that need a typed axis box, and
      faded entries, wait for step 2 (left out with the reason in the log, as today).
 2. Shown on the page: typed-value boxes, "Shown at" line, the hover in its order, the **i**
    text, faded entries with reasons. The Combined category goes at the top of the list when
    it has entries left after the filters (**Search tables**, **Modified only**, **Different
    only**), and isn't shown when it has none. `rom.setTypedValue` replaces `rom.setIam`.
-   Hand-written version 2 recipes work from here.
+   Hand-written version 2 recipes work from here. It also builds the *Changed marks* from all
+   parts (`ReadAllOriginalValues`).
 3. The builder, in two commits:
    - Back end: `rom.checkCombined`, `rom.saveCombined`, `rom.removeCombined`,
      `OtherRecipes` and the safe save, with tests. No page change yet.
@@ -529,8 +539,8 @@ can't be copied from the other ROM.
   a combined table this ROM can't work out.
 - Copying a selection of the axes is refused: "These axes are <base>'s. Copy them there."
 - A value the base table can't store becomes the nearest one it can, as with any edit. A cell
-  where a part multiplies by 0 or less is left as it is, and the status says so: "<n> values
-  couldn't be changed: a part multiplies them by 0 or less there."
+  where the parts multiply by less than 0.1 is left as it is, and the status says so: "<n>
+  values couldn't be changed: the parts multiply them by less than 0.1 there."
 
 **Left out.**
 - Copying the other parts through the combined table: they can still be copied on their own.
@@ -588,7 +598,7 @@ state, like any compare status.
   `TableCopier.PlanCells` takes their values as a list rather than reading their table, so both
   kinds of table share it.
 - Then this ROM's base is planned through its `(Factor, Added)`, as for typing. A part that
-  multiplies by 0 or less there leaves the cell as it is, and counts as unreachable.
+  multiplies by less than 0.1 there leaves the cell as it is, and counts as unreachable.
 - **Exactly** with the whole table takes their base's axes into this base, as for a table.
   This ROM's parts are looked up at the base's axis values, so the cells must be planned for
   the new axes. Without touching the ROM: plan the axis edits, turn them into the axis labels
