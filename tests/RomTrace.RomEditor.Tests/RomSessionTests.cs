@@ -104,6 +104,144 @@ public sealed class RomSessionTests : IDisposable
         Assert.Contains(_sent.OfType<RomStateMessage>(), s => s.Busy && s.Status == "Opening test.bin...");
     }
 
+    private const string SixteenBitChecksumText = "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.";
+
+    [Fact]
+    public async Task Open_A16BitRom_SaysItsChecksumTableIsntUsed_AndSavingSaysTheFlashingToolMustFixIt()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastError);
+        Assert.Equal("16-bit", LastState.Rom!.EcuKind);
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom.Checksums);
+        // The details say what the flashing tool must do, so the status doesn't say it again.
+        Assert.EndsWith("Its definition has \"Checksum Fix\", but it isn't used on a 16-bit ECU.", LastState.Status);
+        Assert.DoesNotContain(SixteenBitChecksumText, LastState.Status);
+        // Still in the list, shown read only.
+        Assert.Contains(LastState.Tables, t => t.Name == "Checksum Fix");
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "3", RomNumber: 1));
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.StartsWith($"Saved tuned.bin. {SixteenBitChecksumText}", LastState.Status);
+        Assert.DoesNotContain("couldn't be fixed", LastState.Status);
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
+    }
+
+    [Fact]
+    public async Task Open_A32BitRom_ChecksItsChecksums_AsBefore()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Equal("32-bit", LastState.Rom!.EcuKind);
+        Assert.Equal("Checksums are good.", LastState.Rom.Checksums);
+        Assert.DoesNotContain("16-bit", LastState.Status);
+    }
+
+    private const string CheckedAs32BitText = "RomTrace couldn't tell from the definition whether this is a 16-bit or 32-bit ECU, so it checked the checksums as a 32-bit one's.";
+
+    // The test ROM with a byte changed inside the first checksum's range, so its checksums are wrong.
+    private void WriteRomWithWrongChecksums()
+    {
+        byte[] bytes = TestRom.Bytes();
+        bytes[0x50] = 1;
+        _testRom.Write("test.bin", bytes);
+    }
+
+    [Fact]
+    public async Task Open_WrongChecksums_WhenTheKindCantBeTold_SaysTheyWereCheckedAs32Bit()
+    {
+        WriteRomWithWrongChecksums();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastState.Rom!.EcuKind);
+        Assert.Equal("Checksum 1 in \"Checksum Fix\" is wrong.", LastState.Rom.Checksums);
+        Assert.Contains(CheckedAs32BitText, LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_WrongChecksums_OnA32BitRom_DoesntSayTheKindCouldntBeTold()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        WriteRomWithWrongChecksums();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Equal("Checksum 1 in \"Checksum Fix\" is wrong.", LastState.Rom!.Checksums);
+        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_A16BitRom_WhoseChecksumsWouldBeWrongAs32Bit_DoesntSayTheKindCouldntBeTold()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        WriteRomWithWrongChecksums();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
+        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_NoChecksumTable_WhenTheKindCantBeTold_DoesntSayTheyWereCheckedAs32Bit()
+    {
+        // Nothing was checked, so there's nothing to explain.
+        RemoveChecksumTableFromSample();
+        WriteRomWithWrongChecksums();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastState.Rom!.EcuKind);
+        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
+    }
+
+    [Fact]
+    public async Task SaveAs_WhenTheKindCantBeTold_FixesTheChecksums_AndDoesntSayTheyWereCheckedAs32BitAgain()
+    {
+        WriteRomWithWrongChecksums();
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        Assert.Contains(CheckedAs32BitText, LastState.Status);
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("fixed.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal("Checksums are good.", LastState.Rom!.Checksums);
+        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
+        Assert.Equal(ChecksumStatus.Good, _testRom.Open(File.ReadAllBytes(RomPath("fixed.bin"))).CheckChecksums().Status);
+    }
+
+    [Fact]
+    public async Task Open_GoodChecksums_WhenTheKindCantBeTold_SaysNothingAboutTheKind()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
+    }
+
+    [Fact]
+    public async Task SaveAs_OnA32BitRom_FixesTheChecksumsInTheSavedFile()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "3", RomNumber: 1));
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal("Checksums are good.", LastState.Rom!.Checksums);
+        byte[] saved = File.ReadAllBytes(RomPath("tuned.bin"));
+        Assert.Equal(ChecksumStatus.Good, _testRom.Open(saved, EcuKind.ThirtyTwoBit).CheckChecksums().Status);
+        // The first checksum's stored number changed with the cell it covers.
+        Assert.NotEqual(TestRom.Bytes().AsSpan(0x308, 4).ToArray(), saved.AsSpan(0x308, 4).ToArray());
+    }
+
     [Fact]
     public async Task Open_AFileOfTheWrongSize_SaysSo()
     {
@@ -994,6 +1132,21 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenCompare_SaysWhatKindOfEcuEachRomIsFor()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        _testRom.WriteDefinitions("other.json", romMemModel: "68HC16Y5", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        Assert.Null(LastError);
+        Assert.Equal("32-bit", LastState.Rom!.EcuKind);
+        Assert.Equal("16-bit", LastState.Compare!.EcuKind);
+    }
+
+    [Fact]
     public async Task OpenCompare_MarksTheTablesAndValuesThatDiffer()
     {
         await CompareTimingAsync();
@@ -1076,6 +1229,39 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal("The checksums are fixed when the ROM is saved. They aren't copied.", LastError?.Text);
     }
 
+    private const string SixteenBitChecksumRefusal = "The checksum table isn't used on a 16-bit ECU. Your flashing tool must fix the checksum.";
+
+    [Theory]
+    [InlineData(null, "The checksums are fixed when the ROM is saved. They aren't copied.")]
+    [InlineData("SH7058", "The checksums are fixed when the ROM is saved. They aren't copied.")]
+    [InlineData("68HC16Y5", SixteenBitChecksumRefusal)]
+    public async Task CopyFromCompare_IntoTheChecksums_IsRefused_SayingWhyForTheKindOfEcu(string? memModel, string expected)
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
+        await CompareTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Checksum Fix"));
+
+        Assert.Equal(expected, LastError?.Text);
+    }
+
+    [Theory]
+    [InlineData(null, "The checksums are fixed when the ROM is saved. They aren't changed by hand.")]
+    [InlineData("SH7058", "The checksums are fixed when the ROM is saved. They aren't changed by hand.")]
+    [InlineData("68HC16Y5", SixteenBitChecksumRefusal)]
+    public async Task ChangingTheChecksums_IsRefused_SayingWhyForTheKindOfEcu(string? memModel, string expected)
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Checksum Fix", Part: "cells", Indexes: [0], Value: "1"));
+        Assert.Equal(expected, LastError?.Text);
+
+        _sent.Clear();
+        await _session.RunAsync(new RomCommand("rom.setSwitch", Table: "Checksum Fix", State: "on"));
+        Assert.Equal(expected, LastError?.Text);
+    }
+
     [Fact]
     public async Task CopyFromCompare_WithNothingToCompareWith_SaysSo()
     {
@@ -1085,5 +1271,130 @@ public sealed class RomSessionTests : IDisposable
 
         Assert.Equal("Couldn't copy from the other ROM", LastError?.Title);
         Assert.Equal("Open a ROM to compare with first.", LastError?.Text);
+    }
+
+    [Fact]
+    public async Task Open_A16BitRom_WithNoChecksumTable_NeverSaysItHasNone()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        RemoveChecksumTableFromSample();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastError);
+        Assert.DoesNotContain(LastState.Tables, t => t.Name == "Checksum Fix");
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
+        Assert.DoesNotContain("no checksum table", LastState.Status);
+        Assert.DoesNotContain("isn't used on a 16-bit ECU", LastState.Status); // there's no table to speak of
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("copy.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.StartsWith($"Saved copy.bin. {SixteenBitChecksumText}", LastState.Status);
+        Assert.DoesNotContain("couldn't be fixed", LastState.Status);
+        Assert.Equal(TestRom.Bytes(), File.ReadAllBytes(RomPath("copy.bin")));
+    }
+
+    // Takes the ROM's "Checksum Fix" out of the definitions written as sample.json.
+    private void RemoveChecksumTableFromSample()
+    {
+        string path = Path.Combine(_testRom.DefinitionFolder, "sample.json");
+        string json = File.ReadAllText(path);
+        const string checksumTable = "{ \"name\": \"Checksum Fix\", \"storageAddress\": \"300\" },";
+        Assert.Contains(checksumTable, json);
+        File.WriteAllText(path, json.Replace(checksumTable, ""));
+    }
+
+    [Fact]
+    public async Task SaveAs_A16BitRomUnchanged_WhoseChecksumTableDoesntAddUp_WritesEveryByteAsItWas()
+    {
+        // A 16-bit ROM's bytes where a "Checksum Fix" table points needn't add up the 32-bit
+        // way. Saving it must neither refuse nor "fix" them.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        byte[] bytes = TestRom.Bytes();
+        bytes[0x308] ^= 0xFF;
+        bytes[0x309] ^= 0x5A;
+        _testRom.Write("odd.bin", bytes);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("odd.bin")));
+        Assert.Null(LastError);
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
+        Assert.DoesNotContain("wrong", LastState.Status);
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("odd-copy.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal(bytes, File.ReadAllBytes(RomPath("odd-copy.bin")));
+        Assert.Equal(bytes, File.ReadAllBytes(RomPath("odd.bin")));
+    }
+
+    [Fact]
+    public async Task ARomWhoseDefinitionDoesntSay_SendsNoEcuKind_ForItOrTheRomComparedWith()
+    {
+        _testRom.Write("other.bin");
+
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        Assert.Null(LastError);
+        Assert.Null(LastState.Rom!.EcuKind);
+        Assert.Null(LastState.Compare!.EcuKind);
+    }
+
+    [Fact]
+    public async Task OpenCompare_A32BitRomWithA16BitOne_SaysEachKind()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("other.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("test.bin")));
+
+        Assert.Null(LastError);
+        Assert.Equal("32-bit", LastState.Rom!.EcuKind);
+        Assert.Equal("Checksums are good.", LastState.Rom.Checksums);
+        Assert.Equal("16-bit", LastState.Compare!.EcuKind);
+    }
+
+    [Fact]
+    public async Task CopyingTheChecksums_GivesTheReasonForTheOpenRomsEcu_NotTheComparedOnes()
+    {
+        // The open ROM is 32-bit; the one compared with is 16-bit.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        _testRom.WriteDefinitions("other.json", romMemModel: "68HC16Y5", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Checksum Fix", Part: "cells", Indexes: [0]));
+
+        Assert.Equal("The checksums are fixed when the ROM is saved. They aren't copied.", LastError?.Text);
+    }
+
+    [Fact]
+    public async Task CopyingATable_FromA32BitRom_IntoA16BitOne_AndSaving_ChangesOnlyThatTable()
+    {
+        // The 32-bit ROM compared with has its checksums fixed the 32-bit way; none of that
+        // must reach the 16-bit ROM being saved.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
+        byte[] other = TestRom.BytesWithId("TEST0002");
+        other[0x100] = 22;
+        SubaruChecksum.Fix(other, TestRom.ChecksumTable);
+        _testRom.Write("other.bin", other);
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Timing"));
+        Assert.Null(LastError);
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        byte[] saved = File.ReadAllBytes(RomPath("tuned.bin"));
+        byte[] original = TestRom.Bytes();
+        List<int> differences = Enumerable.Range(0, saved.Length).Where(i => saved[i] != original[i]).ToList();
+        Assert.Equal([0x100], differences);
+        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
     }
 }

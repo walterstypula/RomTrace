@@ -165,7 +165,8 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
 
 1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
    Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
-   the ROM, and shows the car and whether its checksums are good.
+   the ROM, and shows the car, whether its ECU is 16-bit or 32-bit (when its definition says),
+   and whether its checksums are good.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
@@ -205,6 +206,8 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
 4. **Save as...** saves it as a new file, with its checksums fixed, in the usual Save
    window. It suggests a name next to the ROM you opened. It never overwrites a file, so the
    one you opened stays as it was. After saving, Undo starts again from the saved file.
+   Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum (the definition's
+   memModel says which kind it is), so your flashing tool must.
 
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a
@@ -230,6 +233,7 @@ replaying, the heat map and knock marks are just the logs, so there's no **Reset
 and knocks**. A knock in a replayed log says which log and how far in.
 
 **Compare with...** opens a second ROM beside the open one. It's only read, never changed.
+It shows whether its ECU is 16-bit or 32-bit too.
 Tables are matched by name. In the list, a table that differs has a purple dot after its name,
 and so does its category; one the other ROM hasn't got is faded. The ROM's details say how many
 tables differ, and **Different only** shows just those. In the grid, a value that differs has
@@ -259,8 +263,10 @@ values, so the two needn't have the same axes: each advance axis is matched with
 that follows the same logged value (or has the same name). Change a combined table's cells like
 any other: the base table changes so the total is what you typed, and the advance stays as it
 is. Its axes are the base table's, changed there. It isn't compared with, or copied from,
-another ROM. **IAM**, above the grid, is 1 to start with; type 0.5 and click **Use** to see the
-timing with half the advance.
+another ROM. **IAM**, above the grid, starts at all of the advance. A 16-bit ECU counts it
+from 0 to 16, and a 32-bit one (or one whose definition doesn't say) from 0 to 1: type 8 or
+0.5 and click **Use** to see the timing with half the advance. It's kept as that share, so
+opening a ROM of the other kind shows the same share on its own scale.
 
 Add your own in `~\.romtrace\table-stacks.json`; it's read when a ROM is opened. For each, the
 base and advance tables are lists of names, and the first one the ROM has is used. One with the
@@ -520,6 +526,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `CombinedTable.cs`          | A combined table: base + advance × IAM, worked out from the ROM.     |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
+| `EcuKind.cs`                | Whether the ECU is 16-bit or 32-bit, from the definition's memModel. |
 | `IFileDialogs.cs`           | The computer's Open, Save As and folder windows, where it has them. |
 
 ## Where to look in RomTrace.Trace

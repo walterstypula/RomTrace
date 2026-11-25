@@ -179,6 +179,198 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SetIam_OutsideZeroToOne_WhenTheKindIsntKnown_SaysItsAShare()
+    {
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+
+        Assert.Equal("The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.", LastError?.Text);
+        Assert.Equal(1, LastTable.IamTop);
+    }
+
+    [Fact]
+    public async Task OnA16BitEcu_TheIam_GoesFrom0To16_AndStartsAt16()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        await OpenTotalAsync();
+        Assert.Equal(16, LastTable.Iam);
+        Assert.Equal(16, LastTable.IamTop);
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+
+        Assert.Null(LastError);
+        Assert.Equal(8, LastTable.Iam);
+        Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells); // half the advance
+    }
+
+    [Fact]
+    public async Task TheIam_KeepsItsShare_BetweenA16BitAndA32BitRom()
+    {
+        // test.bin is a 16-bit ROM's, and other.bin, with another ID, a 32-bit one's.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+
+        Assert.Equal("32-bit", LastState.Rom!.EcuKind);
+        Assert.Equal(0.5, LastTable.Iam); // 8 of 16 is half the advance, not 8 times it
+        Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells);
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.25));
+        await OpenTotalAsync();
+
+        Assert.Equal("16-bit", LastState.Rom!.EcuKind);
+        Assert.Equal(4, LastTable.Iam);
+    }
+
+    [Theory]
+    [InlineData("68HC16Y5", 0)]
+    [InlineData("68HC16Y5", 16)]
+    [InlineData("68HC16Y5", 0.0001)]
+    [InlineData("68HC16Y5", 15.9999)]
+    [InlineData("SH7058", 0)]
+    [InlineData("SH7058", 1)]
+    [InlineData(null, 0)]
+    [InlineData(null, 1)]
+    public async Task SetIam_AtTheEndsOfTheRange_IsTaken(string? memModel, double iam)
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: iam));
+
+        Assert.Null(LastError);
+        Assert.Equal(iam, LastTable.Iam);
+    }
+
+    [Theory]
+    [InlineData("68HC16Y5", 16.0001, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("68HC16Y5", -0.0001, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("68HC16Y5", double.MaxValue, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("68HC16Y5", 16.5, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("68HC16Y5", double.NaN, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("68HC16Y5", double.PositiveInfinity, "The IAM goes from 0 to 16 on this ECU.")]
+    [InlineData("SH7058", 1.0001, "The IAM goes from 0 to 1 on this ECU.")]
+    [InlineData("SH7058", 16, "The IAM goes from 0 to 1 on this ECU.")]
+    [InlineData("SH7058", 8, "The IAM goes from 0 to 1 on this ECU.")]
+    [InlineData("SH7058", -1, "The IAM goes from 0 to 1 on this ECU.")]
+    [InlineData("SH7058", double.NegativeInfinity, "The IAM goes from 0 to 1 on this ECU.")]
+    [InlineData(null, 1.0001, "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.")]
+    [InlineData(null, double.NaN, "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.")]
+    public async Task SetIam_OutsideTheRange_IsRefused_AndChangesNothing(string? memModel, double iam, string expected)
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
+        await OpenTotalAsync();
+        RomTableMessage before = LastTable;
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: iam));
+
+        Assert.Equal("Couldn't change the IAM", LastError?.Title);
+        Assert.Equal(expected, LastError?.Text);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+        Assert.Equal(before.Iam, LastTable.Iam);
+        Assert.Equal(before.Cells, LastTable.Cells);
+    }
+
+    [Fact]
+    public async Task OnA16BitEcu_AnIamOf0_ShowsTheBaseTableAlone()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0));
+
+        Assert.Equal(0, LastTable.Iam);
+        Assert.Equal(["0.0", "5.0", "10.0", "15.0", "20.0", "25.0"], LastTable.Cells);
+    }
+
+    [Fact]
+    public async Task OnA16BitEcu_SetIam_SaysTheIamAsTyped()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+
+        Assert.Equal("Combined tables are worked out with an IAM of 8.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task OnA16BitEcu_TypingIntoTheCombinedTable_UsesTheShare_NotTheNumberTyped()
+    {
+        // At an IAM of 8 of 16, half of the first cell's advance of 1 is added, so a total of
+        // 10 needs a base of 9.5. Taking 8 as the multiplier would give 2 instead.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "10"));
+
+        Assert.Null(LastError);
+        Assert.Equal("10.0", LastTable.Cells[0]);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal("9.5", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task SetIam_WithNoRomOpen_TakesAShare_ThatTheNextRomUses()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        Assert.Equal("The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.", LastError?.Text);
+
+        _sent.Clear();
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.5));
+        Assert.Null(LastError);
+
+        await OpenTotalAsync();
+        Assert.Equal(8, LastTable.Iam);
+        Assert.Equal(16, LastTable.IamTop);
+        Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells);
+    }
+
+    [Fact]
+    public async Task AnIamThatIsntARoundNumber_ComesBackTheSame_AfterARomOfTheOtherKind()
+    {
+        // 4.8 of 16 is 0.3. Going from one scale to the other and back mustn't add rounding
+        // that would show as 4.800000000000001 in the box.
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 4.8));
+
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+        Assert.Equal(0.3, LastTable.Iam);
+        Assert.Equal(1, LastTable.IamTop);
+
+        await OpenTotalAsync();
+        Assert.Equal(4.8, LastTable.Iam);
+    }
+
+    [Fact]
+    public async Task AnIamTypedOnA32BitRom_IsKept_WhenOneThatCantBeToldIsOpened()
+    {
+        _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
+        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.25));
+
+        await OpenTotalAsync(); // test.bin, whose definition has no memModel
+
+        Assert.Null(LastState.Rom!.EcuKind);
+        Assert.Equal(0.25, LastTable.Iam);
+        Assert.Equal(1, LastTable.IamTop);
+    }
+
+    [Fact]
     public async Task CopyingIt_FromAnotherRom_IsRefused()
     {
         await OpenTotalAsync();

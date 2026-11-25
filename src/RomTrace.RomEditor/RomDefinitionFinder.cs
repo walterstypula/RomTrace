@@ -12,6 +12,26 @@ namespace RomTrace.RomEditor;
 public sealed record FoundDefinition(string File, IReadOnlyList<DefinitionRom> Chain, IReadOnlyList<string> AlsoMatching)
 {
     public DefinitionRomId RomId => Chain[0].RomId!;
+
+    /// <summary>
+    /// The kind of ECU, from the ROM's own memModel, or failing that, the first base's that has
+    /// one. It's never guessed from the ROM's size or bytes.
+    /// </summary>
+    public EcuKind EcuKind
+    {
+        get
+        {
+            foreach (DefinitionRom rom in Chain)
+            {
+                string? memModel = rom.RomId?.MemModel;
+                if (!string.IsNullOrWhiteSpace(memModel))
+                {
+                    return EcuKinds.FromMemModel(memModel);
+                }
+            }
+            return EcuKind.Unknown;
+        }
+    }
 }
 
 /// <summary>

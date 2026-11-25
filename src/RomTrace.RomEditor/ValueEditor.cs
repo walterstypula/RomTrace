@@ -141,7 +141,7 @@ public static class ValueEditor
     {
         if (table.IsChecksum)
         {
-            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't changed by hand.");
+            throw new InvalidOperationException(rom.WhyChecksumsArentEdited("They aren't changed by hand."));
         }
 
         SwitchState state = table.States.FirstOrDefault(s => s.Name == stateName)

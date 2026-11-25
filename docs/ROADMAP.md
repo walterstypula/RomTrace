@@ -23,11 +23,11 @@ file formats, threads, and risks.
 
 ## In progress
 
-Nothing yet.
-
-## Planned
-
 ### Combine tables to see them work together
+
+Started 2026-11-24. Under way: step 1 of the Design's *Order*: first the IAM fix with the
+ECU's kind, then the recipe parts, listing only recipes whose axes all match the
+base's and whose only typed value is the IAM.
 
 **The problem.** The user wants to see what the ECU really uses, not just one stored table:
 base timing with the knock advance scaled by IAM, but also fuel, MAF and many other tables with
@@ -492,6 +492,8 @@ today's page can show.
   make a 32-bit ROM's advance 16 times too big, and typing a total would then set the base far
   too low. Against that: the share is what's kept, the range comes from the open ROM's kind,
   and the commands carry `RomNumber`. Tests must cover moving between a 16-bit and a 32-bit ROM.
+
+## Planned
 
 ### Compare and copy combined tables
 

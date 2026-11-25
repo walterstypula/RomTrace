@@ -8,6 +8,7 @@ public enum ChecksumStatus
     Off,
     Wrong,
     NoTable,
+    NotForThisEcu,  // a 16-bit ECU: its checksum is left to the flashing tool
 }
 
 /// <summary>

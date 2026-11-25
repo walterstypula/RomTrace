@@ -26,7 +26,8 @@ namespace RomTrace.RomEditor;
 /// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
 /// same table in the ROM being compared with.</item>
 /// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
-/// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, from 0 to 1.</item>
+/// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, on the open ROM's
+/// own scale: from 0 to 16 on a 16-bit ECU, and from 0 to 1 otherwise (see <see cref="RomTableMessage.IamTop"/>).</item>
 /// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
 /// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
 /// those windows, one at a time and without holding up the rest of RomTrace.</item>
@@ -91,13 +92,16 @@ public sealed record RomStateMessage(
 /// <param name="Checksums">what its checksums were like when it was opened or last saved</param>
 /// <param name="Unsaved">it has changes that aren't saved yet</param>
 /// <param name="SuggestedSavePath">the full path Save As suggests: "&lt;name&gt;-changed.bin", next to it</param>
-public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved);
+/// <param name="EcuKind">"16-bit" or "32-bit", from its definition, or null when the definition doesn't say</param>
+public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved,
+    string? EcuKind = null);
 
 /// <summary>
 /// The ROM opened to compare with.
 /// </summary>
 /// <param name="Number">goes up by one each time a ROM is opened to compare with</param>
-public sealed record CompareRomInfo(string File, string Path, string XmlId, string Car, int Number);
+/// <param name="EcuKind">"16-bit" or "32-bit", from its definition, or null when the definition doesn't say</param>
+public sealed record CompareRomInfo(string File, string Path, string XmlId, string Car, int Number, string? EcuKind = null);
 
 /// <summary>
 /// One table in the list. Kind is "3D", "2D" or "Switch". Combined tables are in the category
@@ -140,7 +144,8 @@ public sealed record RomTableMessage(
     double CoarseIncrement,
     CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
     bool Combined = false,                  // worked out from other tables (base + advance × IAM), not stored in the ROM
-    double? Iam = null)                     // for a combined table, the IAM it's worked out with; null for any other
+    double? Iam = null,                     // for a combined table, the IAM it's worked out with, on the ROM's own scale; null for any other
+    double? IamTop = null)                  // for a combined table, the IAM's top value: 16 on a 16-bit ECU, 1 otherwise; null for any other
     : RomMessage("romTable");
 
 /// <summary>

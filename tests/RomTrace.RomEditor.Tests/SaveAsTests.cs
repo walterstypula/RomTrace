@@ -125,6 +125,86 @@ public sealed class SaveAsTests : IDisposable
         return new RomImage("test.bin", bytes, [TestRom.ChecksumTable, secondTable]);
     }
 
+    private const string SixteenBitChecksumText = "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.";
+
+    [Fact]
+    public void OnA16BitEcu_TheChecksumTable_IsNeitherCheckedNorFixed()
+    {
+        RomImage rom = _testRom.Open(ecuKind: EcuKind.SixteenBit);
+        ValueEditor.Set(rom, rom.FindTable("Sample Timing")!.Cells!, [0], 3);
+        Assert.Equal(new ChecksumReport(ChecksumStatus.NotForThisEcu, SixteenBitChecksumText), rom.CheckChecksums());
+
+        string path = Path.Combine(_testRom.Folder, "tuned.bin");
+        ChecksumReport report = rom.SaveAs(path);
+
+        Assert.Equal(new ChecksumReport(ChecksumStatus.NotForThisEcu, SixteenBitChecksumText), report);
+        // Only the cell changed: the checksum table's bytes are as they were.
+        byte[] saved = File.ReadAllBytes(path);
+        byte[] original = TestRom.Bytes();
+        List<int> differences = Enumerable.Range(0, saved.Length).Where(i => saved[i] != original[i]).ToList();
+        Assert.Equal([0x100], differences);
+        // It's still in the list, read only.
+        Assert.NotNull(rom.FindTable("Checksum Fix"));
+    }
+
+    [Theory]
+    [InlineData(EcuKind.ThirtyTwoBit)]
+    [InlineData(EcuKind.Unknown)]
+    public void OnA32BitEcu_OrOneThatCantBeTold_TheChecksumsAreFixed(EcuKind kind)
+    {
+        RomImage rom = _testRom.Open(ecuKind: kind);
+        ValueEditor.Set(rom, rom.FindTable("Sample Timing")!.Cells!, [0], 3);
+        Assert.Equal(ChecksumStatus.Wrong, rom.CheckChecksums().Status);
+
+        string path = Path.Combine(_testRom.Folder, "tuned.bin");
+        ChecksumReport report = rom.SaveAs(path);
+
+        Assert.Equal(ChecksumStatus.Good, report.Status);
+        byte[] saved = File.ReadAllBytes(path);
+        Assert.NotEqual(TestRom.Bytes().AsSpan(0x308, 4).ToArray(), saved.AsSpan(0x308, 4).ToArray());
+        Assert.Equal(ChecksumStatus.Good, _testRom.Open(saved).CheckChecksums().Status);
+    }
+
+    [Fact]
+    public void OnA16BitEcu_SavingUnchanged_WritesTheSameBytes_EvenWhereThe32BitSumWouldBeWrong()
+    {
+        // As a 32-bit ROM these checksums would be wrong; on a 16-bit one they're just bytes.
+        byte[] bytes = TestRom.Bytes();
+        bytes[0x308] ^= 0xFF;
+        bytes[0x30B] ^= 0x01;
+        Assert.Equal(ChecksumStatus.Wrong, _testRom.Open(bytes).CheckChecksums().Status);
+        RomImage rom = _testRom.Open(bytes, EcuKind.SixteenBit);
+        Assert.Equal(ChecksumStatus.NotForThisEcu, rom.CheckChecksums().Status);
+
+        string path = Path.Combine(_testRom.Folder, "copy.bin");
+        ChecksumReport report = rom.SaveAs(path);
+
+        Assert.Equal(ChecksumStatus.NotForThisEcu, report.Status);
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void OnA16BitEcu_AChangeThatsUndone_SavesTheOriginalBytes()
+    {
+        RomImage rom = _testRom.Open(ecuKind: EcuKind.SixteenBit);
+        ValueEditor.Set(rom, rom.FindTable("Sample Timing")!.Cells!, [0], 3);
+        rom.Undo();
+
+        string path = Path.Combine(_testRom.Folder, "copy.bin");
+        rom.SaveAs(path);
+
+        Assert.Equal(TestRom.Bytes(), File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void A16BitRom_WithNoChecksumTable_IsNotForThisEcu_NotNoTable()
+    {
+        RomImage rom = new("test.bin", TestRom.Bytes(), [], EcuKind.SixteenBit);
+
+        Assert.Equal(ChecksumStatus.NotForThisEcu, rom.CheckChecksums().Status);
+        Assert.Equal(ChecksumStatus.NotForThisEcu, rom.SaveAs(Path.Combine(_testRom.Folder, "copy.bin")).Status);
+    }
+
     [Fact]
     public void SavingOverAFileThatsThere_IsRefused_AndChangesNothing()
     {

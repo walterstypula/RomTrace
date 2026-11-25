@@ -39,6 +39,7 @@ public sealed record DefinitionRomId
     public string? SubModel { get; init; }
     public string? Transmission { get; init; }
     public string? FileSize { get; init; }
+    public string? MemModel { get; init; }  // the ECU's processor, like "SH7058"
 }
 
 /// <summary>

@@ -99,6 +99,54 @@ public sealed class TestRom : IDisposable
     };
 
     /// <summary>
+    /// The made-up ROM with another ID, like "TEST0002", 8 letters long, with its checksums
+    /// still good.
+    /// </summary>
+    public static byte[] BytesWithId(string id)
+    {
+        byte[] bytes = Bytes();
+        Encoding.ASCII.GetBytes(id).CopyTo(bytes, 0x10);
+        SubaruChecksum.Fix(bytes, ChecksumTable);
+        return bytes;
+    }
+
+    /// <summary>
+    /// Writes a copy of the sample definitions into the definitions folder, with a memModel
+    /// for the ROM and for its last base (null leaves one out), and the ROM's ID changed to
+    /// <paramref name="id"/>. Written as "sample.json", it replaces the sample.
+    /// </summary>
+    public void WriteDefinitions(string fileName, string? romMemModel, string? baseMemModel = null, string id = "TEST0001")
+    {
+        string json = File.ReadAllText(SampleDefinitionsPath);
+        json = ReplaceOnce(json,
+            "\"xmlId\": \"TEST0001\", \"internalIdAddress\": \"10\", \"internalIdString\": \"TEST0001\"",
+            $"\"xmlId\": \"{id}\", \"internalIdAddress\": \"10\", \"internalIdString\": \"{id}\"{MemModelJson(romMemModel)}");
+        json = ReplaceOnce(json,
+            "\"romId\": { \"xmlId\": \"TESTBASE\" }",
+            $"\"romId\": {{ \"xmlId\": \"TESTBASE\"{MemModelJson(baseMemModel)} }}");
+        File.WriteAllText(Path.Combine(DefinitionFolder, fileName), json);
+    }
+
+    // The memModel as one more property, to go straight after another, or "" for none.
+    private static string MemModelJson(string? memModel) => memModel is null ? "" : $", \"memModel\": \"{memModel}\"";
+
+    // Fails loudly if the sample has changed so the text isn't there exactly once, rather than
+    // leave a test checking nothing, or changing more than it meant to.
+    private static string ReplaceOnce(string text, string oldText, string newText)
+    {
+        int first = text.IndexOf(oldText, StringComparison.Ordinal);
+        if (first < 0)
+        {
+            throw new InvalidOperationException($"The sample definitions no longer have {oldText}");
+        }
+        if (text.IndexOf(oldText, first + 1, StringComparison.Ordinal) >= 0)
+        {
+            throw new InvalidOperationException($"The sample definitions have {oldText} more than once");
+        }
+        return text.Replace(oldText, newText);
+    }
+
+    /// <summary>
     /// Writes the ROM into the test's folder and returns its path.
     /// </summary>
     public string Write(string name = "test.bin", byte[]? bytes = null)
@@ -111,11 +159,11 @@ public sealed class TestRom : IDisposable
     /// <summary>
     /// The ROM opened with the sample definitions.
     /// </summary>
-    public RomImage Open(byte[]? bytes = null)
+    public RomImage Open(byte[]? bytes = null, EcuKind ecuKind = EcuKind.Unknown)
     {
         bytes ??= Bytes();
         FoundDefinition found = new RomDefinitionFinder().Find(DefinitionFolder, bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        return new RomImage("test.bin", bytes, resolved.Tables);
+        return new RomImage("test.bin", bytes, resolved.Tables, ecuKind);
     }
 }

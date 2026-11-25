@@ -43,12 +43,15 @@ internal static class TableMessages
     /// A combined table: its base table, with what's added to each cell. Its axes are the base
     /// table's, and are changed there, not here. It isn't compared with another ROM.
     /// </summary>
-    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, double iam)
+    /// <param name="iamShare">the share of the advance that's added: 1 is all of it, 0 none</param>
+    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, double iamShare)
     {
         RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
         StoredValues baseCells = combined.Base.Cells!;
         Scaling scaling = baseCells.Scaling;
-        List<double> added = combined.AddedValues(rom, iam);
+        List<double> added = combined.AddedValues(rom, iamShare);
+        // The page shows the IAM the way this ROM's ECU counts it.
+        double iamTop = EcuKinds.IamTop(rom.EcuKind);
         List<double> totals = combined.Totals(rom, added);
 
         var cells = new List<string>();
@@ -87,7 +90,8 @@ internal static class TableMessages
             CellColours = ValueColours.ColoursFor(totals),
             Changed = changed,
             Combined = true,
-            Iam = iam,
+            Iam = iamShare * iamTop,
+            IamTop = iamTop,
         };
     }
 

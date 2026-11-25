@@ -19,12 +19,14 @@ public sealed class RomImage
     private readonly Stack<IReadOnlyList<ByteEdit>> _undo = new();
     private readonly Stack<IReadOnlyList<ByteEdit>> _redo = new();
 
-    public RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables)
+    /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
+    public RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind = EcuKind.Unknown)
     {
         FileName = fileName;
         _original = (byte[])bytes.Clone();
         _current = (byte[])bytes.Clone();
         Tables = tables;
+        EcuKind = ecuKind;
     }
 
     /// <summary>
@@ -33,6 +35,8 @@ public sealed class RomImage
     public string FileName { get; private set; }
 
     public IReadOnlyList<TableDefinition> Tables { get; }
+
+    public EcuKind EcuKind { get; }
 
     public bool CanUndo => _undo.Count > 0;
 
@@ -159,7 +163,7 @@ public sealed class RomImage
     /// <summary>
     /// The ROM's checksums now, as they'd be if it were written out as it is.
     /// </summary>
-    public ChecksumReport CheckChecksums() => SubaruChecksum.Check(_current, ChecksumTables());
+    public ChecksumReport CheckChecksums() => CheckChecksumsOf(_current);
 
     /// <summary>
     /// Writes the ROM to a new file, with its checksums fixed. Never overwrites a file. From
@@ -170,15 +174,14 @@ public sealed class RomImage
     {
         // Fix the checksums on a copy, so nothing changes here if writing fails.
         byte[] bytes = (byte[])_current.Clone();
-        List<TableDefinition> checksumTables = ChecksumTables();
-        foreach (TableDefinition table in checksumTables)
+        foreach (TableDefinition table in ChecksumTables())
         {
             SubaruChecksum.Fix(bytes, table);
         }
 
         // If a checksum covers another checksum table, fixing them in the wrong order would
         // leave one wrong. Check, rather than trust it, before anything is written.
-        ChecksumReport report = SubaruChecksum.Check(bytes, checksumTables);
+        ChecksumReport report = CheckChecksumsOf(bytes);
         if (report.Status == ChecksumStatus.Wrong)
         {
             throw new InvalidDataException($"The checksums were still wrong after fixing them, so the ROM wasn't saved. {report.Text}");
@@ -229,5 +232,52 @@ public sealed class RomImage
         return report;
     }
 
-    private List<TableDefinition> ChecksumTables() => Tables.Where(t => t.IsChecksum && t.Kind == TableKind.Switch).ToList();
+    // A 16-bit ECU doesn't use the 32-bit Subaru checksum, so running it there would write
+    // numbers where the ECU doesn't want them. Its checksum is left to the flashing tool.
+    private static readonly ChecksumReport NotForThisEcu = new(ChecksumStatus.NotForThisEcu,
+        "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.");
+
+    /// <summary>
+    /// Why a checksum table can't be changed or copied by hand, for the message that refuses it.
+    /// </summary>
+    /// <param name="theyArent">what isn't done, like "They aren't copied.", where the checksums are fixed on saving</param>
+    public string WhyChecksumsArentEdited(string theyArent)
+    {
+        // On a 16-bit ECU they aren't fixed on saving either, so saying they are would be wrong.
+        if (!ChecksumsAreFixedHere)
+        {
+            return "The checksum table isn't used on a 16-bit ECU. Your flashing tool must fix the checksum.";
+        }
+        return $"The checksums are fixed when the ROM is saved. {theyArent}";
+    }
+
+    /// <summary>
+    /// What the checksums in these bytes are like. On a 16-bit ECU they're never checked.
+    /// </summary>
+    private ChecksumReport CheckChecksumsOf(byte[] bytes)
+    {
+        if (!ChecksumsAreFixedHere)
+        {
+            return NotForThisEcu;
+        }
+        return SubaruChecksum.Check(bytes, ChecksumTables());
+    }
+
+    /// <summary>
+    /// The tables whose checksums are checked and fixed. None on a 16-bit ECU, even if its
+    /// definition has one: the table stays in the list, read only, but isn't used.
+    /// </summary>
+    private List<TableDefinition> ChecksumTables()
+    {
+        if (!ChecksumsAreFixedHere)
+        {
+            return [];
+        }
+        return Tables.Where(t => t.IsChecksum && t.Kind == TableKind.Switch).ToList();
+    }
+
+    // The one rule for whether RomTrace checks and fixes this ROM's checksums: always, unless
+    // the definition says it's a 16-bit ECU. One RomTrace can't tell is treated as 32-bit, as
+    // before the kind was known.
+    private bool ChecksumsAreFixedHere => EcuKind != EcuKind.SixteenBit;
 }

@@ -36,7 +36,10 @@ public sealed class RomSession
     private string _checksums = "";         // what its checksums were like when opened or last saved
     private string? _openTable;
     private List<CombinedTable> _combined = []; // the open ROM's combined tables
-    private double _iam = 1.0;              // what the combined tables' advance is multiplied by
+    // What the combined tables' advance is multiplied by: the IAM as a share of the advance,
+    // 1 for all of it. Kept as a share, not as typed, so an IAM typed on a 16-bit ROM means the
+    // same on a 32-bit one opened next, though the two ECUs count it differently.
+    private double _iamShare = 1.0;
     private ComparedRom? _compare;          // the ROM being compared with, or null
     private int _compareNumber;             // goes up by one each time a ROM is opened to compare with
     private bool _busy;
@@ -298,11 +301,12 @@ public sealed class RomSession
         _romPath = path;
         _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File,
             RomFiles.SizeWarning(bytes.Length, found.RomId.FileSize));
-        _checksums = _rom.CheckChecksums().Text;
+        ChecksumReport checksums = _rom.CheckChecksums();
+        _checksums = checksums.Text;
         _openTable = null;
         _combined = combined;
 
-        _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables", file, _opened.XmlId, found.File, resolved.Tables.Count);
+        _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, resolved.Tables.Count, _rom.EcuKind);
         foreach (string problem in resolved.LeftOut)
         {
             _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
@@ -317,8 +321,45 @@ public sealed class RomSession
         {
             _status += $" Other definitions have this ROM too, but {found.File} was used.";
         }
+        _status += UnusedChecksumTable(_rom);
+        _status += CheckedAs32Bit(_rom, checksums);
         _status += _opened.SizeWarning;
         _status += stacksProblem;
+    }
+
+    /// <summary>
+    /// A sentence for the status when the checksums are wrong on a ROM whose definition doesn't
+    /// say what kind of ECU it is, or "". They were checked as a 32-bit ECU's, and if it's
+    /// really a 16-bit one, that's why they look wrong.
+    /// </summary>
+    private static string CheckedAs32Bit(RomImage rom, ChecksumReport checksums)
+    {
+        if (rom.EcuKind != EcuKind.Unknown || checksums.Status != ChecksumStatus.Wrong)
+        {
+            return "";
+        }
+        return " RomTrace couldn't tell from the definition whether this is a 16-bit or 32-bit ECU, so it checked the checksums as a 32-bit one's.";
+    }
+
+    /// <summary>
+    /// A sentence for the status when a 16-bit ROM's definition has a checksum table, or "".
+    /// The table is still listed, so the user should know it's never fixed.
+    /// </summary>
+    private static string UnusedChecksumTable(RomImage rom)
+    {
+        if (rom.EcuKind != EcuKind.SixteenBit)
+        {
+            return "";
+        }
+        foreach (TableDefinition table in rom.Tables)
+        {
+            if (table.IsChecksum)
+            {
+                // The ROM's details already say the flashing tool must fix the checksum.
+                return $" Its definition has \"{table.Name}\", but it isn't used on a 16-bit ECU.";
+            }
+        }
+        return "";
     }
 
     /// <summary>
@@ -350,17 +391,29 @@ public sealed class RomSession
         return combined;
     }
 
-    private void SetIam(double iam)
+    /// <param name="amount">the IAM the way the open ROM's ECU counts it</param>
+    private void SetIam(double amount)
     {
-        // The IAM is a share of the advance: 1 is all of it, 0 none. NaN isn't a number at
-        // all, and would slip past the other two checks.
-        if (double.IsNaN(iam) || iam < 0 || iam > 1)
+        // With no ROM open, the IAM is taken as a share, as it is when the kind isn't known.
+        EcuKind kind = _rom?.EcuKind ?? EcuKind.Unknown;
+        double top = EcuKinds.IamTop(kind);
+        // NaN isn't a number at all, and would slip past the other two checks; infinity isn't
+        // an amount of advance either.
+        if (!double.IsFinite(amount) || amount < 0 || amount > top)
         {
-            throw new ArgumentException("The IAM goes from 0 to 1.");
+            throw new ArgumentException(IamRange(kind));
         }
-        _iam = iam;
-        _status = $"Combined tables are worked out with an IAM of {iam.ToString(CultureInfo.InvariantCulture)}.";
+        _iamShare = amount / top;
+        _status = $"Combined tables are worked out with an IAM of {amount.ToString(CultureInfo.InvariantCulture)}.";
     }
+
+    // What the IAM can be set to, for the message when a number outside it is typed.
+    private static string IamRange(EcuKind kind) => kind switch
+    {
+        EcuKind.SixteenBit => "The IAM goes from 0 to 16 on this ECU.",
+        EcuKind.ThirtyTwoBit => "The IAM goes from 0 to 1 on this ECU.",
+        _ => "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.",
+    };
 
     /// <summary>
     /// Finds a ROM's definition and tables, and makes the ROM from its bytes with them.
@@ -370,7 +423,9 @@ public sealed class RomSession
     {
         FoundDefinition found = _finder.Find(_definitionFolder(), bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        return new LoadedRom(new RomImage(file, bytes, resolved.Tables), found, resolved);
+        // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
+        // and whether the checksums are checked and fixed.
+        return new LoadedRom(new RomImage(file, bytes, resolved.Tables, found.EcuKind), found, resolved);
     }
 
     /// <summary>
@@ -413,7 +468,7 @@ public sealed class RomSession
         TableDefinition table = Table(command);
         if (table.IsChecksum)
         {
-            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't copied.");
+            throw new InvalidOperationException(rom.WhyChecksumsArentEdited("They aren't copied."));
         }
 
         ComparedRom compare = _compare ?? throw new InvalidOperationException("Open a ROM to compare with first.");
@@ -499,13 +554,13 @@ public sealed class RomSession
             {
                 throw new InvalidOperationException($"These axes are {combined.Base.Name}'s. Change them there.");
             }
-            return new EditTarget(combined.Base.Cells!, indexes, combined.AddedValues(rom, _iam));
+            return new EditTarget(combined.Base.Cells!, indexes, combined.AddedValues(rom, _iamShare));
         }
 
         TableDefinition table = Table(command);
         if (table.IsChecksum)
         {
-            throw new InvalidOperationException("The checksums are fixed when the ROM is saved. They aren't changed by hand.");
+            throw new InvalidOperationException(rom.WhyChecksumsArentEdited("They aren't changed by hand."));
         }
         StoredValues values = PartOf(table, command.Part)
             ?? throw new InvalidOperationException("That axis has fixed labels, so it can't be changed.");
@@ -693,7 +748,7 @@ public sealed class RomSession
         if (_rom is not null && _opened is not null)
         {
             info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
-                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges);
+                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind));
             foreach (TableDefinition table in _rom.Tables)
             {
                 tables.Add(new RomTableInfo(table.Name, table.Category, TableMessages.KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
@@ -710,7 +765,8 @@ public sealed class RomSession
             CanPickFiles: _dialogs is not null,
             RomNumber: _romNumber,
             Rom: info,
-            Compare: _compare is null ? null : new CompareRomInfo(_compare.Rom.FileName, _compare.Path, _compare.XmlId, _compare.Car, _compareNumber),
+            Compare: _compare is null ? null : new CompareRomInfo(_compare.Rom.FileName, _compare.Path, _compare.XmlId, _compare.Car, _compareNumber,
+                EcuKinds.Name(_compare.Rom.EcuKind)),
             Tables: tables,
             OpenTable: _openTable,
             CanUndo: _rom?.CanUndo ?? false,
@@ -782,7 +838,7 @@ public sealed class RomSession
         if (combined is not null)
         {
             _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _iam);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _iamShare);
         }
 
         TableDefinition? table = rom.FindTable(name);

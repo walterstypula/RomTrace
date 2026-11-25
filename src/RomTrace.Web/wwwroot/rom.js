@@ -32,7 +32,7 @@ export function renderRomState(state) {
   const rom = state.rom;
   const idle = !state.busy;
 
-  $("romBadge").textContent = rom ? `${rom.xmlId} · ${rom.car}` : "No ROM open";
+  $("romBadge").textContent = rom ? `${rom.xmlId} · ${carAndKind(rom)}` : "No ROM open";
   $("romBadge").classList.toggle("ok", rom !== null);
   $("romInfo").textContent = rom
     ? `${rom.path}${rom.unsaved ? " (unsaved changes)" : ""}. Definition: ${rom.definitionFile}. ${rom.checksums}`
@@ -50,7 +50,7 @@ export function renderRomState(state) {
   $("compareClose").hidden = compare === null;
   $("compareTab").classList.toggle("running", compare !== null);
   $("compareTab").title = compare === null ? "" : "Comparing with another ROM";
-  $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${compare.car}. ${rom ? describeDifferences(state.tables) : ""}` : "";
+  $("compareRomInfo").textContent = compare ? `Comparing with ${compare.path}: ${compare.xmlId} · ${carAndKind(compare)}. ${rom ? describeDifferences(state.tables) : ""}` : "";
   // Only while comparing. Unticked when comparing stops, or it would hide every table with no
   // way to untick it.
   $("differentOnlySwitch").hidden = compare === null;
@@ -60,6 +60,13 @@ export function renderRomState(state) {
   if (state.openTable === null) clearRomTable();
 
   $("romStatus").textContent = state.status;
+}
+
+// The car, then whether its ECU is 16-bit or 32-bit, as the definition says. Some definitions
+// don't say, and then only the car is shown.
+function carAndKind(rom) {
+  if (rom.ecuKind === null || rom.ecuKind === undefined) return rom.car;
+  return `${rom.car} · ${rom.ecuKind}`;
 }
 
 // True if the open ROM has changes that would be lost by opening another one, or quitting.
