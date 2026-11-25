@@ -45,16 +45,13 @@ internal static class TableMessages
     /// another ROM.
     /// </summary>
     /// <param name="typedValues">the values typed in, by key; the IAM is a share of the advance: 1 is all of it, 0 none</param>
-    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, IReadOnlyDictionary<string, double> typedValues)
+    /// <param name="combinedNumber">goes up whenever a recipe or a typed value changes</param>
+    public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, IReadOnlyDictionary<string, double> typedValues,
+        int combinedNumber)
     {
         RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
-        StoredValues baseCells = combined.Base.Cells!;
-        Scaling scaling = baseCells.Scaling;
-        List<FactorAndAdded> shownAs = combined.ShownAs(rom, typedValues);
-        // The page shows the IAM the way this ROM's ECU counts it.
-        double iamTop = EcuKinds.IamTop(rom.EcuKind);
-        double iamShare = CombinedTable.TypedValue(typedValues, CombinedTable.IamKey);
-        List<double> totals = combined.Totals(rom, shownAs);
+        Scaling scaling = combined.Base.Cells!.Scaling;
+        List<double> totals = combined.Totals(rom, combined.ShownAs(rom, typedValues));
 
         var cells = new List<string>();
         foreach (double total in totals)
@@ -62,21 +59,17 @@ internal static class TableMessages
             cells.Add(scaling.Show(total));
         }
 
-        // A changed cell shows what it was: the base table's value in the file, with the other
-        // parts as they are now. (A change to another part's table isn't marked here.)
-        var changed = new List<ChangedValue>();
+        // The cells are marked by their totals; the base's axes as the base table marks them.
+        List<ChangedValue> changed = ChangedTotals(rom, combined, typedValues, cells);
         foreach (ChangedValue value in baseMessage.Changed)
         {
-            if (value.Part == "cells")
-            {
-                double original = shownAs[value.Index].Show(rom.ReadOriginalValue(baseCells, value.Index));
-                changed.Add(value with { Original = scaling.Show(original) });
-            }
-            else
+            if (value.Part != "cells")
             {
                 changed.Add(value);
             }
         }
+
+        List<TypedValueInfo> typed = CombinedTableText.TypedValues(combined, typedValues, rom.EcuKind);
 
         // Everything not set here stays as the base table's: its kind, size, units, whether it
         // can be changed, its axes' labels, and how far each step goes.
@@ -84,7 +77,7 @@ internal static class TableMessages
         {
             Name = combined.Name,
             Category = "Combined",
-            Description = combined.Description,
+            Description = CombinedTableText.Description(combined, typed, rom.EcuKind),
             X = baseMessage.X is null ? null : baseMessage.X with { Editable = false },
             Y = baseMessage.Y is null ? null : baseMessage.Y with { Editable = false },
             Cells = cells,
@@ -92,10 +85,40 @@ internal static class TableMessages
             CellColours = ValueColours.ColoursFor(totals),
             Changed = changed,
             Combined = true,
-            // Only a table the IAM changes has an IAM to show.
-            Iam = combined.UsesIam ? iamShare * iamTop : null,
-            IamTop = combined.UsesIam ? iamTop : null,
+            TypedValues = typed,
+            ShownAt = CombinedTableText.ShownAt(combined, typed, rom.EcuKind),
+            Breakdown = CombinedTableText.Breakdown(rom, combined, typedValues, totals),
+            Recipe = CombinedTableText.Recipe(combined.Recipe),
+            RecipeKind = TableStacks.KindName(combined.Recipe.Kind),
+            CombinedNumber = combinedNumber,
         };
+    }
+
+    /// <summary>
+    /// The cells whose total now differs, as shown, from their total in the file (as opened or
+    /// last saved), each with what it was there.
+    /// </summary>
+    /// <remarks>
+    /// Both totals are worked out in full, from the base, every part and every axis, so a change
+    /// to a part's table, or to an axis that moves where a part is read, marks the cells it
+    /// changes. Shown with the same typed values, so typing one marks nothing.
+    /// </remarks>
+    /// <param name="cells">the totals now, as shown</param>
+    private static List<ChangedValue> ChangedTotals(RomImage rom, CombinedTable combined, IReadOnlyDictionary<string, double> typedValues, List<string> cells)
+    {
+        Scaling scaling = combined.Base.Cells!.Scaling;
+        List<double> inFile = combined.Totals(rom, combined.ShownAs(rom, typedValues, fromFile: true), fromFile: true);
+
+        var changed = new List<ChangedValue>();
+        for (int index = 0; index < inFile.Count; index++)
+        {
+            string was = scaling.Show(inFile[index]);
+            if (was != cells[index])
+            {
+                changed.Add(new ChangedValue("cells", index, was));
+            }
+        }
+        return changed;
     }
 
     // "3D", "2D" or "Switch", as the page shows it.

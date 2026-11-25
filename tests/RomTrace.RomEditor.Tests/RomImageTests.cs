@@ -40,6 +40,15 @@ public sealed class RomImageTests : IDisposable
     }
 
     [Fact]
+    public void ReadAllOriginalValues_GivesTheFilesValues_AfterAChange()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [2, 4], 12);
+
+        Assert.Equal([0, 5, 10, 15, 20, 25], _rom.ReadAllOriginalValues(_timing.Cells!));
+        Assert.Equal([0, 5, 12, 15, 12, 25], _rom.ReadAllValues(_timing.Cells!));
+    }
+
+    [Fact]
     public void AChangeToAnAxis_MarksTheTableToo()
     {
         ValueEditor.Set(_rom, _timing.XAxis!.Values!, [0], 0.75);

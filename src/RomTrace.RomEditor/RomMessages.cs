@@ -26,14 +26,18 @@ namespace RomTrace.RomEditor;
 /// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
 /// same table in the ROM being compared with.</item>
 /// <item>rom.copyTableFromCompare (Table, Interpolate): copy the whole table from it, axes and all.</item>
-/// <item>rom.setIam (Amount): the IAM the combined tables are worked out with, on the open ROM's
-/// own scale: from 0 to 16 on a 16-bit ECU, and from 0 to 1 otherwise (see <see cref="RomTableMessage.IamTop"/>).</item>
+/// <item>rom.setTypedValue (Key, Amount): a value typed in above a combined table's grid, by the
+/// key in <see cref="RomTableMessage.TypedValues"/>, on the open ROM's own scale. The IAM goes
+/// from 0 to 16 on a 16-bit ECU, and from 0 to 1 otherwise; any other value takes any number. It's
+/// kept for every ROM opened after, until RomTrace stops.</item>
 /// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
 /// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
 /// those windows, one at a time and without holding up the rest of RomTrace.</item>
 /// </list>
 /// A combined table (see <see cref="RomTableMessage.Combined"/>) can be shown and its cells changed
-/// like any other; the change goes to its base table.
+/// like any other; the change goes to its base table. Each change to its cells sends the
+/// table's CombinedNumber (<see cref="RomTableMessage.CombinedNumber"/>), and is refused if a
+/// recipe or typed value has changed since, as the totals it was typed against are then different.
 /// Interpolate copies cells onto the open table's own axes, rather than each value to the same
 /// place, so they still line up when the axes differ. The axes themselves are left as they are.
 /// File is a full path. With no File, RomTrace shows the computer's own Open or Save As window
@@ -61,7 +65,9 @@ public sealed record RomCommand(
     bool Interpolate = false,
     int? CompareNumber = null,
     string? Folder = null,
-    string? PickId = null);
+    string? PickId = null,
+    string? Key = null,
+    int? CombinedNumber = null);
 
 /// <summary>
 /// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
@@ -105,13 +111,46 @@ public sealed record CompareRomInfo(string File, string Path, string XmlId, stri
 
 /// <summary>
 /// One table in the list. Kind is "3D", "2D" or "Switch". Combined tables are in the category
-/// "Combined".
+/// "Combined", and listed after the ROM's own tables: first the ones that can be shown, then the
+/// ones this ROM has the base table of but can't work out (<see cref="Unavailable"/>).
 /// </summary>
 /// <param name="Compare">
 /// how it compares with the same table in the ROM being compared with: "same", "differs", or
 /// "missing" (that ROM hasn't got it). Null when nothing is being compared, and for the checksums.
 /// </param>
-public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified, string? Compare = null);
+/// <param name="Combined">a combined table, not one stored in the ROM. One can have the same name as a ROM's own table when it's unavailable.</param>
+/// <param name="Unavailable">for a combined table this ROM can't work out, why, in one sentence; null for one it can, and for every other table</param>
+/// <param name="Recipe">for a combined table, its recipe as written</param>
+/// <param name="RecipeKind">for a combined table, "builtIn", "changedBuiltIn" (the user's copy of a built-in one) or "own"</param>
+public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified, string? Compare = null,
+    bool Combined = false, string? Unavailable = null, RecipeInfo? Recipe = null, string? RecipeKind = null);
+
+/// <summary>
+/// A combined table's recipe, in the shape it's saved in.
+/// </summary>
+/// <param name="Base">table names to try, in order: the first one the ROM has is used</param>
+/// <param name="Parts">the tables put together with the base, in the order they're applied</param>
+public sealed record RecipeInfo(string Name, IReadOnlyList<string> Base, IReadOnlyList<RecipePartInfo> Parts);
+
+/// <summary>
+/// One part of a recipe.
+/// </summary>
+/// <param name="Tables">table names to try, in order</param>
+/// <param name="Way">"add", "addTimes", "percent" or "multiply"</param>
+/// <param name="Times">for addTimes, the name of the value typed in, like "IAM"; null for the other ways</param>
+public sealed record RecipePartInfo(IReadOnlyList<string> Tables, string Way, string? Times);
+
+/// <summary>
+/// A value typed in above a combined table's grid, that it's worked out at.
+/// </summary>
+/// <param name="Key">what to send back in rom.setTypedValue</param>
+/// <param name="Name">the value's name, like "IAM", or the axis's, like "Coolant Temp"</param>
+/// <param name="Units">the axis's units, or "" for a value</param>
+/// <param name="Label">what to label the box with: the name, but for the IAM on an ECU whose kind isn't known, "IAM, as a share of the advance: 1 is all of it"</param>
+/// <param name="Value">what it's at now, on the open ROM's own scale</param>
+/// <param name="Min">the lowest it can be, or null when it can be any number</param>
+/// <param name="Max">the highest it can be, or null when it can be any number</param>
+public sealed record TypedValueInfo(string Key, string Name, string Units, string Label, double Value, double? Min, double? Max);
 
 /// <summary>
 /// The table being shown, with its values as text to show. Sent when it's opened, and after
@@ -144,8 +183,13 @@ public sealed record RomTableMessage(
     double CoarseIncrement,
     CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
     bool Combined = false,                  // worked out from other tables (a base, with other tables put together with it), not stored in the ROM
-    double? Iam = null,                     // for a combined table with a part added times the IAM, the IAM it's worked out with, on the ROM's own scale; null for any other
-    double? IamTop = null)                  // with Iam, the IAM's top value: 16 on a 16-bit ECU, 1 otherwise; null when Iam is
+    // The rest are only for a combined table, and null for any other.
+    IReadOnlyList<TypedValueInfo>? TypedValues = null, // the boxes above its grid, in order; empty when it needs none
+    string? ShownAt = null,                 // a sentence saying which typed values it's shown at, like "Shown at IAM 16 and Coolant 90 C."; null with none
+    IReadOnlyList<string>? Breakdown = null, // for each cell, how its total is made, lines joined by "\n", like "Base 12.1\n+ Advance 4.2 × IAM 16\n= 16.3"
+    RecipeInfo? Recipe = null,              // its recipe as written
+    string? RecipeKind = null,              // "builtIn", "changedBuiltIn" or "own"
+    int? CombinedNumber = null)             // goes up whenever a recipe or a typed value changes; sent back with each change to its cells
     : RomMessage("romTable");
 
 /// <summary>

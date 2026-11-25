@@ -70,6 +70,19 @@ public sealed class RomImage
         values.Scaling.ToValue(values.Storage.Read(_original, values.AddressOf(index)));
 
     /// <summary>
+    /// Every value as it is in the file (as opened or last saved), in order.
+    /// </summary>
+    public List<double> ReadAllOriginalValues(StoredValues values)
+    {
+        var numbers = new List<double>();
+        for (int i = 0; i < values.Count; i++)
+        {
+            numbers.Add(ReadOriginalValue(values, i));
+        }
+        return numbers;
+    }
+
+    /// <summary>
     /// A copy of the bytes now, from <paramref name="address"/>.
     /// </summary>
     public byte[] ReadBytes(int address, int count) => _current.AsSpan(address, count).ToArray();

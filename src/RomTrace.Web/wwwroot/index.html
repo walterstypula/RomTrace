@@ -208,11 +208,6 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg>
           </button>
         </div>
-        <div id="iamTools" class="tool-group" hidden>
-          <label for="iamValue">IAM</label>
-          <input id="iamValue" type="text" inputmode="decimal">
-          <button id="setIam" type="button">Use</button>
-        </div>
         <div id="compareTools" class="tool-group compare-tools" hidden>
           <button id="copySelection" type="button" class="icon-button" title="Copy the selected values from the ROM being compared with" aria-label="Copy the selected values from the ROM being compared with">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg>
@@ -260,6 +255,10 @@
           </dl>
         </div>
       </div>
+
+      <!-- For a combined table: a box for each value it's worked out at (like the IAM), and what it's shown at. -->
+      <div id="typedValues" class="toolbar" hidden></div>
+      <p id="shownAt" class="shown-at" hidden></p>
 
       <div id="grids">
         <div id="romGrid" tabindex="-1" aria-label="Table values"></div>

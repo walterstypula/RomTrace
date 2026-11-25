@@ -4,8 +4,11 @@
 //
 // From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
 // canUndo, canRedo, busy, status }. compare is the ROM being compared with, or null. Each table
-// is { name, category, kind, modified, compare }, where compare is "same", "differs", "missing"
-// or null.
+// is { name, category, kind, modified, compare, combined, unavailable, recipe, recipeKind },
+// where compare is "same", "differs", "missing" or null. combined is true for a table worked out
+// from other tables; unavailable is why this ROM can't work one out, or null when it can (and
+// for every other table). An unavailable one can have the same name as one of the ROM's own
+// tables, so the list tells tables apart by whether they're combined as well as by name.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -15,8 +18,11 @@ import { showSideTab } from "./sideTabs.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
-let tableItems = [];             // one per table in the list: { name, modified, differs, button, group }
+let tableItems = [];             // one per table in the list: { key, name, unavailable, modified, differs, button, group }
 let categoryGroups = [];         // one per category: { category, details, summary, items }
+
+// The category combined tables are listed in, at the top of the list.
+const combinedCategory = "Combined";
 
 // What the mark on a table in the list means, when comparing.
 const compareNotes = {
@@ -108,26 +114,27 @@ function folderOf(path) {
 // The tables in groups by category, each group folding open and shut. A new ROM rebuilds the
 // list; otherwise only the marks change (which are modified, and which is open).
 function renderTableList(tables, openTable) {
-  const signature = tables.map(t => t.name).join("\n");
+  // A combined table that becomes one this ROM can work out (or stops being one) is made again,
+  // as it's clicked and drawn differently.
+  const signature = tables.map(t => `${tableKey(t)}${isUnavailable(t) ? " (unavailable)" : ""}`).join("\n");
   if (signature !== tablesSignature) {
     tablesSignature = signature;
     buildTableList(tables);
   }
 
-  const byName = new Map(tables.map(t => [t.name, t]));
+  const byKey = new Map(tables.map(t => [tableKey(t), t]));
   for (const item of tableItems) {
-    const table = byName.get(item.name);
+    const table = byKey.get(item.key);
+    item.unavailable = table.unavailable ?? null;
     item.modified = table.modified;
     item.differs = table.compare === "differs";
     item.button.classList.toggle("modified", item.modified);
     item.button.classList.toggle("differs", item.differs);
     item.button.classList.toggle("missing", table.compare === "missing");
-    item.button.classList.toggle("open", item.name === openTable);
-
-    const notes = [];
-    if (item.modified) notes.push("has unsaved changes");
-    if (compareNotes[table.compare]) notes.push(compareNotes[table.compare]);
-    item.button.title = notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
+    // One that can't be worked out is never open, though one of the ROM's own tables of the
+    // same name can be.
+    item.button.classList.toggle("open", item.name === openTable && item.unavailable === null);
+    item.button.title = describeItem(item, table);
   }
   for (const group of categoryGroups) {
     group.details.classList.toggle("modified", group.items.some(item => item.modified));
@@ -141,37 +148,51 @@ function renderTableList(tables, openTable) {
   applyTableFilter(); // "Modified only" and "Different only" depend on the marks, which may have changed
 }
 
+// Names a table in the list. A combined table that can't be worked out can have the same name
+// as one of the ROM's own tables, so whether it's combined is part of it.
+function tableKey(table) {
+  return table.combined ? `combined:${table.name}` : `rom:${table.name}`;
+}
+
+function isUnavailable(table) {
+  return table.combined && table.unavailable !== null && table.unavailable !== undefined;
+}
+
+// What the mouse over a table in the list shows: its name, and what its marks mean.
+function describeItem(item, table) {
+  if (item.unavailable !== null) return `${item.name}: can't be worked out. ${item.unavailable}`;
+  const notes = [];
+  if (item.modified) notes.push("has unsaved changes");
+  if (compareNotes[table.compare]) notes.push(compareNotes[table.compare]);
+  return notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
+}
+
 function buildTableList(tables) {
+  // Combined tables go in a group of their own, whatever category the definition has: one of
+  // its own called "Combined" stays apart from them.
+  const combined = [];
   const byCategory = new Map();
   for (const table of tables) {
+    if (table.combined) {
+      combined.push(table);
+      continue;
+    }
     if (!byCategory.has(table.category)) byCategory.set(table.category, []);
     byCategory.get(table.category).push(table);
   }
 
   tableItems = [];
   categoryGroups = [];
+  // The combined tables first, as they're easy to miss in among the rest: the ones that can be
+  // shown, then the ones that can't, each by name.
+  if (combined.length > 0) {
+    const usable = combined.filter(table => !isUnavailable(table)).sort(byName);
+    const unavailable = combined.filter(isUnavailable).sort(byName);
+    categoryGroups.push(makeCategoryGroup(combinedCategory, [...usable, ...unavailable]));
+  }
   const categories = [...byCategory.keys()].sort((a, b) => a.localeCompare(b));
   for (const category of categories) {
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    // After the name, the marks that show when a table in it has unsaved changes, or differs.
-    summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"));
-    details.append(summary);
-
-    const group = { category, details, summary, items: [] };
-    const sorted = byCategory.get(category).sort((a, b) => a.name.localeCompare(b.name));
-    for (const table of sorted) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "table-item";
-      button.textContent = table.name;
-      button.onclick = () => send("rom.openTable", { table: table.name });
-      details.append(button);
-      const item = { name: table.name, modified: false, differs: false, button, group };
-      group.items.push(item);
-      tableItems.push(item);
-    }
-    categoryGroups.push(group);
+    categoryGroups.push(makeCategoryGroup(category, byCategory.get(category).sort(byName)));
   }
 
   if (tables.length === 0) {
@@ -182,6 +203,53 @@ function buildTableList(tables) {
   } else {
     $("romTables").replaceChildren(...categoryGroups.map(group => group.details));
   }
+}
+
+function byName(a, b) {
+  return a.name.localeCompare(b.name);
+}
+
+// One category that folds open and shut, with a button for each of its tables, in the order given.
+function makeCategoryGroup(category, tables) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  // After the name, the marks that show when a table in it has unsaved changes, or differs.
+  summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"));
+  details.append(summary);
+
+  const group = { category, details, summary, items: [] };
+  for (const table of tables) {
+    const item = makeTableItem(table, group);
+    details.append(item.button);
+    group.items.push(item);
+    tableItems.push(item);
+  }
+  return group;
+}
+
+function makeTableItem(table, group) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "table-item";
+  button.textContent = table.name;
+  const item = { key: tableKey(table), name: table.name, unavailable: null, modified: false, differs: false, button, group };
+
+  if (isUnavailable(table)) {
+    // Faded, with a small mark, so it isn't taken for a table the other ROM hasn't got.
+    button.classList.add("unavailable");
+    const mark = document.createElement("span");
+    mark.className = "unavailable-mark";
+    mark.textContent = "can't be worked out";
+    button.append(" ", mark);
+    // There's nothing to show, so it says why instead. The reason is read when clicked, as it
+    // can change while the list stays as it is.
+    button.onclick = () => {
+      $("romStatus").textContent = `${item.name} can't be worked out on this ROM. ${item.unavailable}`;
+    };
+  } else {
+    button.onclick = () => send("rom.openTable", { table: table.name });
+  }
+  return item;
 }
 
 // A mark after a category's name, shown by the stylesheet when the category has the matching

@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace RomTrace.RomEditor.Tests;
 
 /// <summary>
@@ -17,7 +15,7 @@ public sealed class CombinedPartsTests
     // The one combined table the recipe makes, failing with the reason if it isn't made.
     private static CombinedTable Make(RomImage rom, TableStack recipe)
     {
-        List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<string> leftOut);
+        List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut);
         Assert.Empty(leftOut);
         return Assert.Single(found);
     }
@@ -25,8 +23,9 @@ public sealed class CombinedPartsTests
     // Why the recipe was left out.
     private static string WhyLeftOut(RomImage rom, TableStack recipe)
     {
-        Assert.Empty(CombinedTable.FindAll(rom, [recipe], out List<string> leftOut));
-        return Assert.Single(leftOut);
+        Assert.Empty(CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut));
+        UnavailableCombinedTable unavailable = Assert.Single(leftOut);
+        return $"{unavailable.Recipe.Name}: {unavailable.Reason}";
     }
 
     private static List<double> Totals(RomImage rom, CombinedTable table, Dictionary<string, double>? typed = null) =>
@@ -60,7 +59,7 @@ public sealed class CombinedPartsTests
         RomImage rom = OneValueTables();
         CombinedTable total = Make(rom, Recipe("Base", Part("Advance", PartWay.AddTimes, "IAM")));
 
-        Assert.Equal([14], Totals(rom, total, new() { [CombinedTable.IamKey] = 0.5 }));
+        Assert.Equal([14], Totals(rom, total, new() { [TypedValueKeys.Iam] = 0.5 }));
     }
 
     [Fact]
@@ -93,7 +92,7 @@ public sealed class CombinedPartsTests
         Assert.Equal(1.0296, shown.Factor, 10);
         Assert.Equal(4.1184, shown.Added, 10);
         Assert.Equal(16.4736, Totals(rom, total)[0], 10);
-        Assert.Equal("Base + Advance × IAM × (1 + Plus 4 %) × (1 + Minus 1 %), worked out from left to right. Changing a value changes Base.", total.Description);
+        Assert.Equal("Base + Advance × IAM × (1 + Plus 4 %) × (1 + Minus 1 %), worked out from left to right", total.Formula);
     }
 
     [Fact]
@@ -137,14 +136,17 @@ public sealed class CombinedPartsTests
     }
 
     [Fact]
-    public void AnAxisFollowingAnotherLoggedValue_IsntLinedUp_EvenWithTheSameName()
+    public void AnAxisFollowingAnotherLoggedValue_IsntLinedUp_EvenWithTheSameName_ButTypedIn()
     {
         FloatRomBuilder builder = WithBase(out _, out _);
         builder.Table("Other Speed", 2, 1, [1, 3], builder.Axis("Engine Speed", "P99", "rpm", 1000, 2000));
         RomImage rom = builder.Build();
 
-        Assert.Equal("Total: Other Speed's Engine Speed axis goes by none of Base's axes, so it needs a value typed in, which can't be done yet.",
-            WhyLeftOut(rom, Recipe("Base", Part("Other Speed", PartWay.Add))));
+        CombinedTable total = Make(rom, Recipe("Base", Part("Other Speed", PartWay.Add)));
+
+        Assert.Null(total.Parts.Single().AcrossGoesBy);
+        Assert.Equal("axis:log:P99:rpm", total.Parts.Single().AcrossTypedKey);
+        Assert.Equal([new TypedBox("axis:log:P99:rpm", "Engine Speed", "rpm", 1000)], total.Boxes);
     }
 
     [Fact]
@@ -553,7 +555,7 @@ public sealed class CombinedPartsTests
         });
         RomImage rom = builder.Build();
 
-        Assert.Single(CombinedTable.FindAll(rom, [Recipe("Base", Part("Next Door", PartWay.Add))], out List<string> leftOut));
+        Assert.Single(CombinedTable.FindAll(rom, [Recipe("Base", Part("Next Door", PartWay.Add))], out List<UnavailableCombinedTable> leftOut));
         Assert.Empty(leftOut);
     }
 
@@ -648,59 +650,5 @@ public sealed class CombinedPartsTests
         Assert.True(CombinedTable.SameUnits("F", "Degrees F"));
         Assert.True(CombinedTable.SameUnits("RPM", "rpm"));
         Assert.False(CombinedTable.SameUnits("C", "F"));
-    }
-
-    /// <summary>
-    /// Builds a made-up ROM of tables and axes stored as floats, each in its own place.
-    /// </summary>
-    private sealed class FloatRomBuilder
-    {
-        private static readonly StorageType Float = StorageType.Parse("float", "big");
-        private readonly byte[] _bytes = new byte[4096];
-        private readonly List<TableDefinition> _tables = [];
-        private int _next;
-
-        public Axis Axis(string name, string? logParam, string units, params double[] values) =>
-            new(name, logParam, units, Floats(units, values), Labels: null);
-
-        public Axis Labels(string name, string? logParam, string units, params string[] labels) =>
-            new(name, logParam, units, Values: null, labels);
-
-        // A table of one value, with no axes.
-        public void Table(string name, double value) => Table(name, 1, 1, [value]);
-
-        public void Table(string name, int sizeX, int sizeY, double[] cells, Axis? across = null, Axis? down = null)
-        {
-            _tables.Add(new TableDefinition
-            {
-                Name = name,
-                Category = "Made Up",
-                Kind = sizeY > 1 ? TableKind.Table3D : TableKind.Table2D,
-                SizeX = sizeX,
-                SizeY = sizeY,
-                Cells = Floats("degrees", cells),
-                XAxis = across,
-                YAxis = down,
-            });
-        }
-
-        // A table added so far, to make another from it, such as one stored in the same bytes.
-        public TableDefinition Get(string name) => _tables.Single(t => t.Name == name);
-
-        // Adds a table made elsewhere, stored wherever it says.
-        public void Add(TableDefinition table) => _tables.Add(table);
-
-        public RomImage Build() => new("parts.bin", _bytes, _tables);
-
-        private StoredValues Floats(string units, double[] values)
-        {
-            var stored = new StoredValues(_next, values.Length, Float, new Scaling(units, "x", "x", "0.00", 0.01, 0.1));
-            for (int i = 0; i < values.Length; i++)
-            {
-                BinaryPrimitives.WriteSingleBigEndian(_bytes.AsSpan(stored.AddressOf(i)), (float)values[i]);
-            }
-            _next = stored.End;
-            return stored;
-        }
     }
 }

@@ -171,9 +171,11 @@ function makeCell(table, tag, part, col, row, text, colour, marks) {
     cell.classList.add("coloured");
   }
 
-  // Shown when the mouse is over the value.
+  // Shown when the mouse is over the value: for a combined table's cell, how its total is made
+  // first, then what it was and what the other ROM has.
+  const index = indexIn(table, part, col, row);
   const notes = [];
-  const key = valueKey(part, indexIn(table, part, col, row));
+  const key = valueKey(part, index);
   const original = marks.changed.get(key);
   if (original !== undefined) {
     cell.classList.add("changed");
@@ -184,6 +186,11 @@ function makeCell(table, tag, part, col, row, text, colour, marks) {
     cell.classList.add("differs");
     notes.push(`${table.compare.file} has ${theirs}`);
   }
-  if (notes.length > 0) cell.title = notes.join(". ");
+  const hover = [];
+  const breakdown = part === "cells" ? table.breakdown?.[index] : undefined;
+  if (breakdown) hover.push(breakdown);
+  if (notes.length > 0) hover.push(notes.join(". "));
+  // The breakdown is several lines, so a blank line keeps it apart from the rest.
+  if (hover.length > 0) cell.title = hover.join("\n\n");
   return cell;
 }

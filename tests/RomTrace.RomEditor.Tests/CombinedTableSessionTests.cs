@@ -35,6 +35,20 @@ public sealed class CombinedTableSessionTests : IDisposable
 
     private RomErrorMessage? LastError => _sent.OfType<RomErrorMessage>().LastOrDefault();
 
+    // What a change to the combined table shown last is sent with.
+    private int CombinedNumber => LastTable.CombinedNumber!.Value;
+
+    // The IAM box of a table message, or null when it has none.
+    private static TypedValueInfo? IamBox(RomTableMessage table) => table.TypedValues?.SingleOrDefault(value => value.Key == TypedValueKeys.Iam);
+
+    // The IAM the table shown last is worked out with, on the ROM's own scale, or null.
+    private double? Iam => IamOf(LastTable);
+
+    // The top of the IAM's range on the table shown last, or null.
+    private double? IamTop => IamBox(LastTable)?.Max;
+
+    private static double? IamOf(RomTableMessage table) => IamBox(table)?.Value;
+
     private async Task OpenTotalAsync()
     {
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
@@ -46,7 +60,19 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
 
-        Assert.Contains(new RomTableInfo("Sample Total", "Combined", "3D", Modified: false), LastState.Tables);
+        RomTableInfo total = LastState.Tables.Single(t => t.Name == "Sample Total");
+        Assert.Equal("Combined", total.Category);
+        Assert.Equal("3D", total.Kind);
+        Assert.False(total.Modified);
+        Assert.True(total.Combined);
+        Assert.Null(total.Unavailable);
+        Assert.Equal("own", total.RecipeKind);
+        Assert.Equal("Sample Total", total.Recipe!.Name);
+        Assert.Equal(["Sample Timing"], total.Recipe.Base);
+        RecipePartInfo part = Assert.Single(total.Recipe.Parts);
+        Assert.Equal(["Sample Advance"], part.Tables);
+        Assert.Equal("addTimes", part.Way);
+        Assert.Equal("IAM", part.Times);
     }
 
     [Fact]
@@ -60,7 +86,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         Assert.True(table.Combined);
         Assert.Equal(["1.0", "6.5", "12.0", "18.0", "23.5", "29.0"], table.Cells);
         Assert.Equal([1, 6.5, 12, 18, 23.5, 29], table.CellValues);
-        Assert.Equal(1, table.Iam);
+        Assert.Equal(1, IamOf(table));
         Assert.True(table.Editable);
         Assert.Equal(["0.50", "1.00", "1.50"], table.X!.Labels);
         Assert.False(table.X.Editable); // changed in the base table itself
@@ -73,7 +99,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [1], Value: "10"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [1], Value: "10", CombinedNumber: CombinedNumber));
 
         Assert.Null(LastError);
         Assert.Equal("10.0", LastTable.Cells[1]);
@@ -93,7 +119,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Total", Part: "cells", Indexes: [4], Rows: [["30", "31"]]));
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Total", Part: "cells", Indexes: [4], Rows: [["30", "31"]], CombinedNumber: CombinedNumber));
 
         Assert.Equal(["1.0", "6.5", "12.0", "18.0", "30.0", "31.0"], LastTable.Cells);
     }
@@ -103,15 +129,15 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.add", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: 2));
+        await _session.RunAsync(new RomCommand("rom.add", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: 2, CombinedNumber: CombinedNumber));
         Assert.Equal("3.0", LastTable.Cells[0]);
 
         // Sample Timing's small step is 0.2, less than the 0.5 a stored number moves it by, so
         // a step moves it one stored number.
-        await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: 1));
+        await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: 1, CombinedNumber: CombinedNumber));
         Assert.Equal("3.5", LastTable.Cells[0]);
 
-        await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: -1));
+        await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: -1, CombinedNumber: CombinedNumber));
         Assert.Equal("3.0", LastTable.Cells[0]);
     }
 
@@ -148,19 +174,19 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "x", Indexes: [0], Value: "0.6"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "x", Indexes: [0], Value: "0.6", CombinedNumber: CombinedNumber));
 
         Assert.Equal("These axes are Sample Timing's. Change them there.", LastError?.Text);
     }
 
     [Fact]
-    public async Task SetIam_WorksTheTotalsOutAgain()
+    public async Task SetTypedValue_ForTheIam_WorksTheTotalsOutAgain()
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.5));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0.5));
 
-        Assert.Equal(0.5, LastTable.Iam);
+        Assert.Equal(0.5, Iam);
         Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells);
     }
 
@@ -168,25 +194,25 @@ public sealed class CombinedTableSessionTests : IDisposable
     [InlineData(-0.1)]
     [InlineData(1.5)]
     [InlineData(double.NaN)]
-    public async Task SetIam_OutsideZeroToOne_IsRefused(double iam)
+    public async Task SetTypedValue_ForTheIam_OutsideZeroToOne_IsRefused(double iam)
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: iam));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: iam));
 
-        Assert.Equal("Couldn't change the IAM", LastError?.Title);
-        Assert.Equal(1, LastTable.Iam);
+        Assert.Equal("Couldn't change the value", LastError?.Title);
+        Assert.Equal(1, Iam);
     }
 
     [Fact]
-    public async Task SetIam_OutsideZeroToOne_WhenTheKindIsntKnown_SaysItsAShare()
+    public async Task SetTypedValue_ForTheIam_OutsideZeroToOne_WhenTheKindIsntKnown_SaysItsAShare()
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
 
         Assert.Equal("The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.", LastError?.Text);
-        Assert.Equal(1, LastTable.IamTop);
+        Assert.Equal(1, IamTop);
     }
 
     [Fact]
@@ -194,13 +220,13 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
         await OpenTotalAsync();
-        Assert.Equal(16, LastTable.Iam);
-        Assert.Equal(16, LastTable.IamTop);
+        Assert.Equal(16, Iam);
+        Assert.Equal(16, IamTop);
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
 
         Assert.Null(LastError);
-        Assert.Equal(8, LastTable.Iam);
+        Assert.Equal(8, Iam);
         Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells); // half the advance
     }
 
@@ -212,20 +238,20 @@ public sealed class CombinedTableSessionTests : IDisposable
         _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
         _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
         await OpenTotalAsync();
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
 
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
 
         Assert.Equal("32-bit", LastState.Rom!.EcuKind);
-        Assert.Equal(0.5, LastTable.Iam); // 8 of 16 is half the advance, not 8 times it
+        Assert.Equal(0.5, Iam); // 8 of 16 is half the advance, not 8 times it
         Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells);
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.25));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0.25));
         await OpenTotalAsync();
 
         Assert.Equal("16-bit", LastState.Rom!.EcuKind);
-        Assert.Equal(4, LastTable.Iam);
+        Assert.Equal(4, Iam);
     }
 
     [Theory]
@@ -237,15 +263,15 @@ public sealed class CombinedTableSessionTests : IDisposable
     [InlineData("SH7058", 1)]
     [InlineData(null, 0)]
     [InlineData(null, 1)]
-    public async Task SetIam_AtTheEndsOfTheRange_IsTaken(string? memModel, double iam)
+    public async Task SetTypedValue_ForTheIam_AtTheEndsOfTheRange_IsTaken(string? memModel, double iam)
     {
         _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: iam));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: iam));
 
         Assert.Null(LastError);
-        Assert.Equal(iam, LastTable.Iam);
+        Assert.Equal(iam, Iam);
     }
 
     [Theory]
@@ -262,18 +288,18 @@ public sealed class CombinedTableSessionTests : IDisposable
     [InlineData("SH7058", double.NegativeInfinity, "The IAM goes from 0 to 1 on this ECU.")]
     [InlineData(null, 1.0001, "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.")]
     [InlineData(null, double.NaN, "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.")]
-    public async Task SetIam_OutsideTheRange_IsRefused_AndChangesNothing(string? memModel, double iam, string expected)
+    public async Task SetTypedValue_ForTheIam_OutsideTheRange_IsRefused_AndChangesNothing(string? memModel, double iam, string expected)
     {
         _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
         await OpenTotalAsync();
         RomTableMessage before = LastTable;
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: iam));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: iam));
 
-        Assert.Equal("Couldn't change the IAM", LastError?.Title);
+        Assert.Equal("Couldn't change the value", LastError?.Title);
         Assert.Equal(expected, LastError?.Text);
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
-        Assert.Equal(before.Iam, LastTable.Iam);
+        Assert.Equal(IamOf(before), Iam);
         Assert.Equal(before.Cells, LastTable.Cells);
     }
 
@@ -283,19 +309,19 @@ public sealed class CombinedTableSessionTests : IDisposable
         _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0));
 
-        Assert.Equal(0, LastTable.Iam);
+        Assert.Equal(0, Iam);
         Assert.Equal(["0.0", "5.0", "10.0", "15.0", "20.0", "25.0"], LastTable.Cells);
     }
 
     [Fact]
-    public async Task OnA16BitEcu_SetIam_SaysTheIamAsTyped()
+    public async Task OnA16BitEcu_SetTypedValue_ForTheIam_SaysTheIamAsTyped()
     {
         _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
 
         Assert.Equal("Combined tables are worked out with an IAM of 8.", LastState.Status);
     }
@@ -307,9 +333,9 @@ public sealed class CombinedTableSessionTests : IDisposable
         // 10 needs a base of 9.5. Taking 8 as the multiplier would give 2 instead.
         _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
         await OpenTotalAsync();
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "10"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "10", CombinedNumber: CombinedNumber));
 
         Assert.Null(LastError);
         Assert.Equal("10.0", LastTable.Cells[0]);
@@ -318,21 +344,22 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task SetIam_WithNoRomOpen_TakesAShare_ThatTheNextRomUses()
+    public async Task SetTypedValue_WithNoRomOpen_IsRefused()
     {
-        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0.5));
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
-        Assert.Equal("The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.", LastError?.Text);
+        Assert.Equal("Couldn't change the value", LastError?.Title);
+        Assert.Equal("Open a ROM first.", LastError?.Text);
+    }
 
-        _sent.Clear();
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.5));
-        Assert.Null(LastError);
-
+    [Fact]
+    public async Task SetTypedValue_ForAKeyNoCombinedTableHas_IsRefused()
+    {
         await OpenTotalAsync();
-        Assert.Equal(8, LastTable.Iam);
-        Assert.Equal(16, LastTable.IamTop);
-        Assert.Equal(["0.5", "5.8", "11.0", "16.5", "21.8", "27.0"], LastTable.Cells);
+
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: "axis:name:Gear:gear", Amount: 3));
+
+        Assert.Equal("None of this ROM's combined tables has a value called \"axis:name:Gear:gear\".", LastError?.Text);
     }
 
     [Fact]
@@ -344,15 +371,15 @@ public sealed class CombinedTableSessionTests : IDisposable
         _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
         _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
         await OpenTotalAsync();
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 4.8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 4.8));
 
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
-        Assert.Equal(0.3, LastTable.Iam);
-        Assert.Equal(1, LastTable.IamTop);
+        Assert.Equal(0.3, Iam);
+        Assert.Equal(1, IamTop);
 
         await OpenTotalAsync();
-        Assert.Equal(4.8, LastTable.Iam);
+        Assert.Equal(4.8, Iam);
     }
 
     [Fact]
@@ -361,13 +388,13 @@ public sealed class CombinedTableSessionTests : IDisposable
         _testRom.WriteDefinitions("other.json", romMemModel: "SH7058", id: "TEST0002");
         _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "other.bin")));
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.25));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0.25));
 
         await OpenTotalAsync(); // test.bin, whose definition has no memModel
 
         Assert.Null(LastState.Rom!.EcuKind);
-        Assert.Equal(0.25, LastTable.Iam);
-        Assert.Equal(1, LastTable.IamTop);
+        Assert.Equal(0.25, Iam);
+        Assert.Equal(1, IamTop);
     }
 
     [Fact]
@@ -392,7 +419,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         Assert.Equal("Sample Total", LastTable.Name);
         Assert.Equal("Sample Total", LastState.OpenTable);
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "SAMPLE total", Part: "cells", Indexes: [1], Value: "10"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "SAMPLE total", Part: "cells", Indexes: [1], Value: "10", CombinedNumber: CombinedNumber));
         Assert.Null(LastError);
         Assert.Equal("10.0", LastTable.Cells[1]);
     }
@@ -428,9 +455,10 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task ARecipeThatNeedsATypedAxis_IsLeftOutOfTheList()
+    public async Task ARecipeThatNeedsATypedAxis_IsListed_AndShownWithABoxForIt()
     {
-        // Sample Row goes by gear, which Sample Timing hasn't got an axis for.
+        // Sample Row goes by gear, which Sample Timing hasn't got an axis for. It adds 1, 2 and
+        // 3 in gears 1, 2 and 3, so it does least in first.
         File.WriteAllText(_stacksFile, """
             {
               "formatVersion": 2,
@@ -444,7 +472,17 @@ public sealed class CombinedTableSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
 
         Assert.Contains(LastState.Tables, t => t.Name == "Sample Total");
-        Assert.DoesNotContain(LastState.Tables, t => t.Name == "By Gear");
+        Assert.Contains(LastState.Tables, t => t.Name == "By Gear" && t.Combined && t.Unavailable is null);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Gear"));
+        Assert.Equal([new TypedValueInfo("axis:name:Gear:gear", "Gear", "gear", "Gear", 1, null, null)], LastTable.TypedValues);
+        Assert.Equal("Shown at Gear 1 gear.", LastTable.ShownAt);
+        Assert.Equal(["1.0", "6.0", "11.0", "16.0", "21.0", "26.0"], LastTable.Cells);
+
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: "axis:name:Gear:gear", Amount: 2.5));
+        Assert.Null(LastError);
+        Assert.Equal("Combined tables are worked out with Gear 2.5 gear.", LastState.Status);
+        Assert.Equal(["2.5", "7.5", "12.5", "17.5", "22.5", "27.5"], LastTable.Cells);
     }
 
     [Fact]
@@ -459,7 +497,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0], Value: "0"));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1], Value: "8"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1], Value: "8", CombinedNumber: CombinedNumber));
 
         Assert.Null(LastError);
         Assert.Equal("Changed 1 value in Sample Timing. 1 value couldn't be changed: the parts multiply it by less than 0.1 there.", LastState.Status);
@@ -481,7 +519,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         await OpenTotalAsync();
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0], Value: "0"));
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "8"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0], Value: "8", CombinedNumber: CombinedNumber));
 
         Assert.Equal("Nothing changed. 1 value couldn't be changed: the parts multiply it by less than 0.1 there.", LastState.Status);
     }
@@ -511,16 +549,16 @@ public sealed class CombinedTableSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Mix"));
 
         // At an IAM of 16, all of the advance: 1, 6.5, 12, 18, 23.5, 29, then 3.25% more.
-        Assert.Equal(16, LastTable.Iam);
+        Assert.Equal(16, Iam);
         AssertCloseTo([1.0325, 6.71125, 12.39, 18.585, 24.26375, 29.9425], LastTable.CellValues);
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 8));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 8));
         Assert.Null(LastError);
-        Assert.Equal(8, LastTable.Iam);
+        Assert.Equal(8, Iam);
         AssertCloseTo([0.51625, 5.936875, 11.3575, 17.03625, 22.456875, 27.8775], LastTable.CellValues);
 
         // A total of 10.84125 in the first cell is (10 + 1 × 8 ÷ 16) × 1.0325: a base of 10.
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [0], Value: "10.84125"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [0], Value: "10.84125", CombinedNumber: CombinedNumber));
         Assert.Null(LastError);
         Assert.Equal(10.84125, LastTable.CellValues[0]!.Value, 6);
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
@@ -543,7 +581,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         Assert.Equal(7.74375, before[1]!.Value, 10);
 
         // 12.39 ÷ 1.54875 is a base of 8, which Sample Timing can store exactly.
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [1], Value: "12.39"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Mix", Part: "cells", Indexes: [1], Value: "12.39", CombinedNumber: CombinedNumber));
 
         Assert.Null(LastError);
         Assert.Equal("Changed 1 value in Sample Timing.", LastState.Status);
@@ -583,24 +621,50 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task ARecipeThatNeedsAValueOtherThanTheIam_IsLeftOutOfTheList()
+    public async Task ARecipeTimesAValueOtherThanTheIam_StartsAt1_AndTakesAnyNumber()
     {
         File.WriteAllText(_stacksFile, """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "By Boost", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "addTimes", "times": "Boost" } ] } ] }
             """);
-
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
 
-        Assert.Contains(LastState.Tables, t => t.Name == "Sample Total");
-        Assert.DoesNotContain(LastState.Tables, t => t.Name == "By Boost");
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Boost"));
-        Assert.NotNull(LastError);
+        Assert.Equal([new TypedValueInfo("value:Boost", "Boost", "", "Boost", 1, null, null)], LastTable.TypedValues);
+        Assert.Equal(["1.0", "6.5", "12.0", "18.0", "23.5", "29.0"], LastTable.Cells);
+
+        // Far outside anything the IAM could be: only the IAM has a range.
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: "VALUE:boost", Amount: -2));
+        Assert.Null(LastError);
+        Assert.Equal(-2, LastTable.TypedValues![0].Value);
+        Assert.Equal(["-2.0", "2.0", "6.0", "9.0", "13.0", "17.0"], LastTable.Cells);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+        Assert.Equal(1, Iam); // a value of its own
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public async Task AValueOtherThanTheIam_ThatIsntFinite_IsRefused(double amount)
+    {
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [
+              { "name": "By Boost", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "addTimes", "times": "Boost" } ] } ] }
+            """);
+        await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Boost"));
+
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: "value:Boost", Amount: amount));
+
+        Assert.Equal("Couldn't change the value", LastError?.Title);
+        Assert.Equal("Boost needs a number.", LastError?.Text);
+        Assert.Equal(1, LastTable.TypedValues![0].Value);
     }
 
     [Fact]
-    public async Task ACombinedTableWithNoPartByTheIam_HasNoIam_ButSetIamStillWorks()
+    public async Task ACombinedTableWithNoPartByTheIam_HasNoIam_ButTheIamCanStillBeSet()
     {
         File.WriteAllText(_stacksFile, """
             { "formatVersion": 2, "stacks": [
@@ -611,17 +675,17 @@ public sealed class CombinedTableSessionTests : IDisposable
 
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Plus"));
         Assert.True(LastTable.Combined);
-        Assert.Null(LastTable.Iam);
-        Assert.Null(LastTable.IamTop);
+        Assert.Null(Iam);
+        Assert.Null(IamTop);
 
-        await _session.RunAsync(new RomCommand("rom.setIam", Amount: 0.5));
+        await _session.RunAsync(new RomCommand("rom.setTypedValue", Key: TypedValueKeys.Iam, Amount: 0.5));
         Assert.Null(LastError);
-        Assert.Null(LastTable.Iam);
+        Assert.Null(Iam);
         Assert.Equal(["1.0", "6.5", "12.0", "18.0", "23.5", "29.0"], LastTable.Cells); // the IAM changes nothing here
 
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
-        Assert.Equal(0.5, LastTable.Iam);
-        Assert.Equal(1, LastTable.IamTop);
+        Assert.Equal(0.5, Iam);
+        Assert.Equal(1, IamTop);
     }
 
     [Fact]
@@ -629,9 +693,9 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         await OpenTotalAsync();
 
-        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Total", Part: "cells", Indexes: [4], Rows: [["30", "31"]]));
+        await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Total", Part: "cells", Indexes: [4], Rows: [["30", "31"]], CombinedNumber: CombinedNumber));
 
-        Assert.Equal("Changed 2 values in Sample Timing.", LastState.Status);
+        Assert.Equal("Changed 2 values in Sample Timing, at IAM 1.", LastState.Status);
     }
 
     [Fact]
@@ -655,7 +719,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         await OpenTotalAsync();
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0, 1], Value: "0"));
 
-        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1, 2, 3], Value: "8"));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [0, 1, 2, 3], Value: "8", CombinedNumber: CombinedNumber));
 
         Assert.Equal("Changed 1 value in Sample Timing. 3 values couldn't be changed: the parts multiply them by less than 0.1 there.", LastState.Status);
     }

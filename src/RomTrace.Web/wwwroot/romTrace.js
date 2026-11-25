@@ -133,8 +133,9 @@ function markKnocks() {
 
   for (const cell of $("romGrid").querySelectorAll('td[data-part="cells"]')) {
     const mark = markIn.get(`${cell.dataset.col}/${cell.dataset.row}`);
-    // The cell's own hover text (what it was before a change, say) is saved in data-notes the
-    // first time, so each update starts from it and doesn't add the knocks twice.
+    // The cell's own hover text (how a combined table's total is made, or what it was before a
+    // change, say) is saved in data-notes the first time, so each update starts from it and
+    // doesn't add the knocks twice. The knocks go after it.
     if (cell.dataset.notes === undefined) cell.dataset.notes = cell.title;
     const notes = cell.dataset.notes ? [cell.dataset.notes] : [];
     if (mark) {

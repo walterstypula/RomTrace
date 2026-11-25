@@ -36,7 +36,23 @@ public sealed record TablePart(List<string> Tables, PartWay Way, string? Times =
 /// definitions call the same table by different names.
 /// </remarks>
 /// <param name="Name">what the combined table is called in the list, e.g. "Total Timing Cruise"</param>
-public sealed record TableStack(string Name, List<string> Base, List<TablePart> Parts);
+/// <param name="Kind">whether it's built in, the user's own, or the user's copy of a built-in one</param>
+public sealed record TableStack(string Name, List<string> Base, List<TablePart> Parts, RecipeKind Kind = RecipeKind.Own);
+
+/// <summary>
+/// Where a recipe for a combined table comes from.
+/// </summary>
+public enum RecipeKind
+{
+    /// <summary>Built into RomTrace.</summary>
+    BuiltIn,
+
+    /// <summary>The user's own copy of a built-in one, under the same name, used instead of it.</summary>
+    ChangedBuiltIn,
+
+    /// <summary>The user's own.</summary>
+    Own,
+}
 
 /// <summary>
 /// The combined tables there can be: the built-in ones, and the user's own from
@@ -84,10 +100,12 @@ public static class TableStacks
     [
         new("Total Timing Cruise",
             ["Base Timing Primary Cruise"],
-            [new TablePart(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], PartWay.AddTimes, Iam)]),
+            [new TablePart(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], PartWay.AddTimes, Iam)],
+            RecipeKind.BuiltIn),
         new("Total Timing Non-Cruise",
             ["Base Timing Primary Non-Cruise"],
-            [new TablePart(["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"], PartWay.AddTimes, Iam)]),
+            [new TablePart(["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"], PartWay.AddTimes, Iam)],
+            RecipeKind.BuiltIn),
     ];
 
     /// <summary>
@@ -119,12 +137,53 @@ public static class TableStacks
         foreach (StackInFile? stackInFile in file?.Stacks ?? [])
         {
             TableStack stack = ReadStack(stackInFile, path);
+            if (ReplacesABuiltInOne(stacks, stack.Name))
+            {
+                // Removing it brings the built-in one back, so it must be told apart.
+                stack = stack with { Kind = RecipeKind.ChangedBuiltIn };
+            }
             // Names that differ only in capitals would look like the same table in the list.
             stacks.RemoveAll(s => string.Equals(s.Name, stack.Name, StringComparison.OrdinalIgnoreCase));
             stacks.Add(stack);
         }
         return stacks;
     }
+
+    // Whether a recipe of this name, ignoring capitals, is a built-in one or already replaces one.
+    private static bool ReplacesABuiltInOne(List<TableStack> stacks, string name)
+    {
+        foreach (TableStack stack in stacks)
+        {
+            bool sameName = string.Equals(stack.Name, name, StringComparison.OrdinalIgnoreCase);
+            if (sameName && stack.Kind != RecipeKind.Own)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// How a part's way is written in the file: "add", "addTimes", "percent" or "multiply".
+    /// </summary>
+    public static string WayName(PartWay way) => way switch
+    {
+        PartWay.Add => "add",
+        PartWay.AddTimes => "addTimes",
+        PartWay.Percent => "percent",
+        PartWay.Multiply => "multiply",
+        _ => throw new InvalidOperationException($"There's no way of putting a part together called {way}."),
+    };
+
+    /// <summary>
+    /// "builtIn", "changedBuiltIn" or "own", as the page knows them.
+    /// </summary>
+    public static string KindName(RecipeKind kind) => kind switch
+    {
+        RecipeKind.BuiltIn => "builtIn",
+        RecipeKind.ChangedBuiltIn => "changedBuiltIn",
+        _ => "own",
+    };
 
     // No version at all is a file from before versions were written, which is version 1.
     private static void CheckFormatVersion(int? formatVersion, string path)

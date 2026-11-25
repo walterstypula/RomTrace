@@ -24,7 +24,7 @@ public sealed class CombinedTableTests : IDisposable
     private CombinedTable SampleTotal(RomImage rom) => CombinedTable.FindAll(rom, [SampleStack], out _).Single();
 
     // The typed-in values with the IAM at this share of the advance.
-    private static Dictionary<string, double> AtIam(double share) => new() { [CombinedTable.IamKey] = share };
+    private static Dictionary<string, double> AtIam(double share) => new() { [TypedValueKeys.Iam] = share };
 
     // What's added to each cell at this IAM.
     private static List<double> Added(CombinedTable table, RomImage rom, double iam) =>
@@ -134,14 +134,12 @@ public sealed class CombinedTableTests : IDisposable
             AdvanceStack("sample LIMIT", "Sample Timing", "Sample Advance"), // the ROM has a table called that, in other capitals
             AdvanceStack("Itself", "Sample Timing", "Sample Timing"),
             new("Twice", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.Add), new TablePart(["Sample Advance"], PartWay.Add)]),
-            AdvanceStack("By Gear", "Sample Timing", "Sample Row"),         // Sample Timing has no gear axis to line it up by
             AdvanceStack("Fixed Labels", "Sample Timing", "Sample Limit"),  // its axis has labels that aren't numbers
-            new("By Coolant", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.AddTimes, "Coolant")]),
         ];
 
-        Assert.Empty(CombinedTable.FindAll(rom, stacks, out List<string> leftOut));
+        Assert.Empty(CombinedTable.FindAll(rom, stacks, out List<UnavailableCombinedTable> unavailable));
 
-        // Why each was left out, for the log. Not for the one whose base the ROM hasn't got.
+        // Why each can't be worked out. Not for the one whose base the ROM hasn't got: that isn't listed.
         Assert.Equal(
         [
             "No Advance: This ROM hasn't got Nope.",
@@ -150,10 +148,8 @@ public sealed class CombinedTableTests : IDisposable
             "sample LIMIT: The ROM has a table of its own called sample LIMIT.",
             "Itself: Sample Timing is picked twice.",
             "Twice: Sample Advance is picked twice.",
-            "By Gear: Sample Row's Gear axis goes by none of Sample Timing's axes, so it needs a value typed in, which can't be done yet.",
             "Fixed Labels: Sample Limit's Limit axis has labels that aren't numbers, so it can't be lined up or typed in.",
-            "By Coolant: Sample Advance is added times Coolant, and only the IAM can be typed in for now.",
-        ], leftOut);
+        ], unavailable.Select(u => $"{u.Recipe.Name}: {u.Reason}"));
     }
 
     [Fact]
@@ -177,11 +173,11 @@ public sealed class CombinedTableTests : IDisposable
     }
 
     [Fact]
-    public void Description_SaysHowItsWorkedOut()
+    public void Formula_SaysHowItsWorkedOut()
     {
         RomImage rom = _testRom.Open();
 
-        Assert.Equal("Sample Timing + Sample Advance × IAM. Changing a value changes Sample Timing.", SampleTotal(rom).Description);
+        Assert.Equal("Sample Timing + Sample Advance × IAM", SampleTotal(rom).Formula);
     }
 
     [Fact]
@@ -210,7 +206,7 @@ public sealed class CombinedTableTests : IDisposable
         {
             Assert.Equal(oldTotal.Totals(rom, oldTotal.ShownAs(rom, AtIam(iam))), version2Total.Totals(rom, version2Total.ShownAs(rom, AtIam(iam))));
         }
-        Assert.Equal(oldTotal.Description, version2Total.Description);
+        Assert.Equal(oldTotal.Formula, version2Total.Formula);
     }
 
     [Fact]
@@ -354,6 +350,30 @@ public sealed class CombinedTableTests : IDisposable
         Assert.Equal(["Sample Timing"], stacks.Single(s => s.Name == "Sample Total").Base);
         Assert.DoesNotContain(stacks, s => s.Name == "Total Timing Cruise");
         Assert.Equal(["My Base"], stacks.Single(s => s.Name == "TOTAL TIMING cruise").Base);
+    }
+
+    [Fact]
+    public void Load_SaysWhereEachRecipeComesFrom()
+    {
+        // Two in the file replace one built-in one: the last is still the user's copy of it.
+        string path = StacksFile("""
+            {
+              "stacks": [
+                { "name": "Made Up Total", "base": ["Made Up Base"], "advance": ["Made Up Advance"] },
+                { "name": "Total Timing Cruise", "base": ["First Copy"], "advance": ["Made Up Advance"] },
+                { "name": "TOTAL TIMING cruise", "base": ["Second Copy"], "advance": ["Made Up Advance"] }
+              ]
+            }
+            """);
+
+        List<TableStack> stacks = TableStacks.Load(path);
+
+        Assert.Equal(RecipeKind.Own, stacks.Single(s => s.Name == "Made Up Total").Kind);
+        Assert.Equal(RecipeKind.ChangedBuiltIn, stacks.Single(s => s.Name == "TOTAL TIMING cruise").Kind);
+        Assert.Equal(RecipeKind.BuiltIn, stacks.Single(s => s.Name == "Total Timing Non-Cruise").Kind);
+        Assert.Equal("changedBuiltIn", TableStacks.KindName(RecipeKind.ChangedBuiltIn));
+        Assert.Equal("builtIn", TableStacks.KindName(RecipeKind.BuiltIn));
+        Assert.Equal("own", TableStacks.KindName(RecipeKind.Own));
     }
 
     [Theory]

@@ -36,10 +36,17 @@ public sealed class RomSession
     private string _checksums = "";         // what its checksums were like when opened or last saved
     private string? _openTable;
     private List<CombinedTable> _combined = []; // the open ROM's combined tables
+    // The recipes whose base table the open ROM has, but which it can't work out, with why.
+    // Worked out with _combined, not for every state sent.
+    private List<UnavailableCombinedTable> _unavailable = [];
+    // Goes up whenever a recipe or a typed value changes. A change to a combined table's cells
+    // carries the number it was typed against, so one typed while another tab changed what the
+    // totals are made of is refused rather than worked back through the wrong parts.
+    private int _combinedNumber;
     // The values typed in that the combined tables are worked out with, by key, kept for every
-    // ROM opened. One not typed yet is 1. The IAM is kept as a share of the advance, 1 for all
-    // of it, not as typed, so an IAM typed on a 16-bit ROM means the same on a 32-bit one
-    // opened next, though the two ECUs count it differently.
+    // ROM opened. One not typed yet is at its box's start. The IAM is kept as a share of the
+    // advance, 1 for all of it, not as typed, so an IAM typed on a 16-bit ROM means the same on
+    // a 32-bit one opened next, though the two ECUs count it differently.
     private readonly Dictionary<string, double> _typedValues = new(StringComparer.OrdinalIgnoreCase);
     private ComparedRom? _compare;          // the ROM being compared with, or null
     private int _compareNumber;             // goes up by one each time a ROM is opened to compare with
@@ -211,7 +218,7 @@ public sealed class RomSession
                 break;
 
             case "rom.openTable":
-                _openTable = FindCombined(command.Table)?.Name ?? Table(command).Name;
+                _openTable = FindCombined(command.Table)?.Name ?? TableToOpen(command).Name;
                 break;
 
             case "rom.set":
@@ -219,8 +226,7 @@ public sealed class RomSession
             case "rom.multiply":
             case "rom.step":
             case "rom.paste":
-                // Typing into a combined table changes its base table, so the status says so.
-                _status = Describe(EditValues(command), FindCombined(command.Table)?.Base.Name);
+                _status = DescribeEdit(command, EditValues(command));
                 break;
 
             case "rom.setSwitch":
@@ -268,8 +274,8 @@ public sealed class RomSession
                 PickFolder(command.PickId, command.Folder);
                 break;
 
-            case "rom.setIam":
-                SetIam(Required(command.Amount, "amount"));
+            case "rom.setTypedValue":
+                SetTypedValue(Required(command.Key, "key"), Required(command.Amount, "amount"));
                 break;
 
             default:
@@ -296,7 +302,7 @@ public sealed class RomSession
         ResolvedTables resolved = loaded.Resolved;
         // Worked out before anything is changed, so the old ROM's combined tables can never
         // be left with the new ROM.
-        List<CombinedTable> combined = FindCombinedTables(loaded.Rom, out string stacksProblem);
+        List<CombinedTable> combined = FindCombinedTables(loaded.Rom, out List<UnavailableCombinedTable> unavailable, out string stacksProblem);
 
         _rom = loaded.Rom;
         _romNumber++;
@@ -307,6 +313,8 @@ public sealed class RomSession
         _checksums = checksums.Text;
         _openTable = null;
         _combined = combined;
+        _unavailable = unavailable;
+        _combinedNumber++;
 
         _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, resolved.Tables.Count, _rom.EcuKind);
         foreach (string problem in resolved.LeftOut)
@@ -365,10 +373,11 @@ public sealed class RomSession
     }
 
     /// <summary>
-    /// The combined tables a ROM being opened has.
+    /// The combined tables a ROM has, worked out from the recipes as they are now.
     /// </summary>
+    /// <param name="unavailable">the recipes whose base table it has, but which it can't work out, with why</param>
     /// <param name="problem">a sentence for the status if the user's recipes couldn't be read, or ""</param>
-    private List<CombinedTable> FindCombinedTables(RomImage rom, out string problem)
+    private List<CombinedTable> FindCombinedTables(RomImage rom, out List<UnavailableCombinedTable> unavailable, out string problem)
     {
         // A mistake in the user's own recipes, of whatever kind, mustn't stop the ROM opening:
         // the built-in ones are still shown, and the status says what's wrong.
@@ -385,19 +394,105 @@ public sealed class RomSession
             problem = $" Your own combined tables couldn't be read: {ex.Message}";
         }
 
-        List<CombinedTable> combined = CombinedTable.FindAll(rom, stacks, out List<string> leftOut);
-        foreach (string reason in leftOut)
+        List<CombinedTable> combined = CombinedTable.FindAll(rom, stacks, out unavailable);
+        foreach (UnavailableCombinedTable recipe in unavailable)
         {
-            _logger.LogInformation("Combined table left out of {File}: {Reason}", rom.FileName, reason);
+            _logger.LogInformation("Combined table {Name} can't be worked out on {File}: {Reason}", recipe.Recipe.Name, rom.FileName, recipe.Reason);
         }
         return combined;
     }
 
-    /// <param name="amount">the IAM the way the open ROM's ECU counts it</param>
-    private void SetIam(double amount)
+    /// <summary>
+    /// Reads the recipes again and works out the open ROM's combined tables with them, as it's
+    /// done when the recipes change. If the combined table being shown can't be worked out any
+    /// more, it's closed, and the status says why.
+    /// </summary>
+    internal async Task ReadRecipesAgainAsync()
     {
-        // With no ROM open, the IAM is taken as a share, as it is when the kind isn't known.
-        EcuKind kind = _rom?.EcuKind ?? EcuKind.Unknown;
+        await _gate.WaitAsync();
+        try
+        {
+            ReadRecipesAgain();
+        }
+        finally
+        {
+            try
+            {
+                SendState();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    // Only while holding _gate.
+    private void ReadRecipesAgain()
+    {
+        RomImage rom = OpenRom();
+        // Worked out before anything is changed, so if it fails, the old lists stay together.
+        List<CombinedTable> combined = FindCombinedTables(rom, out List<UnavailableCombinedTable> unavailable, out string problem);
+        _combined = combined;
+        _unavailable = unavailable;
+        _combinedNumber++;
+        _status = "The combined tables were worked out again." + problem;
+        CloseOpenTableIfItCantBeShown(rom);
+    }
+
+    /// <summary>
+    /// Closes the open table if it was a combined table that can't be worked out any more, or
+    /// whose recipe has gone, and says why in the status.
+    /// </summary>
+    private void CloseOpenTableIfItCantBeShown(RomImage rom)
+    {
+        if (_openTable is null || FindCombined(_openTable) is not null || rom.FindTable(_openTable) is not null)
+        {
+            return;
+        }
+
+        UnavailableCombinedTable? unavailable = FindUnavailable(_openTable);
+        _status = unavailable is null
+            ? $"{_openTable} was closed: there's no combined table called that any more."
+            : $"{_openTable} was closed, as it can't be worked out on this ROM any more. {unavailable.Reason}";
+        _openTable = null;
+    }
+
+    /// <summary>
+    /// Sets a value typed in above a combined table's grid.
+    /// </summary>
+    /// <param name="key">the box's key, as the table message gave it</param>
+    /// <param name="amount">on the open ROM's own scale: the IAM the way its ECU counts it</param>
+    private void SetTypedValue(string key, double amount)
+    {
+        RomImage rom = OpenRom();
+        TypedBox box = FindBox(key)
+            ?? throw new ArgumentException($"None of this ROM's combined tables has a value called \"{key}\".");
+
+        if (TypedValueKeys.IsIam(box.Key))
+        {
+            _typedValues[box.Key] = IamShare(rom.EcuKind, amount);
+            _status = $"Combined tables are worked out with an IAM of {TypedValueText.Number(amount)}.";
+        }
+        else
+        {
+            // NaN and infinity can't be worked out at, and would give a grid of nothing.
+            if (!double.IsFinite(amount))
+            {
+                throw new ArgumentException($"{box.Name} needs a number.");
+            }
+            _typedValues[box.Key] = amount;
+            _status = $"Combined tables are worked out with {TypedValueText.NameAndValue(box.Name, amount, box.Units)}.";
+            _status += PastTheEnds(rom, box, amount);
+        }
+        _combinedNumber++;
+    }
+
+    /// <summary>
+    /// The IAM as a share of the advance, from an amount on this kind of ECU's own scale.
+    /// </summary>
+    private static double IamShare(EcuKind kind, double amount)
+    {
         double top = EcuKinds.IamTop(kind);
         // NaN isn't a number at all, and would slip past the other two checks; infinity isn't
         // an amount of advance either.
@@ -405,8 +500,7 @@ public sealed class RomSession
         {
             throw new ArgumentException(IamRange(kind));
         }
-        _typedValues[CombinedTable.IamKey] = amount / top;
-        _status = $"Combined tables are worked out with an IAM of {amount.ToString(CultureInfo.InvariantCulture)}.";
+        return amount / top;
     }
 
     // What the IAM can be set to, for the message when a number outside it is typed.
@@ -416,6 +510,50 @@ public sealed class RomSession
         EcuKind.ThirtyTwoBit => "The IAM goes from 0 to 1 on this ECU.",
         _ => "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.",
     };
+
+    /// <summary>
+    /// A sentence for the status when a typed value is past the end of an axis read at it, or
+    /// "". The value at the axis's end is used there, so the grid doesn't change past it.
+    /// </summary>
+    private string PastTheEnds(RomImage rom, TypedBox box, double amount)
+    {
+        var axes = new List<string>();
+        foreach (CombinedTable combined in _combined)
+        {
+            foreach (string axis in combined.AxesPastTheirEnds(rom, box.Key, amount))
+            {
+                // A part can be in several combined tables.
+                if (!axes.Contains(axis))
+                {
+                    axes.Add(axis);
+                }
+            }
+        }
+
+        if (axes.Count == 0)
+        {
+            return "";
+        }
+        if (axes.Count == 1)
+        {
+            return $" That's past the end of {axes[0]}, so the value at its end is used.";
+        }
+        return $" That's past the end of {TypedValueText.List(axes)}, so the values at their ends are used.";
+    }
+
+    // The open ROM's box with this key, ignoring capitals, from whichever combined table has it.
+    private TypedBox? FindBox(string key)
+    {
+        foreach (CombinedTable combined in _combined)
+        {
+            TypedBox? box = TypedBoxes.Find(combined.Boxes, key);
+            if (box is not null)
+            {
+                return box;
+            }
+        }
+        return null;
+    }
 
     /// <summary>
     /// Finds a ROM's definition and tables, and makes the ROM from its bytes with them.
@@ -556,6 +694,13 @@ public sealed class RomSession
             {
                 throw new InvalidOperationException($"These axes are {combined.Base.Name}'s. Change them there.");
             }
+            // The total typed is worked back through the parts and typed values as they are
+            // now. If they changed after it was sent, it was typed against other totals.
+            int combinedNumber = command.CombinedNumber ?? throw new ArgumentException("The command has no combinedNumber.");
+            if (combinedNumber != _combinedNumber)
+            {
+                throw new InvalidOperationException("A combined table's recipe or typed values changed after this was sent, so nothing was changed.");
+            }
             return new EditTarget(combined.Base.Cells!, indexes, combined.ShownAs(rom, _typedValues));
         }
 
@@ -570,11 +715,33 @@ public sealed class RomSession
     }
 
     /// <summary>
+    /// What a command that changes values did, for the status.
+    /// </summary>
+    private string DescribeEdit(RomCommand command, EditResult result)
+    {
+        CombinedTable? combined = FindCombined(command.Table);
+        if (combined is null)
+        {
+            return Describe(result);
+        }
+
+        // Typing into a combined table changes its base table, so the status names it. The
+        // base value written depends on the typed values too, so they're named as well.
+        string changedTable = combined.Base.Name;
+        List<TypedValueInfo> typed = CombinedTableText.TypedValues(combined, _typedValues, OpenRom().EcuKind);
+        if (typed.Count > 0)
+        {
+            changedTable += $", at {CombinedTableText.ValuesInWords(typed)}";
+        }
+        return Describe(result, changedTable);
+    }
+
+    /// <summary>
     /// What an edit did, for the status.
     /// </summary>
     /// <param name="changedTable">
     /// the table whose values changed, to name it when that isn't the one being typed into (a
-    /// combined table changes its base table); null to name none
+    /// combined table changes its base table), with what it was worked out at; null to name none
     /// </param>
     private static string Describe(EditResult result, string? changedTable = null)
     {
@@ -717,9 +884,34 @@ public sealed class RomSession
         return OpenRom().FindTable(name) ?? throw new ArgumentException($"This ROM has no table called \"{name}\".");
     }
 
+    /// <summary>
+    /// The ROM's own table a rom.openTable is for, once it's known not to be a combined table
+    /// that can be shown. A combined table that can't be worked out can't be opened, and the
+    /// message says why.
+    /// </summary>
+    private TableDefinition TableToOpen(RomCommand command)
+    {
+        string name = Required(command.Table, "table");
+        TableDefinition? table = OpenRom().FindTable(name);
+        if (table is not null)
+        {
+            return table;
+        }
+        UnavailableCombinedTable? unavailable = FindUnavailable(name);
+        if (unavailable is not null)
+        {
+            throw new InvalidOperationException($"{unavailable.Recipe.Name} can't be worked out on this ROM. {unavailable.Reason}");
+        }
+        throw new ArgumentException($"This ROM has no table called \"{name}\".");
+    }
+
     // The open ROM's combined table of this name, or null.
     private CombinedTable? FindCombined(string? name) =>
         _combined.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    // The recipe of this name the open ROM can't work out, or null.
+    private UnavailableCombinedTable? FindUnavailable(string? name) =>
+        _unavailable.FirstOrDefault(u => string.Equals(u.Recipe.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The numbers a command changes: the table's cells, or one of its axes. Null for an axis
@@ -767,7 +959,7 @@ public sealed class RomSession
         "rom.redo" => "Couldn't redo",
         "rom.openCompare" => "Couldn't open the ROM to compare with",
         "rom.copyFromCompare" or "rom.copyTableFromCompare" => "Couldn't copy from the other ROM",
-        "rom.setIam" => "Couldn't change the IAM",
+        "rom.setTypedValue" => "Couldn't change the value",
         "rom.pickFolder" => "Couldn't show the window for picking a folder",
         _ => "Couldn't change the table",
     };
@@ -784,12 +976,7 @@ public sealed class RomSession
             {
                 tables.Add(new RomTableInfo(table.Name, table.Category, TableMessages.KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
             }
-            // Not compared: the other ROM's combined tables aren't worked out.
-            foreach (CombinedTable combined in _combined)
-            {
-                bool modified = combined.IsModified(_rom);
-                tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), modified));
-            }
+            AddCombinedTables(_rom, tables);
         }
 
         return new RomStateMessage(
@@ -804,6 +991,26 @@ public sealed class RomSession
             CanRedo: _rom?.CanRedo ?? false,
             Busy: _busy,
             Status: _status);
+    }
+
+    /// <summary>
+    /// Adds the combined tables to the list: the ones that can be shown, then the ones whose
+    /// base table the ROM has but which it can't work out, with why. None is compared: the
+    /// other ROM's combined tables aren't worked out.
+    /// </summary>
+    private void AddCombinedTables(RomImage rom, List<RomTableInfo> tables)
+    {
+        foreach (CombinedTable combined in _combined)
+        {
+            tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), combined.IsModified(rom),
+                Combined: true, Recipe: CombinedTableText.Recipe(combined.Recipe), RecipeKind: TableStacks.KindName(combined.Recipe.Kind)));
+        }
+        foreach (UnavailableCombinedTable unavailable in _unavailable)
+        {
+            tables.Add(new RomTableInfo(unavailable.Recipe.Name, "Combined", TableMessages.KindName(unavailable.Base.Kind), Modified: false,
+                Combined: true, Unavailable: unavailable.Reason, Recipe: CombinedTableText.Recipe(unavailable.Recipe),
+                RecipeKind: TableStacks.KindName(unavailable.Recipe.Kind)));
+        }
     }
 
     /// <summary>
@@ -869,7 +1076,7 @@ public sealed class RomSession
         if (combined is not null)
         {
             _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber);
         }
 
         TableDefinition? table = rom.FindTable(name);

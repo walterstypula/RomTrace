@@ -8,9 +8,18 @@ namespace RomTrace.RomEditor;
 /// One part of a combined table, found in the ROM and lined up with the base table.
 /// </summary>
 /// <param name="Times">for <see cref="PartWay.AddTimes"/>, the name of the typed-in value it's multiplied by</param>
-/// <param name="AcrossGoesBy">the base table's axis that the part's axis across the top goes by; null when the part is one cell wide</param>
-/// <param name="DownGoesBy">the same for the part's axis down the side; null when the part is one cell tall</param>
-public sealed record LinedUpPart(TableDefinition Table, PartWay Way, string? Times, Axis? AcrossGoesBy, Axis? DownGoesBy);
+/// <param name="AcrossGoesBy">the base table's axis that the part's axis across the top goes by; null when the part is one cell wide, or that axis is typed in</param>
+/// <param name="DownGoesBy">the same for the part's axis down the side</param>
+/// <param name="AcrossTypedKey">the key of the typed value the part's axis across the top is read at, when it goes by none of the base's axes; null otherwise</param>
+/// <param name="DownTypedKey">the same for the part's axis down the side</param>
+public sealed record LinedUpPart(TableDefinition Table, PartWay Way, string? Times, Axis? AcrossGoesBy, Axis? DownGoesBy,
+    string? AcrossTypedKey = null, string? DownTypedKey = null);
+
+/// <summary>
+/// A recipe whose base table this ROM has, but which can't be worked out on it, and why.
+/// </summary>
+/// <param name="Reason">one sentence, like "Fuel Temp Comp's Coolant axis is in F, but Fuel Base's is in C."</param>
+public sealed record UnavailableCombinedTable(TableStack Recipe, TableDefinition Base, string Reason);
 
 /// <summary>
 /// A table that isn't stored in the ROM, but worked out from several that are: a base table,
@@ -26,27 +35,33 @@ public sealed record LinedUpPart(TableDefinition Table, PartWay Way, string? Tim
 /// A part can have different axes from the base table, and in another order. Each of its axes
 /// is lined up with the base axis that measures the same thing: the one that follows the same
 /// logged value, or, when either follows none, has the same name. Then its value at each base
-/// cell is worked out at that cell's axis values, between the part's cells around it.
+/// cell is worked out at that cell's axis values, between the part's cells around it. An axis
+/// that goes by none of the base's is read at a value typed in above the grid instead (see
+/// <see cref="TypedBox"/>), the same for every cell.
 /// </remarks>
-public sealed class CombinedTable(string name, TableDefinition baseTable, IReadOnlyList<LinedUpPart> parts)
+public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, IReadOnlyList<LinedUpPart> parts, IReadOnlyList<TypedBox> boxes)
 {
     /// <summary>
-    /// The key of the IAM among the typed-in values. It holds the IAM as a share of the
-    /// advance, from 0 to 1, whatever kind of ECU it is.
+    /// The recipe it's made from, as written.
     /// </summary>
-    public static readonly string IamKey = ValueKey(TableStacks.Iam);
+    public TableStack Recipe { get; } = recipe;
 
-    public string Name { get; } = name;
+    public string Name => Recipe.Name;
 
     public TableDefinition Base { get; } = baseTable;
 
     public IReadOnlyList<LinedUpPart> Parts { get; } = parts;
 
     /// <summary>
-    /// How it's worked out, in words, like "Base Timing + Advance × IAM. Changing a value
-    /// changes Base Timing."
+    /// The values typed in above its grid, in the order its parts are listed.
     /// </summary>
-    public string Description
+    public IReadOnlyList<TypedBox> Boxes { get; } = boxes;
+
+    /// <summary>
+    /// How it's worked out, as a sum, like "Base Timing + Advance × IAM", with ", worked out
+    /// from left to right" when there's more than one part.
+    /// </summary>
+    public string Formula
     {
         get
         {
@@ -59,7 +74,6 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             {
                 text.Append(", worked out from left to right");
             }
-            text.Append($". Changing a value changes {Base.Name}.");
             return text.ToString();
         }
     }
@@ -71,7 +85,7 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             case PartWay.Add:
                 return $"+ {part.Table.Name}";
             case PartWay.AddTimes:
-                return $"+ {part.Table.Name} × {part.Times}";
+                return $"+ {part.Table.Name} × {TypedBoxes.ValueName(part.Times!)}";
             case PartWay.Percent:
                 // It multiplies everything before it, so it mustn't read like adding.
                 return $"× (1 + {part.Table.Name} %)";
@@ -85,43 +99,25 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// <summary>
     /// Whether any part is added times the IAM, so the IAM changes what's shown.
     /// </summary>
-    public bool UsesIam
-    {
-        get
-        {
-            foreach (LinedUpPart part in Parts)
-            {
-                if (part.Way == PartWay.AddTimes && IsIam(part.Times))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
-    private static bool IsIam(string? timesName) => string.Equals(timesName, TableStacks.Iam, StringComparison.OrdinalIgnoreCase);
+    public bool UsesIam => TypedBoxes.Find(Boxes, TypedValueKeys.Iam) is not null;
 
     /// <summary>
-    /// The key of a typed-in value that an addTimes part is multiplied by, like "value:IAM".
-    /// Names are compared ignoring capitals, so "iam" is the same value.
+    /// The value a box is at: the one typed in, if any, or where the box starts. The IAM is a
+    /// share of the advance.
     /// </summary>
-    public static string ValueKey(string timesName) => "value:" + timesName;
-
-    /// <summary>
-    /// A typed-in value, found by its key ignoring capitals. One that hasn't been typed is 1:
-    /// for the IAM, that's all of the advance.
-    /// </summary>
-    public static double TypedValue(IReadOnlyDictionary<string, double> typedValues, string key)
+    /// <param name="typedValues">the values typed in, by key; keys are compared ignoring capitals</param>
+    public double ValueOf(IReadOnlyDictionary<string, double> typedValues, string key)
     {
         foreach (KeyValuePair<string, double> typed in typedValues)
         {
-            if (string.Equals(typed.Key, key, StringComparison.OrdinalIgnoreCase))
+            if (TypedValueKeys.Same(typed.Key, key))
             {
                 return typed.Value;
             }
         }
-        return 1;
+        TypedBox? box = TypedBoxes.Find(Boxes, key);
+        // Every key a part uses has a box, so this is only a fallback: all of it.
+        return box?.Start ?? 1;
     }
 
     /// <summary>
@@ -147,20 +143,14 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// The combined tables this ROM has: one for each recipe whose tables it has (the first
     /// name of each that it has), when they can be lined up.
     /// </summary>
-    /// <remarks>
-    /// For now, only recipes that can be shown without typing anything in but the IAM are kept:
-    /// every part's axes go by the base table's, and the only value a part is multiplied by is
-    /// the IAM.
-    /// </remarks>
-    /// <param name="leftOut">
-    /// why each recipe whose base table the ROM has was left out anyway, for the log: a user
-    /// whose own recipe doesn't show has something to go on. (Most ROMs haven't got the base
-    /// table of every recipe, so those aren't listed.)
+    /// <param name="unavailable">
+    /// the recipes whose base table the ROM has but which can't be worked out on it, each with
+    /// why. Most ROMs haven't got the base table of every recipe, so those aren't in either list.
     /// </param>
-    public static List<CombinedTable> FindAll(RomImage rom, IReadOnlyList<TableStack> stacks, out List<string> leftOut)
+    public static List<CombinedTable> FindAll(RomImage rom, IReadOnlyList<TableStack> stacks, out List<UnavailableCombinedTable> unavailable)
     {
         var found = new List<CombinedTable>();
-        leftOut = [];
+        unavailable = [];
         foreach (TableStack stack in stacks)
         {
             TableDefinition? baseTable = FirstTableCalled(rom, stack.Base);
@@ -173,10 +163,10 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             string? reason = LineUpParts(rom, stack, baseTable, parts);
             if (reason is not null)
             {
-                leftOut.Add($"{stack.Name}: {reason}");
+                unavailable.Add(new UnavailableCombinedTable(stack, baseTable, reason));
                 continue;
             }
-            found.Add(new CombinedTable(stack.Name, baseTable, parts));
+            found.Add(new CombinedTable(stack, baseTable, parts, TypedBoxes.For(rom, parts)));
         }
         return found;
     }
@@ -367,6 +357,7 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     {
         // One cell long, an axis is the same all along, so there's nothing to line up.
         Axis? across = null;
+        string? acrossTypedKey = null;
         if (table.SizeX > 1)
         {
             across = BaseAxisFor(baseTable, table.XAxis);
@@ -375,9 +366,14 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             {
                 return problem;
             }
+            if (across is null)
+            {
+                acrossTypedKey = TypedValueKeys.ForAxis(table.XAxis!);
+            }
         }
 
         Axis? down = null;
+        string? downTypedKey = null;
         if (table.SizeY > 1)
         {
             down = BaseAxisFor(baseTable, table.YAxis);
@@ -385,6 +381,10 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             if (problem is not null)
             {
                 return problem;
+            }
+            if (down is null)
+            {
+                downTypedKey = TypedValueKeys.ForAxis(table.YAxis!);
             }
         }
 
@@ -394,12 +394,7 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             return $"{table.Name}'s {table.XAxis!.Name} and {table.YAxis!.Name} axes both go by {baseTable.Name}'s {AxisWords(across)}.";
         }
 
-        if (part.Way == PartWay.AddTimes && !IsIam(part.Times))
-        {
-            return $"{table.Name} is added times {part.Times}, and only the IAM can be typed in for now.";
-        }
-
-        parts.Add(new LinedUpPart(table, part.Way, part.Times, across, down));
+        parts.Add(new LinedUpPart(table, part.Way, part.Times, across, down, acrossTypedKey, downTypedKey));
         return null;
     }
 
@@ -444,13 +439,14 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
 
     /// <summary>
     /// Why a part's axis can't go by <paramref name="baseAxis"/>, the base axis that follows
-    /// the same thing (null when none does), or null when it can.
+    /// the same thing, or be typed in when none does (<paramref name="baseAxis"/> is null). Null
+    /// when it can.
     /// </summary>
     private static string? WhyItCantGoBy(RomImage rom, TableDefinition baseTable, Axis? baseAxis, TableDefinition table, Axis? axis, int size)
     {
         if (baseAxis is null)
         {
-            return WhyItCantBeShownHere(rom, table, axis, size, baseTable);
+            return WhyItCantBeTypedIn(rom, table, axis, size);
         }
 
         // An axis is never typed in when the base has one following the same thing: if the
@@ -462,11 +458,11 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
         }
 
         int baseSize = ReferenceEquals(baseAxis, baseTable.XAxis) ? baseTable.SizeX : baseTable.SizeY;
-        if (NumbersAlong(rom, baseAxis, baseSize) is null)
+        if (NumbersAlong(rom, baseAxis, baseSize, fromFile: false) is null)
         {
             return LabelsArentNumbers(baseTable, baseAxis);
         }
-        if (NumbersAlong(rom, axis!, size) is null)
+        if (NumbersAlong(rom, axis!, size, fromFile: false) is null)
         {
             return LabelsArentNumbers(table, axis!);
         }
@@ -474,20 +470,21 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     }
 
     /// <summary>
-    /// Why a part's axis that goes by none of the base's can't be shown: it would need a value
-    /// typed in for it, which can't be done yet, or it couldn't even be typed in.
+    /// Why a part's axis that goes by none of the base's can't be read at a value typed in, or
+    /// null when it can. The box needs a name to go by, and numbers along the axis to read
+    /// between.
     /// </summary>
-    private static string WhyItCantBeShownHere(RomImage rom, TableDefinition table, Axis? axis, int size, TableDefinition baseTable)
+    private static string? WhyItCantBeTypedIn(RomImage rom, TableDefinition table, Axis? axis, int size)
     {
         if (axis is null || (!FollowsLoggedValue(axis) && string.IsNullOrWhiteSpace(axis.Name)))
         {
             return $"{table.Name}'s {AxisWords(axis)} doesn't say what it follows, so it can't be lined up or typed in.";
         }
-        if (NumbersAlong(rom, axis, size) is null)
+        if (NumbersAlong(rom, axis, size, fromFile: false) is null)
         {
             return LabelsArentNumbers(table, axis);
         }
-        return $"{table.Name}'s {AxisWords(axis)} goes by none of {baseTable.Name}'s axes, so it needs a value typed in, which can't be done yet.";
+        return null;
     }
 
     private static string LabelsArentNumbers(TableDefinition table, Axis axis) =>
@@ -549,11 +546,12 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// The numbers along an axis: its values stored in the ROM, or its fixed labels if they're
     /// all numbers, one for each cell. Null otherwise.
     /// </summary>
-    private static List<double>? NumbersAlong(RomImage rom, Axis axis, int size)
+    /// <param name="fromFile">true for the values in the file (as opened or last saved), false for them now</param>
+    internal static List<double>? NumbersAlong(RomImage rom, Axis axis, int size, bool fromFile)
     {
         if (axis.Values is not null)
         {
-            return rom.ReadAllValues(axis.Values);
+            return ReadAll(rom, axis.Values, fromFile);
         }
         if (axis.Labels is null || axis.Labels.Count < size)
         {
@@ -573,11 +571,56 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     }
 
     /// <summary>
+    /// An axis label without the leftovers of how it's stored: a float holds about 7
+    /// significant digits, so 20.1 comes out as 20.100000381469727, and a sum in a scaling
+    /// can leave 0.30000000000000004. Fixed labels are already as they read.
+    /// </summary>
+    /// <remarks>
+    /// Rounded to what the storage can hold, never to the axis's display format: that can be
+    /// coarser than the labels (0 and 0.4 shown as "0"), and would make two labels one.
+    /// </remarks>
+    internal static double LabelAsItReads(Axis axis, double label)
+    {
+        if (axis.Values is null || !double.IsFinite(label))
+        {
+            return label;
+        }
+        string significantDigits = axis.Values.Storage.IsFloat ? "G7" : "G15";
+        string text = label.ToString(significantDigits, CultureInfo.InvariantCulture);
+        return double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Every label of an axis as it reads (see <see cref="LabelAsItReads"/>), for finding
+    /// where a typed value falls: typing a label as it reads must land exactly on it.
+    /// </summary>
+    internal static List<double> LabelsAsTheyRead(Axis axis, List<double> labels)
+    {
+        var read = new List<double>();
+        foreach (double label in labels)
+        {
+            read.Add(LabelAsItReads(axis, label));
+        }
+        return read;
+    }
+
+    // Every value, from the file or as it is now.
+    private static List<double> ReadAll(RomImage rom, StoredValues values, bool fromFile)
+    {
+        if (fromFile)
+        {
+            return rom.ReadAllOriginalValues(values);
+        }
+        return rom.ReadAllValues(values);
+    }
+
+    /// <summary>
     /// How each base cell is shown: base × Factor + Added, with every part put together with
     /// it in turn. Row by row, like the base table's cells.
     /// </summary>
-    /// <param name="typedValues">the values typed in, by key (see <see cref="ValueKey"/>); one not there is 1</param>
-    public List<FactorAndAdded> ShownAs(RomImage rom, IReadOnlyDictionary<string, double> typedValues)
+    /// <param name="typedValues">the values typed in, by key (see <see cref="TypedValueKeys"/>); a box with none typed is at its start</param>
+    /// <param name="fromFile">true to work it out from the parts as they are in the file (as opened or last saved), for the changed marks</param>
+    public List<FactorAndAdded> ShownAs(RomImage rom, IReadOnlyDictionary<string, double> typedValues, bool fromFile = false)
     {
         int cellCount = Base.SizeX * Base.SizeY;
         var shownAs = new List<FactorAndAdded>();
@@ -588,14 +631,26 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
 
         foreach (LinedUpPart part in Parts)
         {
-            List<double> values = ValuesAtBaseCells(rom, part);
-            double times = part.Way == PartWay.AddTimes ? TypedValue(typedValues, ValueKey(part.Times!)) : 1;
+            List<double> values = ValuesAtBaseCells(rom, part, typedValues, fromFile);
+            double times = TimesValue(part, typedValues);
             for (int index = 0; index < cellCount; index++)
             {
                 shownAs[index] = WithPartPutTogether(shownAs[index], part.Way, values[index], times);
             }
         }
         return shownAs;
+    }
+
+    /// <summary>
+    /// For an addTimes part, the typed value it's multiplied by; 1 for any other.
+    /// </summary>
+    internal double TimesValue(LinedUpPart part, IReadOnlyDictionary<string, double> typedValues)
+    {
+        if (part.Way != PartWay.AddTimes)
+        {
+            return 1;
+        }
+        return ValueOf(typedValues, TypedValueKeys.ForValue(part.Times!));
     }
 
     /// <summary>
@@ -623,9 +678,10 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// <summary>
     /// The combined values: each base cell as it's shown (from <see cref="ShownAs"/>).
     /// </summary>
-    public List<double> Totals(RomImage rom, List<FactorAndAdded> shownAs)
+    /// <param name="fromFile">true to use the base's values in the file (as opened or last saved)</param>
+    public List<double> Totals(RomImage rom, List<FactorAndAdded> shownAs, bool fromFile = false)
     {
-        List<double> baseValues = rom.ReadAllValues(Base.Cells!);
+        List<double> baseValues = ReadAll(rom, Base.Cells!, fromFile);
         var totals = new List<double>();
         for (int index = 0; index < baseValues.Count; index++)
         {
@@ -638,12 +694,12 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// A part's value at each base cell, between the part's cells around it. Row by row, like
     /// the base table's cells.
     /// </summary>
-    private List<double> ValuesAtBaseCells(RomImage rom, LinedUpPart part)
+    internal List<double> ValuesAtBaseCells(RomImage rom, LinedUpPart part, IReadOnlyDictionary<string, double> typedValues, bool fromFile)
     {
         TableDefinition table = part.Table;
-        List<double> values = rom.ReadAllValues(table.Cells!);
-        List<double> columns = PlacesAlong(rom, table.XAxis, table.SizeX, part.AcrossGoesBy);
-        List<double> rows = PlacesAlong(rom, table.YAxis, table.SizeY, part.DownGoesBy);
+        List<double> values = ReadAll(rom, table.Cells!, fromFile);
+        List<double> columns = PlacesAlong(rom, table.XAxis, table.SizeX, part.AcrossGoesBy, part.AcrossTypedKey, typedValues, fromFile);
+        List<double> rows = PlacesAlong(rom, table.YAxis, table.SizeY, part.DownGoesBy, part.DownTypedKey, typedValues, fromFile);
 
         var atBaseCells = new List<double>();
         for (int index = 0; index < Base.SizeX * Base.SizeY; index++)
@@ -657,25 +713,34 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
     /// Where each base cell falls along one of a part's axes, counted in the part's cells (1.5
     /// is halfway between its second and third). Row by row, like the base table's cells.
     /// </summary>
-    /// <param name="baseAxis">the base axis the part's axis goes by; null when the part is one cell long that way</param>
-    private List<double> PlacesAlong(RomImage rom, Axis? partAxis, int partSize, Axis? baseAxis)
+    /// <param name="baseAxis">the base axis the part's axis goes by; null when it's typed in, or the part is one cell long that way</param>
+    /// <param name="typedKey">the key of the typed value the part's axis is read at; null when it goes by a base axis, or is one cell long</param>
+    private List<double> PlacesAlong(RomImage rom, Axis? partAxis, int partSize, Axis? baseAxis, string? typedKey,
+        IReadOnlyDictionary<string, double> typedValues, bool fromFile)
     {
         int cellCount = Base.SizeX * Base.SizeY;
         var places = new List<double>();
-        // One cell long, it's the same all along.
+        // One cell long, it's the same all along; typed in, it's at that value all along.
         if (baseAxis is null)
         {
+            double place = 0;
+            if (typedKey is not null)
+            {
+                // Lining up only types in axes that have numbers along them.
+                List<double> labels = LabelsAsTheyRead(partAxis!, NumbersAlong(rom, partAxis!, partSize, fromFile)!);
+                place = AxisPosition.Find(labels, ValueOf(typedValues, typedKey));
+            }
             for (int index = 0; index < cellCount; index++)
             {
-                places.Add(0);
+                places.Add(place);
             }
             return places;
         }
 
         bool baseAxisIsAcross = ReferenceEquals(baseAxis, Base.XAxis);
         // Lining up only keeps parts where both have numbers along them.
-        List<double> baseLabels = NumbersAlong(rom, baseAxis, baseAxisIsAcross ? Base.SizeX : Base.SizeY)!;
-        List<double> partLabels = NumbersAlong(rom, partAxis!, partSize)!;
+        List<double> baseLabels = NumbersAlong(rom, baseAxis, baseAxisIsAcross ? Base.SizeX : Base.SizeY, fromFile)!;
+        List<double> partLabels = NumbersAlong(rom, partAxis!, partSize, fromFile)!;
 
         for (int index = 0; index < cellCount; index++)
         {
@@ -684,5 +749,39 @@ public sealed class CombinedTable(string name, TableDefinition baseTable, IReadO
             places.Add(AxisPosition.Find(partLabels, label));
         }
         return places;
+    }
+
+    /// <summary>
+    /// The parts' axes read at this typed value that it's past the end of, in words like "Fuel
+    /// Temp Comp's Coolant axis (20 to 120)". There, the value at the axis's end is used.
+    /// </summary>
+    public List<string> AxesPastTheirEnds(RomImage rom, string key, double value)
+    {
+        var past = new List<string>();
+        foreach (LinedUpPart part in Parts)
+        {
+            if (part.AcrossTypedKey is not null && TypedValueKeys.Same(part.AcrossTypedKey, key))
+            {
+                AddIfPastTheEnd(rom, part.Table, part.Table.XAxis!, part.Table.SizeX, value, past);
+            }
+            if (part.DownTypedKey is not null && TypedValueKeys.Same(part.DownTypedKey, key))
+            {
+                AddIfPastTheEnd(rom, part.Table, part.Table.YAxis!, part.Table.SizeY, value, past);
+            }
+        }
+        return past;
+    }
+
+    private static void AddIfPastTheEnd(RomImage rom, TableDefinition table, Axis axis, int size, double value, List<string> past)
+    {
+        List<double> labels = NumbersAlong(rom, axis, size, fromFile: false)!;
+        // Compared as the ends read, so typing an end as it's shown (20.1 for a float stored as
+        // 20.100000381) isn't taken as past it.
+        double lowest = LabelAsItReads(axis, labels.Min());
+        double highest = LabelAsItReads(axis, labels.Max());
+        if (value < lowest || value > highest)
+        {
+            past.Add($"{table.Name}'s {AxisWords(axis)} ({TypedValueText.Number(lowest)} to {TypedValueText.Number(highest)})");
+        }
     }
 }

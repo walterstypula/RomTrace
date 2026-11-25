@@ -841,6 +841,17 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 #romTables details.modified .changed-mark,
 #romTables details.differs .differs-mark { display: inline; }
 #romTables .table-item.missing { color: var(--muted); font-style: italic; }
+/* A combined table this ROM can't work out is faded too, but has a small mark after its name,
+   so it isn't taken for one the other ROM hasn't got. */
+#romTables .table-item.unavailable { color: var(--muted); font-style: italic; }
+#romTables .unavailable-mark {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  font-style: normal;
+}
 
 /* A log in a list: when it was written, and under that how long it runs and how big it is. */
 .log-item {
@@ -895,7 +906,12 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 #tableInfo { flex-shrink: 8; font-size: 12px; }
 #selectionInfo, #viewButton { white-space: nowrap; }
 #editValue { width: 7em; }
-#iamValue { width: 5em; }
+
+/* A combined table's typed values, each a label, a box and Use, wrapping onto more rows when
+   there are many or the window is narrow. Under them, what the table is shown at. */
+.typed-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.typed-value input { width: 5em; }
+.shown-at { margin: 0 0 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 /* The one row of tools above the table, in groups with a line between them. */
 .table-toolbar { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }

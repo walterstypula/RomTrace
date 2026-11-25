@@ -3,12 +3,16 @@
 //
 // From RomTrace: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
-// coarseIncrement, compare, combined, iam, iamTop }. An axis is { name, units, labels, colours, editable, logParam }.
+// coarseIncrement, compare, combined, typedValues, shownAt, breakdown, recipe, recipeKind,
+// combinedNumber }. An axis is { name, units, labels, colours, editable, logParam }.
 // compare is the same table in the ROM being compared with (see romCompare.js).
-// combined is true for a table worked out from a base and other tables; then iam is the IAM
-// used, which the user can change, and iamTop its top value (16 or 1, by the ECU). Both are
-// null when no part of the table uses the IAM. Its cells are changed like any others;
-// RomTrace changes the base for them.
+// combined is true for a table worked out from a base and other tables. Then typedValues are
+// the values it's worked out at, which the user types in: { key, name, units, label, value,
+// min, max }, with min and max null when any number will do. shownAt is a sentence saying
+// which values it's shown at (null with none), and breakdown says for each cell how its total
+// is made. Its cells are changed like any others; RomTrace changes the base for them. Every
+// such change sends combinedNumber, so RomTrace can refuse it if the parts or typed values
+// changed meanwhile. For other tables these are all null.
 //
 // The grid itself is drawn by romGridDrawing.js; this file puts it on the page, and handles
 // picking and changing values.
@@ -36,6 +40,10 @@ let table = null;        // the last romTable message, or null when no table is 
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
 let dragging = false;    // the mouse button is down, picking cells
 let busy = false;        // RomTrace is opening a ROM, or waiting in an Open or Save As window
+// A combined table's typed-value boxes now on the page, by their values' keys and labels. They're
+// only made again when another set is needed, as that would lose what the user is typing.
+let typedBoxesSignature = "";
+let typedBoxInputs = new Map(); // a value's key → its text box
 
 // While RomTrace is busy, the table stays on show but can't be changed: a change would only
 // be made after the busy command, which may have opened another ROM.
@@ -58,8 +66,16 @@ function sendChange(type, fields) {
 export function renderRomTable(message) {
   // Another ROM can have a table of the same name, so the ROM must match too.
   const sameTable = table?.romNumber === message.romNumber && table?.name === message.name;
+  // A combined table's parts or typed values changed (in another tab, say): its totals are
+  // different now, so a number typed against the old ones mustn't be sent at the new ones.
+  const totalsChanged = sameTable && message.combined && table.combinedNumber !== message.combinedNumber;
   table = message;
   closeValueBox();
+  if (totalsChanged) {
+    closeTablePopups();
+    $("editValue").value = "";
+    $("editValue").blur();
+  }
 
   $("tableTitle").textContent = table.name;
   $("tableTitle").title = table.name; // a long name is cut short
@@ -73,17 +89,8 @@ export function renderRomTable(message) {
   $("gridHelp").hidden = isSwitch || !table.editable;
   // Graphs and the heat map are for a grid of values, not a switch's buttons.
   $("tableViewTools").hidden = isSwitch;
-  // A combined table with no part that uses the IAM has no IAM to change.
-  const usesIam = table.combined && table.iam !== null;
-  $("iamTools").hidden = !usesIam;
-  // Not while the user is typing a new one in it.
-  if (usesIam && document.activeElement !== $("iamValue")) {
-    $("iamValue").value = String(table.iam);
-  }
-  // A 16-bit ECU counts the IAM from 0 to 16, a 32-bit one from 0 to 1. RomTrace says which.
-  if (usesIam) {
-    $("iamValue").title = `The IAM, from 0 to ${table.iamTop}: ${table.iamTop} is all of the advance, 0 none`;
-  }
+  showTypedValues();
+  showShownAt();
   // A table just opened: ask the logger to tick what its axes follow, so it can show where
   // the car is.
   if (!sameTable) {
@@ -124,7 +131,8 @@ export function clearRomTable() {
   closeTablePopups();
   $("editTools").hidden = true;
   $("gridHelp").hidden = true;
-  $("iamTools").hidden = true;
+  showTypedValues();
+  showShownAt();
   $("tableViewTools").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
@@ -159,6 +167,104 @@ function valuesToFollow() {
     if (axis?.logParam) values.push({ id: axis.logParam, name: axis.name, units: axis.units });
   }
   return values;
+}
+
+// ---- A combined table's typed values ----
+
+// One box above the grid for each value a combined table is worked out at, like the IAM or a
+// coolant temperature. None for any other table, or for a combined table that needs none.
+function showTypedValues() {
+  const values = table?.combined ? table.typedValues ?? [] : [];
+  $("typedValues").hidden = values.length === 0;
+
+  const signature = values.map(value => `${value.key}\t${value.label}\t${value.units}`).join("\n");
+  if (signature !== typedBoxesSignature) {
+    typedBoxesSignature = signature;
+    makeTypedBoxes(values);
+  }
+
+  for (const value of values) {
+    const input = typedBoxInputs.get(value.key);
+    // Not while the user is typing a new one in it.
+    if (document.activeElement !== input) input.value = String(value.value);
+    input.title = describeRange(value);
+  }
+}
+
+// A label, a text box and a Use button for each value. Enter in the box does what Use does.
+function makeTypedBoxes(values) {
+  typedBoxInputs = new Map();
+  const boxes = [];
+  values.forEach((value, number) => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.id = `typedValue${number}`;
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") sendTypedValue(value.key, input);
+    });
+
+    const label = document.createElement("label");
+    label.htmlFor = input.id;
+    label.textContent = value.units ? `${value.label} (${value.units})` : value.label;
+
+    const use = document.createElement("button");
+    use.type = "button";
+    use.textContent = "Use";
+    use.setAttribute("aria-label", `Use this ${value.name}`);
+    // Some browsers move the focus to a button as it's pressed, which would leave the box and
+    // put the old value back before the click reads what was typed. So the box keeps it.
+    use.addEventListener("mousedown", event => event.preventDefault());
+    use.onclick = () => sendTypedValue(value.key, input);
+
+    // Left, or after Use, the box shows the value the table is worked out at. A number
+    // RomTrace refuses isn't kept: its message says why.
+    input.addEventListener("blur", event => {
+      // Tabbing to its own Use button keeps what was typed, so Space or Enter there sends it.
+      if (event.relatedTarget === use) return;
+      putBackValueInUse(value.key, input);
+    });
+    // Tabbing on past Use without pressing it puts the value in use back too.
+    use.addEventListener("blur", () => putBackValueInUse(value.key, input));
+
+    const box = document.createElement("div");
+    box.className = "typed-value";
+    box.append(label, input, use);
+    boxes.push(box);
+    typedBoxInputs.set(value.key, input);
+  });
+  $("typedValues").replaceChildren(...boxes);
+}
+
+// e.g. "From 0 to 16". The IAM's range depends on the ECU; most other values take any number.
+function describeRange(value) {
+  if (value.min === null || value.max === null) return "";
+  return `From ${value.min} to ${value.max}`;
+}
+
+// RomTrace checks the range, and says so if the number is outside it. The box is left, so the
+// tables drawn after keep it up to date. Not a number: it stays, to be put right.
+function sendTypedValue(key, input) {
+  const number = numberOrSayWhy(input.value);
+  if (number === null) return;
+  input.blur();
+  sendChange("rom.setTypedValue", { key, amount: number });
+}
+
+// Fills a typed-value box with the value the open table is worked out at.
+function putBackValueInUse(key, input) {
+  const values = table?.typedValues ?? [];
+  for (const value of values) {
+    if (value.key === key) input.value = String(value.value);
+  }
+}
+
+// Says which typed values a combined table is shown at, so nobody takes it for the whole
+// picture.
+function showShownAt() {
+  const text = table?.combined ? table.shownAt : null;
+  $("shownAt").hidden = !text;
+  $("shownAt").textContent = text ?? "";
 }
 
 // ---- Drawing ----
@@ -333,7 +439,11 @@ function sendEdit(type, fields) {
     sayWhyItCantChange();
     return;
   }
-  sendChange(type, { table: table.name, part: selection.part, indexes: selectedIndexes(), ...fields });
+  const change = { table: table.name, part: selection.part, indexes: selectedIndexes(), ...fields };
+  // A combined table's totals depend on its parts and typed values, so RomTrace checks they're
+  // still the ones these cells were seen with.
+  if (table.combined) change.combinedNumber = table.combinedNumber;
+  sendChange(type, change);
 }
 
 function sayWaitUntilFinished() {
@@ -716,14 +826,6 @@ export function setUpRomGrid() {
     const number = toolbarNumber();
     if (number !== null) sendEdit("rom.multiply", { amount: number });
   };
-
-  $("setIam").onclick = () => {
-    const number = numberOrSayWhy($("iamValue").value);
-    if (number !== null) sendChange("rom.setIam", { amount: number });
-  };
-  $("iamValue").addEventListener("keydown", event => {
-    if (event.key === "Enter") $("setIam").click();
-  });
 
   $("copySelection").onclick = () => copyFromCompare(false);
   $("copyTable").onclick = () => copyFromCompare(true);

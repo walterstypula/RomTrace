@@ -256,36 +256,54 @@ to copy cells:
 - **Exactly** copies each value to the same place, and a whole table takes the other axes too.
   Only for tables of the same size.
 
-Tables in the **Combined** category are what the ECU really uses, worked out from a base table
-and other tables put together with it. Built in are Subaru's total timing, cruise and
-non-cruise: base timing + the knock correction advance × IAM. Each other table is worked out at
-the base table's axis values, so they needn't have the same axes: each of its axes is matched
-with the base axis that follows the same logged value (or, when either follows none, has the
-same name), and their units must match. Change a combined table's cells like any other: the
-base table changes so the total is what you typed, and the other tables stay as they are. A
-cell where another table multiplies by less than 0.1 can't be changed that way, as it would
-take a huge base value; the status says how many, and which table changed. Tables stored in
-the same place in the ROM can't be combined. Its axes are the base table's, changed there. It
-isn't compared with, or copied from, another ROM. **IAM**, above the grid of one with a part
-times the IAM, starts at all of the advance. A 16-bit ECU counts it from 0 to 16, and a 32-bit
-one (or one whose definition doesn't say) from 0 to 1: type 8 or 0.5 and click **Use** to see
-the timing with half the advance. It's kept as that share, so opening a ROM of the other kind
-shows the same share on its own scale.
+Tables in the **Combined** category, at the top of the list, are what the ECU really uses,
+worked out from a base table and other tables put together with it. Built in are Subaru's total
+timing, cruise and non-cruise: base timing + the knock correction advance × IAM. Each other
+table is worked out at the base table's axis values, so they needn't have the same axes: each
+of its axes is matched with the base axis that follows the same logged value (or, when either
+follows none, has the same name), and their units must match. Change a combined table's cells
+like any other: the base table changes so the total is what you typed, and the other tables
+stay as they are. The status says which table changed, and the typed values it was worked out
+at. A cell where another table multiplies by less than 0.1 can't be changed that way, as it
+would take a huge base value; the status says how many. Tables stored in the same place in the
+ROM can't be combined. Its axes are the base table's, changed there. It isn't compared with,
+or copied from, another ROM. A cell is marked changed when its total differs from the file's,
+so a change to any of its tables, or to the base table's axes, marks it.
+
+Some values are typed in, in boxes above the grid, and the line under them says what the table
+is shown at, like "Shown at IAM 16 and Coolant 90 C.":
+
+- **IAM**, for a part times the IAM, starts at all of the advance. A 16-bit ECU counts it from
+  0 to 16, and a 32-bit one (or one whose definition doesn't say) from 0 to 1: 8 or 0.5 shows
+  the timing with half the advance. It's kept as that share, so opening a ROM of the other kind
+  shows the same share on its own scale.
+- Any other value a part is times, which starts at 1.
+- An axis of another table that the base table hasn't got, like coolant temperature or gear.
+  It starts where that table does least (on a tie, the highest value, so a warm engine).
+  Past either end of the axis, the end's value is used, and the status says so.
+
+Parts that follow the same thing share one box. The values are only typed in, never taken from
+the log, and they're kept for every ROM opened until RomTrace stops. Hovering a cell shows how
+its total is made, like "Base Timing 12.1 + Advance 4.20 × IAM 16 = 16.3", and the **i** says
+how the table is worked out and what each box is at.
+
+A combined table whose base table this ROM has, but which it can't work out (a table it hasn't
+got, units that differ, and so on), is listed faded after the others, marked "can't be worked
+out"; hover over it, or click it, to see why.
 
 Add your own in `~\.romtrace\table-stacks.json`; it's read when a ROM is opened. Each has a
 base and its parts, each a list of table names: the first one the ROM has is used. The parts
 are applied in the order listed, left to right, each in one of four ways:
 
 - `add` adds its value, like a timing compensation in degrees.
-- `addTimes` adds its value times a value named in `times`. For now that can only be `IAM`.
+- `addTimes` adds its value times a value named in `times`, like `IAM`, typed in above the grid.
 - `percent` multiplies by 1 + its value ÷ 100, like most fuel compensations.
 - `multiply` multiplies by its value, for a table that is already a factor, like 1.05.
 
-One with the same name as a built-in one (ignoring capitals) replaces it. One that can't be
-worked out on the open ROM, such as one with an axis the base table hasn't got, isn't shown, and
-RomTrace's own log says why. An older file, with no `formatVersion` and `advance` instead of
-`parts`, still works: base + advance × IAM. A file from a newer RomTrace isn't read: only the
-built-in ones are shown, and the status says so. The names here are made up:
+One with the same name as a built-in one (ignoring capitals) replaces it. One whose base table
+the open ROM hasn't got isn't listed. An older file, with no `formatVersion` and `advance`
+instead of `parts`, still works: base + advance × IAM. A file from a newer RomTrace isn't read:
+only the built-in ones are shown, and the status says so. The names here are made up:
 
 ```json
 {
@@ -549,6 +567,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `TableInterpolation.cs`     | Works out a table's value between its cells.                         |
 | `TableStacks.cs`            | The recipes for combined tables, and reading `table-stacks.json`.    |
 | `CombinedTable.cs`          | A combined table: a base table with its parts put together, worked out from the ROM. |
+| `TypedValues.cs`            | The values typed in above a combined table: their keys, and where each starts. |
+| `CombinedTableText.cs`      | A combined table's boxes, "Shown at" line, hover text and description, for the page. |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
 | `EcuKind.cs`                | Whether the ECU is 16-bit or 32-bit, from the definition's memModel. |

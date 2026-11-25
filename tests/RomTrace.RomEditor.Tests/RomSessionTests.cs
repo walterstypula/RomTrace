@@ -293,8 +293,10 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal(["0.50", "1.00", "1.50"], table.X!.Labels);
         Assert.Equal((0.2, 2.0), (table.FineIncrement, table.CoarseIncrement));
         Assert.Empty(table.Changed);
-        Assert.False(table.Combined); // so the page shows the compare tools, not the IAM
-        Assert.Null(table.Iam);
+        Assert.False(table.Combined); // so the page shows the compare tools, not the typed values
+        Assert.Null(table.TypedValues);
+        Assert.Null(table.Breakdown);
+        Assert.Null(table.CombinedNumber);
     }
 
     [Fact]
