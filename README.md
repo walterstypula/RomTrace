@@ -208,6 +208,8 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
    one you opened stays as it was. After saving, Undo starts again from the saved file.
    Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum (the definition's
    memModel says which kind it is), so your flashing tool must.
+   Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by
+   RomTrace yet.
 
 While live values are coming in (from the Logger tab), the open table shows where the car is:
 a ring around the nearest cell, and a line through where it's been, which fades over half a

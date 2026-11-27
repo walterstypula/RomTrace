@@ -3,6 +3,8 @@
 What's planned for RomTrace, what's being built, and what's done. The product manager keeps
 this file; the architect adds the **Design** part of each entry. See AGENTS.md.
 
+It starts from ROM editing: logging, profiles and plugins came before it, and aren't listed.
+
 Each entry looks like this:
 
 ```
@@ -524,6 +526,70 @@ today's page can show.
 
 ## Planned
 
+### Check saving against real ROMs
+
+Next, before "Compare and copy combined tables": there are release packages now, combined
+tables add more ways to write the base table, and the check needs the user's ROMs and almost
+no code.
+
+**The problem.** ROM saving has only been tested with a made-up ROM. Before anyone flashes a
+ROM saved by RomTrace, it must be shown not to change a single byte it shouldn't, or break a
+checksum, on real ROMs: a wrong ROM can hurt an engine.
+
+**Done means.**
+- At least one ROM from a 16-bit ECU and one from a 32-bit ECU are checked.
+- For at least one real ROM of each 32-bit ECU family the user has, opening it says the
+  checksums are all good.
+- (Built.) A 16-bit ROM's checksums are never checked or fixed, as in RomRaider. Opening and
+  saving one says: "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum.
+  Your flashing tool must." It never says "no checksum table" or "its checksums couldn't be
+  fixed".
+- (Built.) A "Checksum Fix" table in a 16-bit definition is ignored (not fixed, and still
+  shown read only, as today), and the message when the ROM is opened says so.
+- Saved unchanged, each one's bytes match the original exactly (on a 32-bit ROM, when its
+  checksums were good when it was opened).
+- For each, a ROM saved with a change has only that table's bytes (and, on a 32-bit ROM, the
+  checksum table's) different from the original.
+- For each, the same one-cell change made in RomRaider and in RomTrace gives saved files that
+  match byte for byte. (Only the right bytes differing doesn't catch a wrong value written
+  into them: a wrong scaling, byte order or storage type.)
+- A test, off unless switched on, reads the real ROMs from a folder outside the repository
+  and checks that each one saved unchanged matches the original, and that each change
+  matches the file RomRaider saved with it. It skips itself when the folder isn't set, and is
+  run again after any change to saving.
+- On the 16-bit ROM, what RomTrace says about its checksums when it's opened and saved is
+  true, and the flashing tool accepts the saved file without saying a checksum is wrong.
+- No real ROMs go in the repository. Real ROMs, their definitions and the results of the check
+  (byte comparisons, notes, screenshots) stay outside the repository and the test data.
+- This is done before anyone flashes a ROM saved by RomTrace.
+
+**Questions.**
+1. *Should RomTrace check or fix a 16-bit ECU's checksum?*
+   **Answer:** "Yes, same as RomRaider": RomTrace never checks or fixes a 16-bit ECU's
+   checksum, and never runs the 32-bit sum on one. A "Checksum Fix" table in a 16-bit
+   definition is ignored, and RomTrace says so. The flashing tool must fix it.
+
+**Design.** No new code is needed for the check itself, apart from the opt-in test in Done
+means.
+
+The 16-bit checksum rule is built (2026-11-24): a 16-bit ROM's checksums are never checked or
+fixed, and it says so. The check confirms that's true: the flashing tool takes the saved
+16-bit file. (Why not go by `checksumModule`: it's an EcuFlash field that RomRaider doesn't
+use and most definitions leave out, so its absence doesn't mean "no checksum". The "Checksum
+Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on top.)
+
+*The opt-in test.*
+- It runs only when an environment variable names the folder of real ROMs, outside the
+  repository, and skips itself otherwise.
+- Beside each file saved by RomRaider is a small file the user writes, kept outside the
+  repository too, naming the table, the cell and the value typed. The test makes the same
+  change in RomTrace and compares the two saved files byte for byte.
+- It writes its own saved files to a temporary folder, never into the ROM folder.
+- RomRaider may round a typed value to a different stored value than RomTrace does, so a
+  mismatch is looked into first, not taken as a RomTrace bug straight away.
+- It's the one exception to "tests run without the user's own files". As it's skipped unless
+  switched on, `dotnet test` still runs with no user files.
+
 ### Compare and copy combined tables
 
 **The problem.** Combined tables (like total timing) are what the ECU really uses, so they're
@@ -658,78 +724,85 @@ per state, not once per use.
   `EcuKind`, as `OpenRomInfo` does. This line isn't only for combined tables, so it can be
   built first, with the IAM fix.
 
-### Check saving against real ROMs
+### Try the file windows on a real Mac and a real Linux desktop
 
-**The problem.** ROM saving has only been tested with a made-up ROM. Before anyone flashes a
-ROM saved by RomTrace, it must be shown not to change a single byte it shouldn't, or break a
-checksum, on real ROMs: a wrong ROM can hurt an engine.
+**The problem.** The macOS and Linux Open, Save and folder windows were built and committed
+(2026-11-14), but have only been tested in code, never on a real Mac or a real Linux desktop.
+Someone opening or saving a ROM there must get the computer's own window, or a plain way to
+type the path.
 
 **Done means.**
-- At least one ROM from a 16-bit ECU and one from a 32-bit ECU are checked.
-- For at least one real ROM of each 32-bit ECU family the user has, opening it says the
-  checksums are all good.
-- A 16-bit ROM's checksums are never checked or fixed, as in RomRaider. Opening and saving one
-  says: "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing
-  tool must." It never says "no checksum table" or "its checksums couldn't be fixed".
-- A "Checksum Fix" table in a 16-bit definition is ignored (not fixed, and still shown read
-  only, as today), and the message when the ROM is opened says so.
-- Saved unchanged, each one's bytes match the original exactly (on a 32-bit ROM, when its
-  checksums were good when it was opened).
-- For each, a ROM saved with a change has only that table's bytes (and, on a 32-bit ROM, the
-  checksum table's) different from the original.
-- On the 16-bit ROM, what RomTrace says about its checksums when it's opened and saved is
-  true, and the flashing tool accepts the saved file without saying a checksum is wrong.
-- No real ROMs go in the repository. Real ROMs, their definitions and the results of the check
-  (byte comparisons, notes, screenshots) stay outside the repository and the test data.
-- This is done before anyone flashes a ROM saved by RomTrace.
+- On a real Mac, from a release package: **Open ROM...**, **Save as...**, **Compare with...**
+  and **Browse...** in Settings each show the Mac's own window, and what's picked is used.
+- On Ubuntu with GNOME, from the Linux release package: the same, through the desktop's own
+  windows.
+- Cancelling a window leaves everything as it was, with no error.
+- Saving over a file that's there: if the window asks to replace it, RomTrace still doesn't
+  overwrite it, and says so.
+- Started over SSH, or on Linux with no desktop or no file chooser portal, RomTrace asks for
+  the path to be typed, and its application log says why.
+- What was found (which systems and versions were tried) is noted in this entry; anything
+  that doesn't work becomes a fix.
+
+**Left out.** Other Linux desktops, like KDE; the other kind of Mac (Intel or Apple Silicon)
+from the one the user has.
 
 **Questions.**
-1. *Should RomTrace check or fix a 16-bit ECU's checksum?*
-   **Answer:** "Yes, same as RomRaider": RomTrace never checks or fixes a 16-bit ECU's
-   checksum, and never runs the 32-bit sum on one. A "Checksum Fix" table in a 16-bit
-   definition is ignored, and RomTrace says so. The flashing tool must fix it.
+1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
+   you have) and one Linux desktop, Ubuntu with GNOME being the most common.
+   **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
 
-**Design.** No new code is needed for the check itself; a test that reads a real ROM from a
-folder the user names, outside the repository, can be added if wanted, and skips itself when
-the folder isn't there.
+### Simplifications from a fresh architecture review
 
-Before the check, one back-end change in `RomImage.cs` and `RomSession.cs`, using the ECU's
-kind from "Combine tables to see them work together" (built with its IAM fix):
-- Today the Subaru checksum is fixed through the definition's tables whose names start with
-  "Checksum Fix", as RomRaider does. Only 32-bit definitions have one. A 16-bit ROM opens with
-  "no checksum table" and saves with "its checksums couldn't be fixed".
-- **The rule:** checksums are checked and fixed when the definition has a "Checksum Fix" table
-  and the ECU isn't known to be 16-bit. So a 32-bit ECU, and one RomTrace can't tell, keep
-  today's behaviour.
-- **On a 16-bit ECU**, RomTrace never checks or fixes a checksum, and never runs the 32-bit
-  sum. RomRaider fixes checksums only through "Checksum Fix" tables, and no 16-bit definition
-  has one. A "Checksum Fix" table in a 16-bit definition is not fixed, and is still shown read
-  only, as today. The open status says so. When the ROM is opened and saved, its details say:
-  "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool
-  must."
-- New `ChecksumStatus.NotForThisEcu`, for every 16-bit ROM, so the page and the save message
-  tell it apart from `NoTable`.
-- **How saving learns the kind:** `RomImage`'s constructor takes the `EcuKind`, as `Unknown`
-  when it isn't given, so tests and other callers keep today's behaviour. `RomSession` passes
-  it where it makes the ROM. `RomImage` already picks its checksum tables for both
-  `CheckChecksums` and `SaveAs`, so that's the one place the rule goes: on a 16-bit ROM it
-  picks none and reports `NotForThisEcu`. This is plainer than filtering the tables in
-  `RomSession`, which would also take the table out of the list.
-- **Why not `checksumModule`.** It's an EcuFlash field (the value is always `subarudbw`).
-  RomRaider's own code doesn't use it, and most definitions leave it out: it's in only 11 of
-  the RomRaider definition files, and in EcuFlash only on SH ECUs, many of which don't have it
-  either. So no `checksumModule` doesn't mean "no checksum". The "Checksum Fix" table is what
-  RomRaider goes by, and the kind is the safety check on top.
-- **Tests** (made-up data):
-  - A 16-bit test definition with a "Checksum Fix" table: edited and saved, the table's bytes
-    are unchanged and the report is `NotForThisEcu`.
-  - The same ROM and edit with a 32-bit `memModel`, and with none: the checksums are fixed,
-    as today.
-  - A 16-bit ROM with no checksum table: `NotForThisEcu`, not `NoTable`.
+**The problem.** An architecture review suggested small simplifications to the code, to keep
+it easy to read. They were never made, and aren't written down in the repository or the
+commit history, so they can't be planned yet. After "Check saving against real ROMs", the
+architect does a fresh review for simplicity, and this entry is planned from that.
 
-The check then confirms that message is true: the flashing tool takes the saved 16-bit file.
+**Done means.**
+- Each simplification is made with no change in behaviour, and all the tests pass.
+- (The list is filled in from the architect's fresh review.)
+
+**Questions.**
+1. *Do you still want the six simplifications, and what were they?* I couldn't find them in
+   the repository or in `git log`. Recommendation: if you have the review's list, add it here
+   and do them as one small change each, after "Check saving against real ROMs"; if not, ask
+   the architect for a fresh review of the code and plan from that.
+   **Answer:** Keep this entry as a placeholder. After the real-ROM check, the architect does
+   a fresh review for simplicity, and the plan comes from that.
 
 ## Done
+
+### The Analyze page
+
+Done 2026-11-15 (built 2026-11-09; fixes and made easier to use up to 2026-11-15).
+
+**The problem.** After a drive or a day of pulls, the user wants to look back through a log:
+find the pulls, the knocks and the boost spikes, and see where in the rpm and load they
+happened, without scrolling through a CSV file.
+
+**Done means.**
+- The **Analyze** page lists the logs in the log folder, newest first, with when each was
+  written, how long it runs and how big it is. One too big to read (over 10 MB) is greyed out.
+- Picking one lists its pulls, knocks and boost spikes, and shows its top boost, peak rpm,
+  worst knock correction, and how many knocks and pulls it has. Clicking the top boost, peak
+  rpm or worst knock correction shows where it happened.
+- **Timeline**: the values on one time axis; hover to read, scroll to zoom, drag to move,
+  values added or removed at the top. Clicking a place offers to play the log from there on
+  the ROM table.
+- **Grid**: rows sorted into cells by two values (engine speed and load to begin with),
+  showing the average, lowest or highest of a third, or the number of samples; only above a
+  throttle opening, or with a warm engine, if wanted. Cells with fewer than 5 samples are
+  faded. Clicking a cell marks on the timeline when the log was in it.
+- **Compare pulls**: two pulls drawn over each other, lined up by engine speed.
+- Clicking a pull, knock or spike shows it in every view.
+- It works without `logger.json`; only playing from the timeline needs it.
+
+**Left out.**
+- It hasn't been tried with the user's own real logs yet, only with made-up ones and the
+  simulator. Whether the pull, knock and spike rules find what the user would call a pull,
+  a knock or a spike is still to be checked.
+- Logs over 10 MB.
 
 ### ROM editing
 
