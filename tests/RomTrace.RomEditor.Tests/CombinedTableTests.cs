@@ -318,7 +318,7 @@ public sealed class CombinedTableTests : IDisposable
             """);
 
         var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
-        Assert.Equal($"\"Both\" in {path} has both \"advance\" and \"parts\". Give it one or the other.", error.Message);
+        Assert.Equal($"\"Both\" in {Path.GetFileName(path)} has both \"advance\" and \"parts\". Give it one or the other.", error.Message);
     }
 
     [Fact]
@@ -329,7 +329,7 @@ public sealed class CombinedTableTests : IDisposable
             """);
 
         var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
-        Assert.Equal($"{path} was written by a newer RomTrace (format version 3), so only the built-in combined tables are shown.", error.Message);
+        Assert.Equal($"{Path.GetFileName(path)} was written by a newer RomTrace (format version 3), so only the built-in combined tables are shown.", error.Message);
     }
 
     [Fact]
@@ -397,7 +397,9 @@ public sealed class CombinedTableTests : IDisposable
         string path = StacksFile(json);
 
         var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
-        Assert.Contains(path, error.Message);
+        // Only the file is named, not the folder it's in.
+        Assert.Contains(Path.GetFileName(path), error.Message);
+        Assert.DoesNotContain(Path.GetDirectoryName(path)!, error.Message);
     }
 
     // Parts hold lists, which records compare by reference, so their names are compared here.

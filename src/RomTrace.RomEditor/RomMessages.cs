@@ -30,6 +30,17 @@ namespace RomTrace.RomEditor;
 /// key in <see cref="RomTableMessage.TypedValues"/>, on the open ROM's own scale. The IAM goes
 /// from 0 to 16 on a 16-bit ECU, and from 0 to 1 otherwise; any other value takes any number. It's
 /// kept for every ROM opened after, until RomTrace stops.</item>
+/// <item>rom.checkCombined (Recipe, OldName, CheckId): check a recipe being made in the builder
+/// against the open ROM, and answer with a <see cref="RomCombinedCheckMessage"/> carrying the same
+/// CheckId. It changes nothing. OldName is the name of the combined table being changed, or null
+/// for a new one.</item>
+/// <item>rom.saveCombined (Recipe, OldName): check the recipe again, save it, and show it. With no
+/// OldName it's a new one. The user's own one under a new name is renamed. A built-in one under its
+/// own name is saved as the user's copy, used instead of it; under a new name, as a new one of the
+/// user's own, and the built-in one stays as it is.</item>
+/// <item>rom.removeCombined (Table): remove the user's own combined table, or their copy of a
+/// built-in one (which brings the built-in one back). A built-in one can't be removed. The ROM
+/// isn't changed.</item>
 /// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
 /// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
 /// those windows, one at a time and without holding up the rest of RomTrace.</item>
@@ -67,7 +78,10 @@ public sealed record RomCommand(
     string? Folder = null,
     string? PickId = null,
     string? Key = null,
-    int? CombinedNumber = null);
+    int? CombinedNumber = null,
+    RecipeInfo? Recipe = null,
+    string? OldName = null,
+    string? CheckId = null);
 
 /// <summary>
 /// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
@@ -87,7 +101,10 @@ public sealed record RomStateMessage(
     bool CanUndo,
     bool CanRedo,
     bool Busy,                              // opening a ROM, or waiting in one of those windows; wait before sending more
-    string Status)                          // a line of text about what's going on
+    string Status,                          // a line of text about what's going on
+    // The recipes whose base table the open ROM hasn't got, each with why, for the builder's
+    // list. They aren't in Tables. Empty with no ROM open.
+    IReadOnlyList<OtherRecipeInfo> OtherRecipes)
     : RomMessage("romState");
 
 /// <summary>
@@ -139,6 +156,33 @@ public sealed record RecipeInfo(string Name, IReadOnlyList<string> Base, IReadOn
 /// <param name="Way">"add", "addTimes", "percent" or "multiply"</param>
 /// <param name="Times">for addTimes, the name of the value typed in, like "IAM"; null for the other ways</param>
 public sealed record RecipePartInfo(IReadOnlyList<string> Tables, string Way, string? Times);
+
+/// <summary>
+/// A recipe whose base table the open ROM hasn't got, so it isn't in the table list.
+/// </summary>
+/// <param name="RecipeKind">"builtIn", "changedBuiltIn" (the user's copy of a built-in one) or "own"</param>
+/// <param name="Reason">why it can't be worked out here, like "This ROM hasn't got Fuel Base."</param>
+public sealed record OtherRecipeInfo(string Name, RecipeInfo Recipe, string RecipeKind, string Reason);
+
+/// <summary>
+/// The answer to rom.checkCombined: what the recipe being made in the builder would be on the open
+/// ROM. Every open page hears this, so CheckId says which request it answers.
+/// </summary>
+/// <param name="Problems">what's wrong with it, each in one sentence; empty when it can be saved</param>
+/// <param name="Parts">for each part, in order, the table used and what it follows; empty when the tables can't be lined up</param>
+/// <param name="TypedValues">the boxes it would have above its grid; empty when the tables can't be lined up</param>
+/// <param name="Preview">the table as it would be shown, or null when there are problems</param>
+public sealed record RomCombinedCheckMessage(string? CheckId, IReadOnlyList<string> Problems, IReadOnlyList<CheckedPartInfo> Parts,
+    IReadOnlyList<TypedValueInfo> TypedValues, RomTableMessage? Preview)
+    : RomMessage("romCombinedCheck");
+
+/// <summary>
+/// One part of a recipe being checked, as it lines up on the open ROM.
+/// </summary>
+/// <param name="Table">the ROM's table used for it: the first of its names the ROM has</param>
+/// <param name="Units">its values' units</param>
+/// <param name="Follows">what it's read at, in plain words, like "Engine Speed and Engine Load, like the base" or "Coolant Temp, typed in"</param>
+public sealed record CheckedPartInfo(string Table, string Units, string Follows);
 
 /// <summary>
 /// A value typed in above a combined table's grid, that it's worked out at.

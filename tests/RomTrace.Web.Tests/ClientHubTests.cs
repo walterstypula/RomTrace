@@ -138,6 +138,42 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CheckingACombinedTable_ReadsTheRecipeAsThePageSendsIt()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // The names are made up. With no ROM open it can't be checked, but the recipe was read:
+        // without it, the answer would say the command has none.
+        await SendAsync(socket, JsonSerializer.Serialize(new
+        {
+            type = "rom.checkCombined",
+            checkId = "check 1",
+            recipe = new { name = "My Total", @base = new[] { "My Base" }, parts = new[] { new { tables = new[] { "My Comp" }, way = "add", times = (string?)null } } },
+        }));
+
+        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
+        Assert.Equal("check 1", answer.RootElement.GetProperty("checkId").GetString());
+        Assert.Equal("Open a ROM first.", answer.RootElement.GetProperty("problems")[0].GetString());
+        Assert.Equal(JsonValueKind.Null, answer.RootElement.GetProperty("preview").ValueKind);
+        using JsonDocument state = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal(0, state.RootElement.GetProperty("otherRecipes").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task RemovingACombinedTable_WithNoFileForThem_IsRefused()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.removeCombined", table = "My Total" }));
+
+        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("RomTrace has no folder to keep combined tables in, so it couldn't be saved.", error.RootElement.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task PickingAFolder_AnswersWithTheSamePickId()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RomTrace.Core\RomTrace.Core.csproj" />
+    <ProjectReference Include="..\RomTrace.Profiles\RomTrace.Profiles.csproj" />
     <ProjectReference Include="..\RomTrace.Trace\RomTrace.Trace.csproj" />
   </ItemGroup>
 

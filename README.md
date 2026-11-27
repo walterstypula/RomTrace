@@ -323,6 +323,15 @@ only the built-in ones are shown, and the status says so. The names here are mad
 }
 ```
 
+When RomTrace saves or removes a combined table itself, it reads the file again first, so
+changes made by hand meanwhile are kept, then writes the whole file as version 2, every one
+with `parts`. Anything else in the file is not kept, and it's laid out afresh. Before it
+writes over an older file (one with no `formatVersion`), it keeps a copy of it as
+`table-stacks.json.bak`, or, if that's there already, as `table-stacks.json.2.bak`, `.3.bak`
+and so on. It never saves over a file it can't read: it says why and leaves it as it is. A
+built-in one can't be removed; your changed copy of one can, and the built-in one comes back.
+Removing a combined table never changes the ROM.
+
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
 
@@ -498,7 +507,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-------------------|------------------------------------------------------------------------|
 | `RomTrace.Core`   | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
 | `RomTrace.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
-| `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core and Trace. |
+| `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. No UI code. Uses Core, Profiles and Trace. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
 | `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Web uses it only in a build for Linux, so the package isn't copied into the Windows and macOS builds. Uses RomEditor and Session. |
@@ -510,7 +519,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
-| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings use too. |
+| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings and the combined tables use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
@@ -565,7 +574,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |
 | `TableCopier.cs`            | Copies a table from that ROM, exactly or onto this table's axes.     |
 | `TableInterpolation.cs`     | Works out a table's value between its cells.                         |
-| `TableStacks.cs`            | The recipes for combined tables, and reading `table-stacks.json`.    |
+| `TableStacks.cs`            | The recipes for combined tables, and reading and saving `table-stacks.json`. |
+| `CombinedTableBuilder.cs`   | Checks a recipe made in the builder, and saves or removes one.       |
 | `CombinedTable.cs`          | A combined table: a base table with its parts put together, worked out from the ROM. |
 | `TypedValues.cs`            | The values typed in above a combined table: their keys, and where each starts. |
 | `CombinedTableText.cs`      | A combined table's boxes, "Shown at" line, hover text and description, for the page. |

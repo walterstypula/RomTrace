@@ -159,16 +159,55 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
                 continue;
             }
 
-            var parts = new List<LinedUpPart>();
-            string? reason = LineUpParts(rom, stack, baseTable, parts);
-            if (reason is not null)
+            CombinedTable? combined = Make(rom, stack, out string? reason);
+            // One that can be worked out still can't be shown under the name of one of the ROM's
+            // own tables: it's listed faded, so the ROM's own table is the one opened by that name.
+            reason ??= WhyTheNameIsTaken(rom, stack.Name);
+            if (combined is null || reason is not null)
             {
-                unavailable.Add(new UnavailableCombinedTable(stack, baseTable, reason));
+                unavailable.Add(new UnavailableCombinedTable(stack, baseTable, reason!));
                 continue;
             }
-            found.Add(new CombinedTable(stack, baseTable, parts, TypedBoxes.For(rom, parts)));
+            found.Add(combined);
         }
         return found;
+    }
+
+    /// <summary>
+    /// The combined table one recipe makes on this ROM, or null when it can't be worked out on
+    /// it, with why in <paramref name="reason"/> (only the first reason found). Its name isn't
+    /// checked against the ROM's own tables' (see <see cref="WhyTheNameIsTaken"/>), so a recipe
+    /// can still be shown in the builder while its name is being put right.
+    /// </summary>
+    public static CombinedTable? Make(RomImage rom, TableStack stack, out string? reason)
+    {
+        TableDefinition? baseTable = FirstTableCalled(rom, stack.Base);
+        if (baseTable is null)
+        {
+            reason = HasntGot(stack.Base);
+            return null;
+        }
+
+        var parts = new List<LinedUpPart>();
+        reason = LineUpParts(rom, stack, baseTable, parts);
+        if (reason is not null)
+        {
+            return null;
+        }
+        return new CombinedTable(stack, baseTable, parts, TypedBoxes.For(rom, parts));
+    }
+
+    /// <summary>
+    /// "This ROM hasn't got ..." when the ROM has none of the recipe's base tables, or null
+    /// when it has one.
+    /// </summary>
+    public static string? WhyTheBaseIsMissing(RomImage rom, TableStack stack)
+    {
+        if (FirstTableCalled(rom, stack.Base) is not null)
+        {
+            return null;
+        }
+        return HasntGot(stack.Base);
     }
 
     /// <summary>
@@ -187,12 +226,6 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
                 return HasntGot(part.Tables);
             }
             partTables.Add(table);
-        }
-
-        if (HasOwnTableCalled(rom, stack.Name))
-        {
-            // Otherwise the list would have two tables of the same name.
-            return $"The ROM has a table of its own called {stack.Name}.";
         }
 
         string? problem = SwitchAmong(baseTable, partTables) ?? PickedTwice(baseTable, partTables) ?? SharedPlace(baseTable, partTables);
@@ -234,18 +267,21 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
         return $"This ROM hasn't got any of {string.Join(", ", names)}.";
     }
 
-    // A combined table is named in the same list as the ROM's own tables, where capitals don't
-    // tell two names apart, so neither can they here.
-    private static bool HasOwnTableCalled(RomImage rom, string name)
+    /// <summary>
+    /// "The ROM has a table of its own called ..." when one of the ROM's own tables has this
+    /// name, or null. A combined table is named in the same list as the ROM's own tables, where
+    /// two of the same name couldn't be told apart, and capitals don't tell them apart either.
+    /// </summary>
+    public static string? WhyTheNameIsTaken(RomImage rom, string name)
     {
         foreach (TableDefinition table in rom.Tables)
         {
             if (string.Equals(table.Name, name, StringComparison.OrdinalIgnoreCase))
             {
-                return true;
+                return $"The ROM has a table of its own called {name}.";
             }
         }
-        return false;
+        return null;
     }
 
     private static string? SwitchAmong(TableDefinition baseTable, List<TableDefinition> partTables)

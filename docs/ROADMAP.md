@@ -239,8 +239,10 @@ made up:
   open combined table in `RomSession.FindCombined` (today exact), and checking a recipe against
   the ROM's own table names (`RomImage.FindTable` is exact, so that check needs its own
   comparison).
-- Typed-value start values aren't in the file (see below). Adding them later as an optional
-  field is safe.
+- Typed-value start values aren't in the file (see below). Saving keeps only the fields
+  above and drops anything else, so adding a field later (like start values) needs a new
+  `formatVersion`: an older RomTrace then refuses to read the file, and so never saves over it
+  and loses the field.
 
 *Saving the file.* `rom.saveCombined` and `rom.removeCombined` read the file again, change the
 one stack, and write it with `SafeFile.WriteAllText` (temporary file, flushed to disk, then
@@ -251,10 +253,17 @@ lost.
 - **No file to save to.** When RomSession was given no recipe file path (`_tableStacksFile` is
   null), both commands are refused: "RomTrace has no folder to keep combined tables in, so it
   couldn't be saved." The builder shows that, and doesn't lose what was typed.
-- **The `.bak`.** Before the first save over a version 1 file, and only if there's no
-  `table-stacks.json.bak` yet, copy it there with `File.Copy` without overwriting, before
-  `SafeFile` writes anything. If the copy fails, the save stops and says why: the user wrote
-  that file by hand.
+- **The `.bak`.** Before each save over a version 1 file, copy it to `table-stacks.json.bak`,
+  or if that's there, to the first free one of `table-stacks.json.2.bak`, `.3.bak` and so on,
+  never over a copy that's there. The copy is written as a new file and flushed to the disk
+  before `SafeFile` writes anything. If the copy fails, the save stops and says so: the user
+  wrote that file by hand.
+- **Only the file's name** goes in messages and the log, never its folder (which holds the
+  user's name). The file is read straight away, not asked about first: only "not there" counts
+  as no recipes, and any other failure refuses the save.
+- **Written as typed.** Names are written unescaped, so `°C` stays `°C` rather than becoming
+  `\u00B0C`. Escaping is only needed for JSON put into a page as HTML, and the file stays on
+  this computer and is only read as JSON.
 - **One writer.** Every save runs on RomSession's command thread under `_gate`, so two tabs
   can't write at once, and a second RomTrace started on the same computer finds the port taken
   and only opens the first one's page. So `SafeFile`'s fixed `table-stacks.json.tmp` name has
@@ -300,7 +309,17 @@ first one found is the one given):
 - "<table>'s <axis> axis has labels that aren't numbers, so it can't be lined up or typed in."
 - "<part>'s <axis> axis doesn't say what it follows, so it can't be lined up or typed in."
 - Builder only: "Give it a name.", "Pick the first table.", "Add a table to combine with
-  it.", "Add × a value needs the value's name."
+  it.", "Add × a value needs the value's name.", "Pick a table for each part.", "Pick how each
+  table is used: add, add × a value, add as a percentage or multiply by.", "There's nothing to
+  combine: none of this ROM's tables has values to work with."
+- Builder only, for names and limits: "The name has characters in it that can't be seen, like
+  a tab or a line break. Take them out." (control and format characters; a name of nothing
+  else gets "Give it a name."), "The value's name has characters in it that can't be seen, like
+  a tab or a line break. Take them out.", "The name can be up to 100 characters long.", "Up to
+  20 tables can be combined with the first one.", "Each table can have up to 20 names to try."
+  (for the base and each part, counting only the names given, not ones left empty), "A
+  table's name can be up to 100 characters long." (each name to try, of the base and each
+  part), "The value's name can be up to 100 characters long."
 
 *Typed values.* RomSession keeps one list of typed values (key → number), under `_gate`,
 replacing `_iam`. RomTrace makes the keys; the page only sends them back:
