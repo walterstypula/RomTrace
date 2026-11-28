@@ -912,7 +912,7 @@ public sealed class RomSession
                 return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
 
             case "rom.multiply":
-                return ValueEditor.MultiplyPercent(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
+                return ValueEditor.MultiplyBy(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
 
             case "rom.step":
                 int steps = (int)Required(command.Amount, "amount");

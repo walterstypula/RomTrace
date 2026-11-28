@@ -27,13 +27,53 @@ public sealed class ValueEditorTests : IDisposable
     }
 
     [Fact]
-    public void Add_And_MultiplyPercent_WorkFromEachCellsOwnValue()
+    public void Add_And_MultiplyBy_WorkFromEachCellsOwnValue()
     {
         ValueEditor.Add(_rom, _timing.Cells!, [1, 2], 1.5);
         Assert.Equal([0, 6.5, 11.5, 15, 20, 25], Values(_timing.Cells!));
 
-        ValueEditor.MultiplyPercent(_rom, _timing.Cells!, [4, 5], 110);
+        ValueEditor.MultiplyBy(_rom, _timing.Cells!, [4, 5], 1.1);
         Assert.Equal([0, 6.5, 11.5, 15, 22, 27.5], Values(_timing.Cells!));
+    }
+
+    [Fact]
+    public void MultiplyBy_1Point1_MakesValues10PercentBigger_And0Point9_10PercentSmaller()
+    {
+        ValueEditor.MultiplyBy(_rom, _timing.Cells!, [4], 1.1);
+        ValueEditor.MultiplyBy(_rom, _timing.Cells!, [5], 0.9);
+
+        // 20 × 1.1 and 25 × 0.9; 22.5 is one the ROM can store, in steps of 0.5.
+        Assert.Equal([0, 5, 10, 15, 22, 22.5], Values(_timing.Cells!));
+    }
+
+    [Fact]
+    public void MultiplyBy_1_ChangesNothing()
+    {
+        EditResult result = ValueEditor.MultiplyBy(_rom, _timing.Cells!, [0, 1, 2, 3, 4, 5], 1);
+
+        Assert.Equal(new EditResult(Changed: 0), result);
+        Assert.False(_rom.HasUnsavedChanges);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void MultiplyBy_SomethingThatIsntANumber_IsRefused_AndChangesNothing(double factor)
+    {
+        var error = Assert.Throws<ArgumentException>(() => ValueEditor.MultiplyBy(_rom, _timing.Cells!, [4], factor));
+
+        Assert.Equal("Multiply by a number, like 1.1 for 10% more.", error.Message);
+        Assert.False(_rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void MultiplyBy_0OrAMinusFactor_IsTaken_AsAnyValueCanBeSet()
+    {
+        ValueEditor.MultiplyBy(_rom, _timing.Cells!, [4], 0);
+        ValueEditor.MultiplyBy(_rom, _timing.Cells!, [1], -1);
+
+        Assert.Equal([0, -5, 10, 15, 0, 25], Values(_timing.Cells!));
     }
 
     [Fact]

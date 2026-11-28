@@ -125,6 +125,40 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task MultiplyingBy1Point1Or0Point9_MakesTheTotal10PercentBiggerOrSmaller_ThroughTheBase()
+    {
+        await OpenTotalAsync();
+
+        // A total of 29 (base 25 + advance 4) times 1.1 is 31.9, so a base of 27.9: the ROM
+        // stores it to the nearest 0.5, 28, which makes the total 32.
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Total", Part: "cells", Indexes: [5], Amount: 1.1, CombinedNumber: CombinedNumber));
+        Assert.Null(LastError);
+        Assert.Equal("32.0", LastTable.Cells[5]);
+
+        // 18 (base 15 + advance 3) times 0.9 is 16.2, so a base of 13.2, stored as 13: a total of 16.
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Total", Part: "cells", Indexes: [3], Amount: 0.9, CombinedNumber: CombinedNumber));
+        Assert.Equal("16.0", LastTable.Cells[3]);
+
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal(["0.0", "5.0", "10.0", "13.0", "20.0", "28.0"], LastTable.Cells);
+        // The advance stays as it was.
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Advance"));
+        Assert.Empty(LastTable.Changed);
+    }
+
+    [Fact]
+    public async Task MultiplyingBy1_ChangesNothing()
+    {
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Total", Part: "cells", Indexes: [0, 1, 2, 3, 4, 5], Amount: 1, CombinedNumber: CombinedNumber));
+
+        Assert.Null(LastError);
+        Assert.StartsWith("Nothing changed", LastState.Status);
+        Assert.False(LastState.Rom!.Unsaved);
+    }
+
+    [Fact]
     public async Task AddingAndStepping_MoveTheTotalByThatMuch()
     {
         await OpenTotalAsync();
@@ -508,6 +542,56 @@ public sealed class CombinedTableSessionTests : IDisposable
         Assert.Equal(["0.0", "5.0"], LastTable.Cells.Take(2));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Advance"));
         Assert.Equal("0.00", LastTable.Cells[0]); // the change before it is still there
+    }
+
+    [Fact]
+    public async Task MultiplyingWhereAPartMultipliesBy0_LeavesThoseCells_AndSaysSo()
+    {
+        // As above: the first cell is its base times 0, the second its base (5) times 1. So
+        // multiplying both by 1.1 makes the second 5.5, and leaves the first.
+        File.WriteAllText(_stacksFile, """
+            { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
+            """);
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Advance", Part: "cells", Indexes: [0], Value: "0"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Total", Part: "cells", Indexes: [0, 1], Amount: 1.1, CombinedNumber: CombinedNumber));
+
+        Assert.Null(LastError);
+        Assert.Equal("Changed 1 value in Sample Timing. 1 value couldn't be changed: the parts multiply it by less than 0.1 there.", LastState.Status);
+        Assert.Equal(["0.0", "5.5"], LastTable.Cells.Take(2));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal(["0.0", "5.5"], LastTable.Cells.Take(2));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task MultiplyingACombinedTable_BySomethingThatIsntANumber_IsRefused(double factor)
+    {
+        await OpenTotalAsync();
+
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Total", Part: "cells", Indexes: [0], Amount: factor, CombinedNumber: CombinedNumber));
+
+        Assert.Equal("Multiply by a number, like 1.1 for 10% more.", LastError?.Text);
+        Assert.False(LastState.Rom!.Unsaved);
+    }
+
+    [Fact]
+    public async Task MultiplyingAnAxis_TakesAFactorToo()
+    {
+        await OpenTotalAsync();
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        string before = LastTable.X!.Labels[1];
+        Assert.NotEqual(0, double.Parse(before, System.Globalization.CultureInfo.InvariantCulture)); // so doubling it shows
+
+        // The base's axis, changed on the base table itself; 2 doubles it, not 2%.
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Timing", Part: "x", Indexes: [1], Amount: 2));
+
+        Assert.Null(LastError);
+        Assert.Equal(double.Parse(before, System.Globalization.CultureInfo.InvariantCulture) * 2,
+            double.Parse(LastTable.X!.Labels[1], System.Globalization.CultureInfo.InvariantCulture), 3);
     }
 
     [Fact]

@@ -14,7 +14,7 @@ namespace RomTrace.RomEditor;
 /// <item>rom.openTable (Table): show a table.</item>
 /// <item>rom.set (Table, Part, Indexes, Value): set the cells to a value.</item>
 /// <item>rom.add (Table, Part, Indexes, Amount): add to the cells.</item>
-/// <item>rom.multiply (Table, Part, Indexes, Amount): multiply the cells by a percentage (105 is 5% more).</item>
+/// <item>rom.multiply (Table, Part, Indexes, Amount): multiply the cells by a factor (1.1 is 10% more, 0.9 is 10% less).</item>
 /// <item>rom.step (Table, Part, Indexes, Amount, Coarse): move the cells up or down Amount steps.</item>
 /// <item>rom.paste (Table, Part, Indexes, Rows): paste rows of text with their top left at the first index.</item>
 /// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>

@@ -165,7 +165,7 @@ public sealed class CombinedTableTests : IDisposable
         Assert.Equal(10, total.Totals(rom, total.ShownAs(rom, AtIam(1)))[1]);
 
         // Doubling cell 0's total of 1 makes it 2: a base of 1.
-        ValueEditor.MultiplyPercent(rom, total.Base.Cells!, [0], 200, shownAs);
+        ValueEditor.MultiplyBy(rom, total.Base.Cells!, [0], 2, shownAs);
         Assert.Equal(1, rom.ReadValue(total.Base.Cells!, 0));
 
         // The advance stays as it was.

@@ -492,7 +492,7 @@ function openEditor(startText) {
 const quickBoxKinds = {
   fill: { label: "Fill with:", send: number => sendEdit("rom.set", { value: String(number) }) },
   add: { label: "Add (− to subtract):", send: number => sendEdit("rom.add", { amount: number }) },
-  multiply: { label: "Multiply by % (105 is 5% more):", send: number => sendEdit("rom.multiply", { amount: number }) },
+  multiply: { label: "Multiply by (1.1 is 10% more):", send: number => sendEdit("rom.multiply", { amount: number }) },
 };
 
 // A small box just below the active cell, asking for a number to do to every selected value.

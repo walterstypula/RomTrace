@@ -181,10 +181,10 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
      pad's keys step them by the big one (Ctrl with the other + and - zooms, as usual).
      To type a minus number, press F2 or Ctrl+F first.
    - Ctrl+F fills them with a number, Ctrl+U adds one (a minus number takes it off), and
-     Ctrl+M multiplies them by a percentage. Each opens a small box: type the number and
-     press Enter, or Escape to leave them as they were.
-   - The **=**, **+** and **%** buttons above the table set, add or multiply by the number in
-     the box next to them: % with 105 makes them 5% bigger.
+     Ctrl+M multiplies them by a number: 1.1 makes them 10% bigger, 0.9 10% smaller. Each
+     opens a small box: type the number and press Enter, or Escape to leave them as they were.
+   - The **=**, **+** and **×** buttons above the table set, add or multiply by the number in
+     the box next to them: multiplying by 1.1 makes them 10% bigger.
    - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
    - Ctrl+Z and Ctrl+Y undo and redo, as do the arrows above the table.
    - Right-click the picked cells for a menu of the most used of these. The **?** button above

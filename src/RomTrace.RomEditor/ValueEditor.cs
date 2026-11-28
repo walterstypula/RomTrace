@@ -60,10 +60,20 @@ public static class ValueEditor
         Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs);
 
     /// <summary>
-    /// Multiplies by a percentage: 105 makes values 5% bigger, 90 makes them 10% smaller.
+    /// Multiplies by a factor: 1.1 makes values 10% bigger, 0.9 makes them 10% smaller, and 1
+    /// leaves them as they are. Zero and minus factors are taken, as any value can be set; the
+    /// result is clamped to what the ROM can store, as for every edit.
     /// </summary>
-    public static EditResult MultiplyPercent(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double percent, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
-        Change(rom, values, indexes, (index, current) => current * percent / 100, shownAs: shownAs);
+    public static EditResult MultiplyBy(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double factor, IReadOnlyList<FactorAndAdded>? shownAs = null)
+    {
+        // Not a number, or infinity, would leave every value at nothing, or at the ends of what
+        // it can hold.
+        if (!double.IsFinite(factor))
+        {
+            throw new ArgumentException("Multiply by a number, like 1.1 for 10% more.");
+        }
+        return Change(rom, values, indexes, (index, current) => current * factor, shownAs: shownAs);
+    }
 
     /// <summary>
     /// Moves values up (positive <paramref name="steps"/>) or down by the scaling's fine

@@ -209,8 +209,8 @@
           <button id="addCells" type="button" class="icon-button" title="Add this to the selected cells (a minus number takes it off)" aria-label="Add the value">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
-          <button id="multiplyCells" type="button" class="icon-button" title="Multiply the selected cells by this percentage: 105 makes them 5% bigger, 90 makes them 10% smaller" aria-label="Multiply by the value as a percentage">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+          <button id="multiplyCells" type="button" class="icon-button" title="Multiply the selected cells by this: 1.1 makes them 10% bigger, 0.9 makes them 10% smaller" aria-label="Multiply by the value">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>
         </div>
         <div id="compareTools" class="tool-group compare-tools" hidden>
@@ -253,7 +253,7 @@
             <dt>Change one</dt><dd>Double-click or F2 (start there for a minus number)</dd>
             <dt>Step up or down</dt><dd>+ and −</dd>
             <dt>Bigger steps</dt><dd>Ctrl with the number pad's + and −</dd>
-            <dt>Fill, add, multiply %</dt><dd>Ctrl+F, Ctrl+U, Ctrl+M</dd>
+            <dt>Fill, add, multiply</dt><dd>Ctrl+F, Ctrl+U, Ctrl+M</dd>
             <dt>Copy and paste</dt><dd>Ctrl+C, Ctrl+V (Excel too)</dd>
             <dt>Undo, redo</dt><dd>Ctrl+Z, Ctrl+Y</dd>
             <dt>Everything else</dt><dd>Right-click the cells</dd>
@@ -396,7 +396,7 @@
   <div id="cellMenu" class="context-menu" role="menu" hidden>
     <button type="button" role="menuitem" aria-keyshortcuts="Control+F" data-action="fill">Set to...<kbd aria-hidden="true">Ctrl+F</kbd></button>
     <button type="button" role="menuitem" aria-keyshortcuts="Control+U" data-action="add">Add...<kbd aria-hidden="true">Ctrl+U</kbd></button>
-    <button type="button" role="menuitem" aria-keyshortcuts="Control+M" data-action="multiply">Multiply by %...<kbd aria-hidden="true">Ctrl+M</kbd></button>
+    <button type="button" role="menuitem" aria-keyshortcuts="Control+M" data-action="multiply">Multiply by...<kbd aria-hidden="true">Ctrl+M</kbd></button>
     <button type="button" role="menuitem" aria-keyshortcuts="Plus" data-action="stepUp">Step up<kbd aria-hidden="true">+</kbd></button>
     <button type="button" role="menuitem" aria-keyshortcuts="-" data-action="stepDown">Step down<kbd aria-hidden="true">−</kbd></button>
     <hr role="separator">

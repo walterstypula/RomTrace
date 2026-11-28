@@ -354,7 +354,7 @@ public sealed class RomSessionTests : IDisposable
 
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "2"));
         await _session.RunAsync(new RomCommand("rom.add", Table: "Sample Timing", Part: "cells", Indexes: [1], Amount: 1));
-        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Timing", Part: "cells", Indexes: [2], Amount: 150));
+        await _session.RunAsync(new RomCommand("rom.multiply", Table: "Sample Timing", Part: "cells", Indexes: [2], Amount: 1.5));
         await _session.RunAsync(new RomCommand("rom.step", Table: "Sample Timing", Part: "cells", Indexes: [3], Amount: -1, Coarse: true));
         await _session.RunAsync(new RomCommand("rom.paste", Table: "Sample Timing", Part: "cells", Indexes: [4], Rows: [["21", "22"]]));
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "y", Indexes: [1], Value: "2500"));

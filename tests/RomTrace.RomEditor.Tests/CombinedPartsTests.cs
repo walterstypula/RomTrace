@@ -407,6 +407,21 @@ public sealed class CombinedPartsTests
     [Theory]
     [InlineData("Times 0")]
     [InlineData("Times Minus 2")]
+    public void MultiplyingWhereAPartMultipliesBy0OrLess_IsLeftAndCounted(string part)
+    {
+        RomImage rom = OneValueTables();
+        CombinedTable total = Make(rom, Recipe("Base", Part(part, PartWay.Multiply)));
+
+        EditResult result = ValueEditor.MultiplyBy(rom, total.Base.Cells!, [0], 1.1, total.ShownAs(rom, NothingTyped));
+
+        Assert.Equal(new EditResult(Changed: 0, Unreachable: 1), result);
+        Assert.Equal(12, rom.ReadValue(total.Base.Cells!, 0));
+        Assert.False(rom.CanUndo);
+    }
+
+    [Theory]
+    [InlineData("Times 0")]
+    [InlineData("Times Minus 2")]
     public void TypingWhereAPartMultipliesBy0OrLess_IsLeftAndCounted(string part)
     {
         RomImage rom = OneValueTables();
