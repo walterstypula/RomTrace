@@ -291,11 +291,33 @@ how the table is worked out and what each box is at.
 
 A combined table whose base table this ROM has, but which it can't work out (a table it hasn't
 got, units that differ, and so on), is listed faded after the others, marked "can't be worked
-out"; hover over it, or click it, to see why.
+out"; hover over it to see why, or click it to change or remove it.
 
-Add your own in `~\.romtrace\table-stacks.json`; it's read when a ROM is opened. Each has a
-base and its parts, each a list of table names: the first one the ROM has is used. The parts
-are applied in the order listed, left to right, each in one of four ways:
+**New combined table...**, at the top of the list, just above the Combined category, makes your
+own. It's always there while a ROM is open, whatever the filters show. In the window it opens:
+
+- Give it a name, and pick the first table (the base), searching by name as in the table list.
+  Its axes are the combined table's, and typing into the combined table changes it.
+- **Add a table** for each one to put together with it, and pick how it's used: **Add**,
+  **Add × a value** (with the value's name, like IAM), **Add as a percentage** or **Multiply
+  by**. They're applied in order, top to bottom; the arrows move them.
+- Under each table it says what it follows ("like the base", or "typed in"), and its units.
+  It lists the values it's worked out at, anything that needs putting right, and what the
+  table will look like.
+- **Save** keeps it, for every ROM with those tables, and opens it. If it's refused, nothing
+  typed is lost.
+
+**Change...** and **Remove...**, above an open combined table, change it in the same window or
+remove it (it asks first). A built-in one can't be removed. Changing one under its own name
+saves your own copy, used instead of it; removing that copy brings the built-in one back.
+Under a new name, it's a new one, and the built-in one stays too. Combined tables for tables
+this ROM hasn't got are listed at the bottom of the window, with why; they can only be removed
+there. Removing a combined table never changes the ROM.
+
+They're kept in `~\.romtrace\table-stacks.json`, which can also be written by hand; it's read
+when a ROM is opened. Each has a base and its parts, each a list of table names: the first one
+the ROM has is used. The parts are applied in the order listed, left to right, each in one of
+four ways:
 
 - `add` adds its value, like a timing compensation in degrees.
 - `addTimes` adds its value times a value named in `times`, like `IAM`, typed in above the grid.
@@ -330,9 +352,7 @@ changes made by hand meanwhile are kept, then writes the whole file as version 2
 with `parts`. Anything else in the file is not kept, and it's laid out afresh. Before it
 writes over an older file (one with no `formatVersion`), it keeps a copy of it as
 `table-stacks.json.bak`, or, if that's there already, as `table-stacks.json.2.bak`, `.3.bak`
-and so on. It never saves over a file it can't read: it says why and leaves it as it is. A
-built-in one can't be removed; your changed copy of one can, and the built-in one comes back.
-Removing a combined table never changes the ROM.
+and so on. It never saves over a file it can't read: it says why and leaves it as it is.
 
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
@@ -624,7 +644,12 @@ whatever RomTrace sends back:
 - an **error** message when something goes wrong,
 - **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
   `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
-  `romGraph.js` its graphs, and `romCompare.js` for comparing with another ROM),
+  `romGraph.js` its graphs, `romCompare.js` for comparing with another ROM, and
+  `romCombinedBuilder.js` for making and changing combined tables),
+- a **romCombinedCheck** message answering the combined-table builder's check, for the page
+  that asked (`romCombinedBuilder.js`),
+- a **romCombinedDone** message saying whether saving or removing a combined table worked, for
+  the page that asked (`romCombinedBuilder.js`),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
   in the open table (`romTrace.js`),
 - a **romKnocks** message with the knock marks for the open table, each time a table is drawn and

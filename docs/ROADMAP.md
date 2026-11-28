@@ -49,9 +49,9 @@ the compensations the ECU applies on top. Today they can't find or make combined
 **Done means.**
 - Whenever a ROM is open, the table list shows a **Combined** category at the top, with a
   **New combined table...** button, even when the ROM has no combined tables yet.
-- **Modified only**, **Different only** and **Search tables** hide combined tables (and the
-  Combined category, when none is left) like any other group, but the **New combined
-  table...** button stays at the top of the list.
+- **Modified only**, **Different only** and **Search tables** hide combined tables like any
+  others, but the Combined heading and the **New combined table...** button stay at the top
+  of the list whenever a ROM is open, even when every combined table is hidden.
 - **New combined table...** opens a builder on the page, with no file to edit:
   - Give it a name.
   - Pick the first table from the ROM's tables (search works as in the table list). Its axes

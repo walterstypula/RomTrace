@@ -1543,6 +1543,195 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Contains(log.Lines, line => line.StartsWith("Warning: Couldn't check a combined table", StringComparison.Ordinal));
     }
 
+    // ---- What the builder page goes by ----
+
+    // The page takes a save as done when the state's open table has the saved name, and the
+    // listed recipe has the same names to try, ways and times as it sent. So they must come
+    // back as sent.
+    [Theory]
+    [InlineData("Sent Total", null)]
+    [InlineData("SAMPLE TOTAL", "Sample Total")]
+    [InlineData("TOTAL TIMING CRUISE", "Total Timing Cruise")]
+    public async Task AfterASave_TheOpenTableAndItsListedRecipe_AreAsThePageSentThem(string name, string? oldName)
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        await OpenRomAsync();
+        var sent = new RecipeInfo(name, ["Other Base Name", "Sample Timing"],
+        [
+            new RecipePartInfo(["Other Advance Name", "Sample Advance"], "addTimes", "IAM"),
+            new RecipePartInfo(["Sample Scalar"], "percent", null),
+        ]);
+
+        await SaveAsync(sent, oldName);
+
+        Assert.Null(LastError);
+        Assert.Equal(name, LastState.OpenTable);
+        RecipeInfo listed = Listed(name)!.Recipe!;
+        Assert.Equal(sent.Base, listed.Base);
+        Assert.Equal(sent.Parts.Count, listed.Parts.Count);
+        for (int i = 0; i < sent.Parts.Count; i++)
+        {
+            Assert.Equal(sent.Parts[i].Tables, listed.Parts[i].Tables);
+            Assert.Equal(sent.Parts[i].Way, listed.Parts[i].Way);
+            Assert.Equal(sent.Parts[i].Times, listed.Parts[i].Times);
+        }
+    }
+
+    [Fact]
+    public async Task ARefusedSave_SendsTheErrorBeforeTheState()
+    {
+        // The page keeps what was typed when the error comes, and the state after it mustn't
+        // be taken for the save having gone through.
+        await OpenRomAsync();
+        int sentBefore = _sent.Count;
+
+        await SaveAsync(SamplePlus(""));
+
+        List<RomMessage> after = _sent.Skip(sentBefore).ToList();
+        int error = after.FindIndex(message => message is RomErrorMessage);
+        int state = after.FindLastIndex(message => message is RomStateMessage);
+        Assert.True(error >= 0 && state > error);
+        Assert.Null(LastState.OpenTable);
+    }
+
+    // ---- Saying whether a save or remove worked ----
+
+    // The messages sent from the given one on, by their kinds, in order.
+    private List<string> TypesSentSince(int first) => _sent.Skip(first).Select(message => message.Type).ToList();
+
+    private RomCombinedDoneMessage LastDone => _sent.OfType<RomCombinedDoneMessage>().Last();
+
+    [Fact]
+    public async Task Saving_SaysItsDone_WithTheRequestId_BeforeTheState()
+    {
+        await OpenRomAsync();
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), RequestId: "save 1"));
+
+        Assert.Equal(new RomCombinedDoneMessage("save 1", null), LastDone);
+        // The knock marks for the table it opens come as it's opened, apart from these.
+        Assert.Equal(["romCombinedDone", "romState", "romTable"], TypesSentSince(first).Where(type => type != "romKnocks"));
+    }
+
+    [Fact]
+    public async Task Saving_WithAProblem_SaysWhy_AfterTheErrorAndBeforeTheState()
+    {
+        await OpenRomAsync();
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(""), RequestId: "save 2"));
+
+        Assert.Equal(new RomCombinedDoneMessage("save 2", "Give it a name."), LastDone);
+        Assert.Equal(["error", "romCombinedDone", "romState"], TypesSentSince(first));
+        Assert.Equal("Give it a name.", LastError!.Text);
+    }
+
+    [Fact]
+    public async Task Saving_ForARomThatsNoLongerOpen_SaysWhy()
+    {
+        await OpenRomAsync();
+        int romNumber = LastState.RomNumber;
+        await OpenRomAsync();
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), RomNumber: romNumber, RequestId: "save 3"));
+
+        Assert.Equal(new RomCombinedDoneMessage("save 3", "Another ROM was opened after this was sent, so it wasn't done."), LastDone);
+        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+    }
+
+    [Fact]
+    public async Task Removing_SaysItsDone_WithTheRequestId()
+    {
+        await OpenRomAsync();
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.removeCombined", Table: "Sample Total", RequestId: "remove 1"));
+
+        Assert.Equal(new RomCombinedDoneMessage("remove 1", null), LastDone);
+        Assert.Equal(["romCombinedDone", "romState"], TypesSentSince(first));
+    }
+
+    [Fact]
+    public async Task Removing_ABuiltInOne_SaysWhyNot()
+    {
+        await OpenRomAsync();
+
+        await _session.RunAsync(new RomCommand("rom.removeCombined", Table: "Total Timing Cruise", RequestId: "remove 2"));
+
+        Assert.Equal(new RomCombinedDoneMessage("remove 2", "Total Timing Cruise is built into RomTrace, so it can't be removed."), LastDone);
+    }
+
+    [Fact]
+    public async Task OtherCommands_SayNothingDone()
+    {
+        await OpenRomAsync();
+        await CheckAsync(SamplePlus());
+        await _session.RunAsync(new RomCommand("rom.undo"));
+
+        Assert.Empty(_sent.OfType<RomCombinedDoneMessage>());
+    }
+
+    // The page waits for the answer before it closes the builder or says why not, so every way
+    // a save or a remove can end must give one, exactly once.
+
+    [Fact]
+    public async Task Saving_WithNoRecipe_SaysWhy_Once()
+    {
+        await OpenRomAsync();
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", RequestId: "save 4"));
+
+        Assert.Equal(new RomCombinedDoneMessage("save 4", "The command has no recipe."), LastDone);
+        Assert.Equal(["error", "romCombinedDone", "romState"], TypesSentSince(first));
+    }
+
+    [Fact]
+    public async Task SavingAndRemoving_WhenTheFileCantBeRead_SayWhy()
+    {
+        await OpenRomAsync();
+        File.WriteAllText(_stacksFile, "{ not json");
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), RequestId: "save 5"));
+        RomCombinedDoneMessage saveDone = LastDone;
+        await _session.RunAsync(new RomCommand("rom.removeCombined", Table: "Sample Total", RequestId: "remove 3"));
+
+        Assert.Equal("save 5", saveDone.RequestId);
+        Assert.StartsWith("Your combined tables couldn't be read, so the file was left as it is:", saveDone.Problem);
+        Assert.Equal("remove 3", LastDone.RequestId);
+        Assert.StartsWith("Your combined tables couldn't be read, so the file was left as it is:", LastDone.Problem);
+        Assert.Equal(2, _sent.OfType<RomCombinedDoneMessage>().Count());
+    }
+
+    [Fact]
+    public async Task Removing_WithNoRomOpen_SaysItsDone_BeforeTheState()
+    {
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.removeCombined", Table: "Sample Total", RequestId: "remove 4"));
+
+        Assert.Equal(new RomCombinedDoneMessage("remove 4", null), LastDone);
+        Assert.Equal(["romCombinedDone", "romState"], TypesSentSince(first));
+        Assert.Equal(["No Base"], NamesInFile());
+    }
+
+    [Fact]
+    public async Task Saving_WhenTheWorkedOutTableIsOpened_SaysItsDoneBeforeTheTableIsShown()
+    {
+        // The page closes the builder on the answer; the table it saved comes after, opened.
+        await OpenRomAsync();
+        int first = _sent.Count;
+
+        await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), OldName: null, RomNumber: LastState.RomNumber, RequestId: "save 6"));
+
+        List<RomMessage> after = _sent.Skip(first).ToList();
+        int done = after.FindIndex(message => message is RomCombinedDoneMessage);
+        int table = after.FindIndex(message => message is RomTableMessage { Name: "Sample Plus" });
+        Assert.True(done >= 0 && table > done);
+        Assert.Equal("Sample Plus", LastState.OpenTable);
+    }
+
     // Keeps every line logged, with its level and exception, so a test can check what's in them.
     private sealed class LogLines : ILoggerFactory, ILogger
     {

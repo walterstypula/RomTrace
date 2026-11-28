@@ -174,6 +174,108 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SavingOrRemovingACombinedTable_IsAnsweredWithItsRequestId_BeforeTheState()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // With no ROM open, the save is refused, and the answer says why.
+        await SendAsync(socket, """{"type":"rom.saveCombined","requestId":"save 1","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]}}""");
+
+        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
+        AssertCombinedDone(await ReceiveAsync(socket), "save 1", "Open a ROM first.");
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+
+        // With no requestId sent, the answer has none.
+        await SendAsync(socket, """{"type":"rom.removeCombined","table":"My Total"}""");
+
+        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
+        AssertCombinedDone(await ReceiveAsync(socket), null, "RomTrace has no folder to keep combined tables in, so it couldn't be saved.");
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    // Exactly { type, requestId, problem }, with these values.
+    private static void AssertCombinedDone(string json, string? requestId, string? problem)
+    {
+        using JsonDocument done = JsonDocument.Parse(json);
+        JsonElement root = done.RootElement;
+        Assert.Equal(["problem", "requestId", "type"], root.EnumerateObject().Select(property => property.Name).Order());
+        Assert.Equal("romCombinedDone", root.GetProperty("type").GetString());
+        Assert.Equal(requestId, root.GetProperty("requestId").GetString());
+        Assert.Equal(problem, root.GetProperty("problem").GetString());
+    }
+
+    // The JSON below is what the builder page sends, as JSON.stringify writes it: a part with no
+    // way picked yet goes as "", and times is null for anything but addTimes. The server reads
+    // with RespectNullableAnnotations, so a null where a string is wanted would drop the command
+    // without an answer, and ReceiveAsync would time out. The names are made up.
+
+    [Fact]
+    public async Task CheckingACombinedTable_AsTheBuilderSendsIt_WithAWayNotPickedYet_IsAnswered()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, """
+            {"type":"rom.checkCombined","recipe":{"name":"","base":[],"parts":[{"tables":[],"way":"","times":null}]},"oldName":null,"checkId":"0.123/1"}
+            """);
+
+        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
+        Assert.Equal("0.123/1", answer.RootElement.GetProperty("checkId").GetString());
+    }
+
+    [Fact]
+    public async Task CheckingACombinedTable_BeingChanged_AsTheBuilderSendsIt_IsAnswered()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, """
+            {"type":"rom.checkCombined","recipe":{"name":"My Total","base":["My Base","My Other Base"],"parts":[{"tables":["My Advance"],"way":"addTimes","times":"IAM"},{"tables":["My Comp"],"way":"percent","times":null}]},"oldName":"My Total","checkId":"0.5/7"}
+            """);
+
+        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
+        Assert.Equal("0.5/7", answer.RootElement.GetProperty("checkId").GetString());
+    }
+
+    [Fact]
+    public async Task SavingACombinedTable_AsTheBuilderSendsIt_WithItsRomNumber_IsReadAndAnswered()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // romNumber is 0 before any ROM is opened, so it's taken, and the save is refused only
+        // because there's no ROM. Without the command read, no error would come.
+        await SendAsync(socket, """
+            {"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"","times":null}]},"oldName":null,"romNumber":0,"requestId":"0.42/request 1"}
+            """);
+
+        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("error", error.RootElement.GetProperty("type").GetString());
+        Assert.Equal("Couldn't save the combined table", error.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Open a ROM first.", error.RootElement.GetProperty("text").GetString());
+        // Then the answer to the page that asked, and the state.
+        AssertCombinedDone(await ReceiveAsync(socket), "0.42/request 1", "Open a ROM first.");
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+    }
+
+    [Fact]
+    public async Task SavingACombinedTable_WithAnOlderRomNumber_IsRefused()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, """
+            {"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]},"oldName":"My Old Total","romNumber":3}
+            """);
+
+        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
+        Assert.Equal("Another ROM was opened after this was sent, so it wasn't done.", error.RootElement.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task PickingAFolder_AnswersWithTheSamePickId()
     {
         using WebSocket socket = await ConnectAsync(GoodOrigin);

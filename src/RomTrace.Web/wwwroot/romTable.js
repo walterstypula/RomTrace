@@ -35,6 +35,7 @@ import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
 import { setUpPopup, openPopupAt, closePopup } from "./popups.js";
+import { openCombinedToChange, askToRemoveCombined } from "./romCombinedBuilder.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
@@ -91,6 +92,7 @@ export function renderRomTable(message) {
   $("tableViewTools").hidden = isSwitch;
   showTypedValues();
   showShownAt();
+  showCombinedTools();
   // A table just opened: ask the logger to tick what its axes follow, so it can show where
   // the car is.
   if (!sameTable) {
@@ -133,6 +135,7 @@ export function clearRomTable() {
   $("gridHelp").hidden = true;
   showTypedValues();
   showShownAt();
+  showCombinedTools();
   $("tableViewTools").hidden = true;
   $("selectionInfo").textContent = "";
   $("romGrid").replaceChildren();
@@ -265,6 +268,14 @@ function showShownAt() {
   const text = table?.combined ? table.shownAt : null;
   $("shownAt").hidden = !text;
   $("shownAt").textContent = text ?? "";
+}
+
+// Change... and Remove... for an open combined table. A built-in one that hasn't been changed
+// can't be removed, so it has only Change....
+function showCombinedTools() {
+  const hasRecipe = table?.combined === true && table.recipe !== null && table.recipe !== undefined;
+  $("combinedTools").hidden = !hasRecipe;
+  $("tableRemoveCombined").hidden = !hasRecipe || table.recipeKind === "builtIn";
 }
 
 // ---- Drawing ----
@@ -825,6 +836,13 @@ export function setUpRomGrid() {
   $("multiplyCells").onclick = () => {
     const number = toolbarNumber();
     if (number !== null) sendEdit("rom.multiply", { amount: number });
+  };
+
+  $("tableChangeCombined").onclick = () => {
+    if (table?.recipe) openCombinedToChange(table.recipe, table.recipeKind, null);
+  };
+  $("tableRemoveCombined").onclick = () => {
+    if (table?.combined) askToRemoveCombined(table.name, table.recipeKind);
   };
 
   $("copySelection").onclick = () => copyFromCompare(false);

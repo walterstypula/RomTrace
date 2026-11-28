@@ -178,6 +178,7 @@ public sealed class RomSession
         try
         {
             RunCommand(command);
+            SayIfCombinedTableChangeIsDone(command, problem: null);
         }
         catch (Exception ex)
         {
@@ -185,6 +186,7 @@ public sealed class RomSession
             // (The status could still say "Opening...", so it says what happened instead.)
             _status = ErrorTitle(command.Type) + ".";
             SendError(ErrorTitle(command.Type), ex.Message, ex);
+            SayIfCombinedTableChangeIsDone(command, ex.Message);
         }
         finally
         {
@@ -199,6 +201,20 @@ public sealed class RomSession
             {
                 _gate.Release();
             }
+        }
+    }
+
+    /// <summary>
+    /// After saving or removing a combined table, says whether it worked, with the RequestId the
+    /// page sent, so the page that asked needn't guess from the state and errors that follow.
+    /// Sent before the state.
+    /// </summary>
+    /// <param name="problem">the sentence the user sees when it was refused or went wrong; null when it worked</param>
+    private void SayIfCombinedTableChangeIsDone(RomCommand command, string? problem)
+    {
+        if (command.Type is "rom.saveCombined" or "rom.removeCombined")
+        {
+            Post(new RomCombinedDoneMessage(command.RequestId, problem));
         }
     }
 

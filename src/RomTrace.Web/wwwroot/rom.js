@@ -3,23 +3,26 @@
 // anywhere in the ROM. The table being shown is drawn by romTable.js.
 //
 // From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
-// canUndo, canRedo, busy, status }. compare is the ROM being compared with, or null. Each table
-// is { name, category, kind, modified, compare, combined, unavailable, recipe, recipeKind },
-// where compare is "same", "differs", "missing" or null. combined is true for a table worked out
-// from other tables; unavailable is why this ROM can't work one out, or null when it can (and
-// for every other table). An unavailable one can have the same name as one of the ROM's own
-// tables, so the list tells tables apart by whether they're combined as well as by name.
+// canUndo, canRedo, busy, status, otherRecipes }. compare is the ROM being compared with, or
+// null. Each table is { name, category, kind, modified, compare, combined, unavailable, recipe,
+// recipeKind }, where compare is "same", "differs", "missing" or null. combined is true for a
+// table worked out from other tables; unavailable is why this ROM can't work one out, or null
+// when it can (and for every other table). An unavailable one can have the same name as one of
+// the ROM's own tables, so the list tells tables apart by whether they're combined as well as by
+// name. otherRecipes are for the builder of combined tables.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { clearRomTable, setRomTableBusy } from "./romTable.js";
 import { setCompareRom } from "./romCompare.js";
 import { showSideTab } from "./sideTabs.js";
+import { openNewCombined, openCombinedToChange, builderSeesRomState } from "./romCombinedBuilder.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
-let tableItems = [];             // one per table in the list: { key, name, unavailable, modified, differs, button, group }
-let categoryGroups = [];         // one per category: { category, details, summary, items }
+let tableItems = [];             // one per table in the list: { key, name, unavailable, recipe, recipeKind, modified, differs, button, group }
+let categoryGroups = [];         // one per category: { category, details, summary, items, alwaysShown, newButton }
+let combinedListedFor = null;    // the romNumber the Combined category was last made for, or null
 
 // The category combined tables are listed in, at the top of the list.
 const combinedCategory = "Combined";
@@ -62,8 +65,9 @@ export function renderRomState(state) {
   $("differentOnlySwitch").hidden = compare === null;
   if (compare === null) $("differentOnly").checked = false;
 
-  renderTableList(state.tables, state.openTable);
+  renderTableList(state.tables, state.openTable, rom !== null);
   if (state.openTable === null) clearRomTable();
+  builderSeesRomState(state);
 
   $("romStatus").textContent = state.status;
 }
@@ -112,20 +116,24 @@ function folderOf(path) {
 }
 
 // The tables in groups by category, each group folding open and shut. A new ROM rebuilds the
-// list; otherwise only the marks change (which are modified, and which is open).
-function renderTableList(tables, openTable) {
+// list; otherwise only the marks change (which are modified, and which is open). romOpen says
+// whether a ROM is open, as then the Combined category is there even with nothing in it.
+function renderTableList(tables, openTable, romOpen) {
   // A combined table that becomes one this ROM can work out (or stops being one) is made again,
   // as it's clicked and drawn differently.
-  const signature = tables.map(t => `${tableKey(t)}${isUnavailable(t) ? " (unavailable)" : ""}`).join("\n");
+  const lines = tables.map(t => `${tableKey(t)}${isUnavailable(t) ? " (unavailable)" : ""}`);
+  const signature = `${romOpen ? "open" : "none"}\n${lines.join("\n")}`;
   if (signature !== tablesSignature) {
     tablesSignature = signature;
-    buildTableList(tables);
+    buildTableList(tables, romOpen);
   }
 
   const byKey = new Map(tables.map(t => [tableKey(t), t]));
   for (const item of tableItems) {
     const table = byKey.get(item.key);
     item.unavailable = table.unavailable ?? null;
+    item.recipe = table.recipe ?? null;
+    item.recipeKind = table.recipeKind ?? null;
     item.modified = table.modified;
     item.differs = table.compare === "differs";
     item.button.classList.toggle("modified", item.modified);
@@ -160,14 +168,14 @@ function isUnavailable(table) {
 
 // What the mouse over a table in the list shows: its name, and what its marks mean.
 function describeItem(item, table) {
-  if (item.unavailable !== null) return `${item.name}: can't be worked out. ${item.unavailable}`;
+  if (item.unavailable !== null) return `${item.name}: can't be worked out. ${item.unavailable} Click it to change or remove it.`;
   const notes = [];
   if (item.modified) notes.push("has unsaved changes");
   if (compareNotes[table.compare]) notes.push(compareNotes[table.compare]);
   return notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
 }
 
-function buildTableList(tables) {
+function buildTableList(tables, romOpen) {
   // Combined tables go in a group of their own, whatever category the definition has: one of
   // its own called "Combined" stays apart from them.
   const combined = [];
@@ -181,27 +189,29 @@ function buildTableList(tables) {
     byCategory.get(table.category).push(table);
   }
 
+  const combinedOpen = combinedStartsOpen();
   tableItems = [];
   categoryGroups = [];
   // The combined tables first, as they're easy to miss in among the rest: the ones that can be
-  // shown, then the ones that can't, each by name.
-  if (combined.length > 0) {
+  // shown, then the ones that can't, each by name. With a ROM open the group is always there,
+  // with the button for making one, even when it has none yet.
+  if (romOpen) {
     const usable = combined.filter(table => !isUnavailable(table)).sort(byName);
     const unavailable = combined.filter(isUnavailable).sort(byName);
-    categoryGroups.push(makeCategoryGroup(combinedCategory, [...usable, ...unavailable]));
+    categoryGroups.push(makeCombinedGroup([...usable, ...unavailable], combinedOpen));
   }
   const categories = [...byCategory.keys()].sort((a, b) => a.localeCompare(b));
   for (const category of categories) {
     categoryGroups.push(makeCategoryGroup(category, byCategory.get(category).sort(byName)));
   }
 
-  if (tables.length === 0) {
+  if (!romOpen) {
     const empty = document.createElement("p");
     empty.className = "empty";
     empty.textContent = "Open a ROM to see its tables.";
     $("romTables").replaceChildren(empty);
   } else {
-    $("romTables").replaceChildren(...categoryGroups.map(group => group.details));
+    $("romTables").replaceChildren(...listElements());
   }
 }
 
@@ -217,7 +227,7 @@ function makeCategoryGroup(category, tables) {
   summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"));
   details.append(summary);
 
-  const group = { category, details, summary, items: [] };
+  const group = { category, details, summary, items: [], alwaysShown: false, newButton: null };
   for (const table of tables) {
     const item = makeTableItem(table, group);
     details.append(item.button);
@@ -227,12 +237,53 @@ function makeCategoryGroup(category, tables) {
   return group;
 }
 
+// The Combined category, with the button for making a new one just above it. The button is
+// outside the folding part, so folding the category can't hide it, and the filters never hide
+// the category, so its heading is always there too. open says whether it starts open.
+function makeCombinedGroup(tables, open) {
+  const group = makeCategoryGroup(combinedCategory, tables);
+  group.alwaysShown = true;
+  group.details.open = open;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "new-combined";
+  button.textContent = "New combined table...";
+  button.title = "Make a table worked out from several of this ROM's tables, like base timing with the knock advance × IAM";
+  button.onclick = openNewCombined;
+  group.newButton = button;
+  return group;
+}
+
+// The Combined category opens by itself the first time it's shown for a ROM. After that, made
+// again (a combined table saved or removed, say), it stays open or folded as the user left it.
+function combinedStartsOpen() {
+  const romNumber = romState?.romNumber ?? null;
+  let open = true;
+  for (const group of categoryGroups) {
+    if (group.alwaysShown && combinedListedFor === romNumber) open = group.details.open;
+  }
+  combinedListedFor = romNumber;
+  return open;
+}
+
+// What goes in the list for each category: its New button first, if it has one, then the
+// category itself.
+function listElements() {
+  const elements = [];
+  for (const group of categoryGroups) {
+    if (group.newButton) elements.push(group.newButton);
+    elements.push(group.details);
+  }
+  return elements;
+}
+
 function makeTableItem(table, group) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "table-item";
   button.textContent = table.name;
-  const item = { key: tableKey(table), name: table.name, unavailable: null, modified: false, differs: false, button, group };
+  const item = { key: tableKey(table), name: table.name, unavailable: null, recipe: null, recipeKind: null, modified: false, differs: false, button, group };
 
   if (isUnavailable(table)) {
     // Faded, with a small mark, so it isn't taken for a table the other ROM hasn't got.
@@ -241,10 +292,14 @@ function makeTableItem(table, group) {
     mark.className = "unavailable-mark";
     mark.textContent = "can't be worked out";
     button.append(" ", mark);
-    // There's nothing to show, so it says why instead. The reason is read when clicked, as it
-    // can change while the list stays as it is.
+    // There's nothing to show, so it opens the builder, to put it right or remove it. The
+    // recipe and reason are read when clicked, as they can change while the list stays as it is.
     button.onclick = () => {
-      $("romStatus").textContent = `${item.name} can't be worked out on this ROM. ${item.unavailable}`;
+      if (item.recipe === null) {
+        $("romStatus").textContent = `${item.name} can't be worked out on this ROM. ${item.unavailable}`;
+        return;
+      }
+      openCombinedToChange(item.recipe, item.recipeKind, item.unavailable);
     };
   } else {
     button.onclick = () => send("rom.openTable", { table: table.name });
@@ -275,6 +330,7 @@ function describeDifferences(tables) {
 
 // Shows only the tables whose name has the search text in it and, if ticked, only the modified
 // ones and only the ones that differ. While searching, the categories with a match fold open.
+// The Combined category stays, even with none of its tables shown, for its New button.
 function applyTableFilter() {
   const text = $("tableFilter").value.trim().toLowerCase();
   const modifiedOnly = $("modifiedOnly").checked;
@@ -289,7 +345,7 @@ function applyTableFilter() {
   }
   for (const group of categoryGroups) {
     const anyShown = group.items.some(item => !item.button.hidden);
-    group.details.hidden = !anyShown;
+    group.details.hidden = !anyShown && !group.alwaysShown;
     if (searching && anyShown) group.details.open = true;
   }
 }

@@ -34,13 +34,15 @@ namespace RomTrace.RomEditor;
 /// against the open ROM, and answer with a <see cref="RomCombinedCheckMessage"/> carrying the same
 /// CheckId. It changes nothing. OldName is the name of the combined table being changed, or null
 /// for a new one.</item>
-/// <item>rom.saveCombined (Recipe, OldName): check the recipe again, save it, and show it. With no
+/// <item>rom.saveCombined (Recipe, OldName, RequestId): check the recipe again, save it, and show it. With no
 /// OldName it's a new one. The user's own one under a new name is renamed. A built-in one under its
 /// own name is saved as the user's copy, used instead of it; under a new name, as a new one of the
 /// user's own, and the built-in one stays as it is.</item>
-/// <item>rom.removeCombined (Table): remove the user's own combined table, or their copy of a
+/// <item>rom.removeCombined (Table, RequestId): remove the user's own combined table, or their copy of a
 /// built-in one (which brings the built-in one back). A built-in one can't be removed. The ROM
 /// isn't changed.</item>
+/// <item>Both are answered with a <see cref="RomCombinedDoneMessage"/> carrying the same RequestId,
+/// whether they worked or not, before the state.</item>
 /// <item>rom.pickFolder (PickId, Folder): show the computer's own window for picking a folder, starting at
 /// Folder, and answer with a <see cref="FolderPickedMessage"/> carrying the same PickId. It's here because this is what shows
 /// those windows, one at a time and without holding up the rest of RomTrace.</item>
@@ -81,7 +83,8 @@ public sealed record RomCommand(
     int? CombinedNumber = null,
     RecipeInfo? Recipe = null,
     string? OldName = null,
-    string? CheckId = null);
+    string? CheckId = null,
+    string? RequestId = null);
 
 /// <summary>
 /// Something the ROM editor tells the UI. <see cref="Type"/> says which kind it is.
@@ -175,6 +178,14 @@ public sealed record OtherRecipeInfo(string Name, RecipeInfo Recipe, string Reci
 public sealed record RomCombinedCheckMessage(string? CheckId, IReadOnlyList<string> Problems, IReadOnlyList<CheckedPartInfo> Parts,
     IReadOnlyList<TypedValueInfo> TypedValues, RomTableMessage? Preview)
     : RomMessage("romCombinedCheck");
+
+/// <summary>
+/// The answer to rom.saveCombined and rom.removeCombined: whether it worked. Every open page hears
+/// this, so RequestId says which request it answers. A refusal is also shown as an error, as before.
+/// </summary>
+/// <param name="RequestId">as the page sent it; null if it sent none</param>
+/// <param name="Problem">null when it worked; otherwise why not, in the words the user sees</param>
+public sealed record RomCombinedDoneMessage(string? RequestId, string? Problem) : RomMessage("romCombinedDone");
 
 /// <summary>
 /// One part of a recipe being checked, as it lines up on the open ROM.

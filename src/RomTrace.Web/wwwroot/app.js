@@ -10,6 +10,8 @@
 //   { type: "replayError", title, text }  the same, about replaying or analysing a log.
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTable.js and romTrace.js.
+//   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
+//       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
 //   { type: "logAnalysis", ... }  a whole log for the Analyze page; see analyze.js.
 // To the server: { type: "connect", cable: "COM3" } and so on; see the send() calls.
@@ -24,6 +26,7 @@ import { openSettings, setUpSettingsDialog, showTheme, setCanPickFolders, folder
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
+import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBuilder } from "./romCombinedBuilder.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
@@ -57,6 +60,12 @@ function receive(message) {
       break;
     case "romTable":
       renderRomTable(message);
+      break;
+    case "romCombinedCheck":
+      showCombinedCheck(message);
+      break;
+    case "romCombinedDone":
+      showCombinedDone(message);
       break;
     case "romKnocks":
       showKnocks(message);
@@ -204,6 +213,7 @@ setUpErrorDialog();
 setUpSideTabs();
 setUpRomButtons();
 setUpRomGrid();
+setUpCombinedBuilder();
 setUpTrace();
 setUpReplay();
 setUpAnalyze();
@@ -211,4 +221,5 @@ setUpTabButtons();
 connect(receive, () => {
   stopWaitingForFolder();
   stopWaitingForLog();
+  builderLostTouch();
 });

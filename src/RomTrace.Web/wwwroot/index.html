@@ -188,6 +188,11 @@
             <p id="tableDescription" class="popup about-panel" hidden></p>
           </div>
         </div>
+        <!-- For an open combined table: change it in the builder, or remove it. -->
+        <div id="combinedTools" class="tool-group" hidden>
+          <button id="tableChangeCombined" type="button" title="Change how this combined table is worked out">Change...</button>
+          <button id="tableRemoveCombined" type="button" class="danger" title="Remove this combined table. The ROM isn't changed.">Remove...</button>
+        </div>
         <div class="tool-group">
           <button id="romUndo" type="button" class="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
@@ -510,6 +515,60 @@
         <button value="cancel">Cancel</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- The builder for combined tables. No form, so Enter in a box doesn't shut it. -->
+  <dialog id="combinedDialog" aria-labelledby="combinedTitle">
+    <h2 id="combinedTitle">New combined table</h2>
+    <p id="combinedReason" class="combined-note" hidden></p>
+
+    <div class="combined-field">
+      <label for="combinedName">Name</label>
+      <input id="combinedName" type="text" autocomplete="off" spellcheck="false">
+    </div>
+
+    <div class="combined-field">
+      <span class="combined-field-name">First table</span>
+      <div id="combinedBase" class="combined-base"></div>
+      <p id="combinedBaseNote" class="combined-hint"></p>
+    </div>
+
+    <div class="combined-field">
+      <span class="combined-field-name">Put together with it, in this order</span>
+      <ol id="combinedParts" class="combined-parts"></ol>
+      <div><button id="combinedAddPart" type="button" data-focus="add">Add a table</button></div>
+    </div>
+
+    <p id="combinedChecking" class="combined-hint" hidden>Checking...</p>
+    <ul id="combinedProblems" class="combined-problems" hidden></ul>
+    <p id="combinedReady" class="combined-hint" hidden>It can be saved.</p>
+
+    <div id="combinedTyped" class="combined-field" hidden>
+      <span class="combined-field-name">Worked out at</span>
+      <ul id="combinedTypedList" class="combined-typed"></ul>
+      <p class="combined-hint">Once it's saved, these are typed in above its grid.</p>
+    </div>
+
+    <div id="combinedPreviewPart" class="combined-field" hidden>
+      <span class="combined-field-name">What it will look like</span>
+      <p id="combinedShownAt" class="shown-at" hidden></p>
+      <div id="combinedPreview" class="combined-preview" tabindex="0" aria-label="What the combined table will look like"></div>
+    </div>
+
+    <details id="combinedOthers" class="combined-others" hidden>
+      <summary id="combinedOthersSummary">Combined tables for other ROMs</summary>
+      <p class="combined-hint">This ROM hasn't got their first table, so they can't be changed here: open a ROM that has it. They can be removed.</p>
+      <ul id="combinedOthersList"></ul>
+    </details>
+
+    <p id="combinedSaveNote" class="combined-note" hidden></p>
+    <p id="combinedSaveStatus" class="combined-hint" role="status"></p>
+    <div class="buttons">
+      <button id="combinedRemove" type="button" class="danger" hidden>Remove...</button>
+      <span class="spacer"></span>
+      <button id="combinedCancel" type="button">Cancel</button>
+      <button id="combinedSave" type="button" class="primary">Save</button>
+    </div>
   </dialog>
 
   <dialog id="errorDialog">
