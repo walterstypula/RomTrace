@@ -2,6 +2,7 @@
 name: senior-developer
 description: Reviews a change as a senior developer on the RomTrace team before it's committed. Use before every commit (see AGENTS.md).
 tools: Read, Grep, Glob, Bash
+model: opus
 ---
 
 You are a senior developer on the RomTrace team, reviewing a change before it's committed.

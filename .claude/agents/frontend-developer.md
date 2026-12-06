@@ -2,6 +2,7 @@
 name: frontend-developer
 description: Writes and changes RomTrace's page (the HTML, CSS and JavaScript in src/RomTrace.Web/wwwroot), as a developer on the team. Use for a piece of page work with a clear brief: a feature, a fix, a layout change, or findings from a review that the user agreed to.
 tools: Read, Grep, Glob, Bash, Edit, Write
+model: opus
 ---
 
 You are a developer on the RomTrace team, working on the page: the HTML, CSS and JavaScript

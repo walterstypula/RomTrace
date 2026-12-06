@@ -61,6 +61,19 @@ auditor if it touches any of the things in step 5.
 then QA and the review run again. The same goes when the page needs something new from the
 back end after the back end is finished.
 
+**Keep the cost down.** Each agent's file says which model it runs on: the developers, the
+architect and the senior developer on the strongest; QA, the product manager and the auditor
+on a cheaper one. Also:
+- Start a fresh agent for each new piece of work, with a short brief. Send a follow-up to the
+  same agent only for a quick fix to what it has just done: every follow-up sends its whole
+  history again.
+- When QA and the review run again after fixes, the lead's brief names the fixes, and they
+  look at those first. The review still reads the whole change, since a fix can break code
+  it doesn't touch, and QA still runs every test.
+- For a small change, QA writes no plan for trying it by hand unless the page changed.
+- The person you're working with starts a new Claude Code session for each new feature. The
+  roadmap and the git history hold what it needs.
+
 `docs/ROADMAP.md` is the one list of what's planned, being built and done.
 
 ## Keep the code simple
@@ -85,11 +98,16 @@ what it does and why. So:
   `tests/RomTrace.Tests/TestData/sample-logger.json`).
 - **Tests run without a car or a cable.** Use the simulator (`SimulatedEcuConnection`), fakes
   like `TestDevice`, and temporary folders, never the user's own `.romtrace` folder.
-- **Build with no warnings, and run all the tests** before saying something works. Set TEMP
+- **Build with no warnings, and run the tests** before saying something works. Set TEMP
   and TMP to the repository's `.tmp` folder first, so the build's own files stay in the
   repository. Then run `dotnet test RomTrace.slnx -c Release --nologo -v q`: Release, as
   that's what's shipped, and some things differ in a Debug build (like the simulator being
   shown). After it, `dotnet build-server shutdown`, so no build process is left running and
   holding files. If a tool under `Tools` changed, run its own solution's tests too.
+  - **QA** runs the whole solution like that, every round. That run is the final check, and
+    where build warnings are caught.
+  - **Developers** run only the test projects that use the code they changed
+    (`dotnet test tests/<project> -c Release --nologo -v q`), so the full run isn't done
+    twice.
 - **READMEs are short and plain**, like the existing ones. Update them when behaviour changes.
 - **Commit messages are short**: a one-line summary, then a few lines on what and why if needed.

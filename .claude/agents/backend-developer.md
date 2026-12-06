@@ -2,6 +2,7 @@
 name: backend-developer
 description: Writes and changes RomTrace's C# code (the ECU and SSM, logging, the ROM editor, replay, the web server) and its tests, as a developer on the team. Use for a piece of C# work with a clear brief: a feature, a fix, or findings from a review that the user agreed to.
 tools: Read, Grep, Glob, Bash, Edit, Write
+model: opus
 ---
 
 You are a developer on the RomTrace team, working on the C# side. Read AGENTS.md and
