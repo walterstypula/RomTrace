@@ -524,13 +524,11 @@ today's page can show.
   too low. Against that: the share is what's kept, the range comes from the open ROM's kind,
   and the commands carry `RomNumber`. Tests must cover moving between a 16-bit and a 32-bit ROM.
 
-## Planned
-
 ### Check saving against real ROMs
 
-Next, before "Compare and copy combined tables": there are release packages now, combined
-tables add more ways to write the base table, and the check needs the user's ROMs and almost
-no code.
+Started 2026-12-07. It comes before "Compare and copy combined tables": there are release
+packages now, combined tables add more ways to write the base table, and the check needs the
+user's ROMs and almost no code.
 
 **The problem.** ROM saving has only been tested with a made-up ROM. Before anyone flashes a
 ROM saved by RomTrace, it must be shown not to change a single byte it shouldn't, or break a
@@ -569,6 +567,70 @@ checksum, on real ROMs: a wrong ROM can hurt an engine.
    checksum, and never runs the 32-bit sum on one. A "Checksum Fix" table in a 16-bit
    definition is ignored, and RomTrace says so. The flashing tool must fix it.
 
+The next ones must be answered before the opt-in test can be written. Every path and name in
+them is made up: the user's real ones stay out of this file.
+
+2. *Which folder holds the real ROMs and the files RomRaider saved?* It must be outside the
+   repository, so nothing real can be committed by accident, for example
+   `C:\repos\ExampleRoms`. Its path isn't written in this file: the test gets it from the
+   variable in question 3. Recommendation: one folder with the original ROMs and the
+   RomRaider-saved files together (named as in question 5), in subfolders by ECU family if
+   wanted. The test only reads it, and writes only to a temporary folder.
+   **Answer:** "As recommended": one folder outside the repository holds the original ROMs and
+   the RomRaider-saved files together. The test only reads it.
+3. *What is the environment variable called?* Recommendation: `ROMTRACE_REAL_ROMS`, holding
+   the folder from question 2. The test skips itself when it isn't set or the folder isn't
+   there.
+   **Answer:** "As recommended": `ROMTRACE_REAL_ROMS`.
+4. *How does the test find the ECU definitions for those ROMs?* RomTrace finds a definition by
+   looking through one folder and its subfolders for `.json` files that have the ROM's ID
+   (`RomDefinitionFinder.Find`), and the existing tests point it at a temporary folder. The
+   test can call the same thing on a folder of the user's converted definitions, so nothing
+   new is needed to find them. Recommendation: a second variable, `ROMTRACE_REAL_DEFS`, for
+   that folder (outside the repository too; it may be the same folder as the ROMs'). The test
+   never uses the ECU definitions folder from the user's Settings, as that would read their
+   own `.romtrace` folder; if the variable isn't set it skips.
+   **Answer:** "As recommended": a second variable, `ROMTRACE_REAL_DEFS`, names the folder of
+   converted definitions. The test skips itself unless both are set, and never reads the
+   `.romtrace` folder.
+5. *What does the small file beside each RomRaider-saved file look like?* It names the
+   original ROM, the table, the cell and the value typed. Recommendation: a JSON file with the
+   same name as the RomRaider-saved file plus `.change.json`, which a person can write by hand
+   and the code can read with the JSON reading it already has. One change per file: the user
+   makes one file per one-cell change, as Done means asks. For example, beside
+   `example-tune.bin` (saved by RomRaider) is `example-tune.bin.change.json`:
+   ```json
+   {
+     "original": "example-original.bin",
+     "table": "Example Base Timing",
+     "part": "cells",
+     "x": 3,
+     "y": 5,
+     "value": 14.5
+   }
+   ```
+   `original` is the ROM RomRaider started from, in the same folder. `x` and `y` count from 1,
+   from the top left as the grid shows them (x across, y down), and are how the code numbers
+   cells too. A 2D table is one row, so it has `x` only. An axis cell has `"part": "xAxis"`
+   (the one across the top) or `"part": "yAxis"` (the one down the side), with `x` or `y`
+   counting along that axis. `value` is what was typed in RomRaider.
+   **Answer:** "As recommended": JSON, one change per file, named after the RomRaider-saved
+   file plus `.change.json`, as in the example (original, table, part of cells / xAxis / yAxis,
+   x and y counting from 1 at the top left, a 2D table with x only, value as typed).
+6. *Which checks go in the same opt-in test?* The 32-bit "checksums are all good on opening"
+   check and the "only that table's bytes (and the checksum table's) differ" check need only
+   the ROM and its definition, no RomRaider file. Recommendation: yes, one opt-in test that
+   runs these on every ROM it finds, and the RomRaider comparison on each ROM that has a
+   `.change.json`. A ROM without one still gets the others.
+   **Answer:** "Yes": one opt-in test does every check.
+7. *What should the test do with a ROM that has no definition, or a 32-bit one whose checksums
+   weren't good when opened?* Recommendation: list it as skipped, with the file's name and the
+   reason, and don't fail: Done means counts "saved unchanged matches" only for 32-bit ROMs
+   whose checksums were good. The test never prints the car's details.
+   **Answer:** "As recommended": a ROM with no definition, or a 32-bit ROM whose checksums
+   were bad when opened, is listed as skipped with its file name and the reason, and doesn't
+   fail the test.
+
 **Design.** No new code is needed for the check itself, apart from the opt-in test in Done
 means.
 
@@ -579,7 +641,8 @@ use and most definitions leave out, so its absence doesn't mean "no checksum". T
 Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on top.)
 
 *The opt-in test.*
-- It runs only when an environment variable names the folder of real ROMs, outside the
+- It runs only when two environment variables name the folders of real ROMs
+  (`ROMTRACE_REAL_ROMS`) and of their definitions (`ROMTRACE_REAL_DEFS`), both outside the
   repository, and skips itself otherwise.
 - Beside each file saved by RomRaider is a small file the user writes, kept outside the
   repository too, naming the table, the cell and the value typed. The test makes the same
@@ -589,6 +652,8 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
   mismatch is looked into first, not taken as a RomTrace bug straight away.
 - It's the one exception to "tests run without the user's own files". As it's skipped unless
   switched on, `dotnet test` still runs with no user files.
+
+## Planned
 
 ### Compare and copy combined tables
 
@@ -851,4 +916,4 @@ car is, live or from logs, so they know which cells to change.
 - Comparing and copying combined tables. Now planned: see "Compare and copy combined tables"
   under Planned.
 - The check against real ROMs hasn't been done yet: see "Check saving against real ROMs"
-  under Planned. Tested only with a made-up ROM so far.
+  under In progress. Tested only with a made-up ROM so far.
