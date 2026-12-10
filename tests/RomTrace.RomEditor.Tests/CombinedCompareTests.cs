@@ -22,7 +22,7 @@ public sealed class CombinedCompareTests : IDisposable
     private RomImage Mine() => _testRom.Open();
 
     private static CombinedTable Combined(RomImage rom, Recipe recipe) =>
-        CombinedTable.Make(rom, recipe, out _) ?? throw new InvalidOperationException("The test recipe should work out.");
+        CombinedTableFinder.Make(rom, recipe, out _) ?? throw new InvalidOperationException("The test recipe should work out.");
 
     // The made-up ROM with some bytes changed, as the ROM to compare with, its combined tables
     // worked out from the recipes.
@@ -263,8 +263,8 @@ public sealed class CombinedCompareTests : IDisposable
     {
         RomImage withoutAdvance = new("other.bin", TestRom.Bytes(), Mine().Tables.Where(t => t.Name != "Sample Advance").ToList());
 
-        CombinedTable.Make(withoutAdvance, Total, out string? aboutIt, who: "It");
-        CombinedTable.Make(withoutAdvance, Total, out string? aboutThisRom);
+        CombinedTableFinder.Make(withoutAdvance, Total, out string? aboutIt, who: "It");
+        CombinedTableFinder.Make(withoutAdvance, Total, out string? aboutThisRom);
 
         Assert.Equal("It hasn't got Sample Advance.", aboutIt);
         Assert.Equal("This ROM hasn't got Sample Advance.", aboutThisRom);

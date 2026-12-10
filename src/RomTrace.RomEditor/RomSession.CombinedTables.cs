@@ -35,7 +35,7 @@ public sealed partial class RomSession
             problem = $" Your own combined tables couldn't be read from {Recipes.FileName}.";
         }
 
-        List<CombinedTable> combined = CombinedTable.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable);
+        List<CombinedTable> combined = CombinedTableFinder.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable);
         foreach (UnavailableCombinedTable recipe in unavailable)
         {
             _logger.LogInformation("Combined table {Name} can't be worked out on {File}: {Reason}", recipe.Recipe.Name, rom.FileName, recipe.Reason);
@@ -52,7 +52,7 @@ public sealed partial class RomSession
         var others = new List<OtherRecipeInfo>();
         foreach (Recipe recipe in recipes)
         {
-            string? reason = CombinedTable.WhyTheBaseIsMissing(rom, recipe);
+            string? reason = CombinedTableFinder.WhyTheBaseIsMissing(rom, recipe);
             if (reason is not null)
             {
                 others.Add(new OtherRecipeInfo(recipe.Name, CombinedTableText.Recipe(recipe), Recipes.KindName(recipe.Kind), reason));

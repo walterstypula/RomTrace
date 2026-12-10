@@ -21,7 +21,7 @@ public sealed class CombinedTableTests : IDisposable
     private static Recipe AdvanceRecipe(string name, string baseTable, string advance) =>
         new(name, [baseTable], [new RecipePart([advance], PartWay.AddTimes, Recipes.Iam)]);
 
-    private CombinedTable SampleTotal(RomImage rom) => CombinedTable.FindAll(rom, [SampleRecipe], out _).Single();
+    private CombinedTable SampleTotal(RomImage rom) => CombinedTableFinder.FindAll(rom, [SampleRecipe], out _).Single();
 
     // The typed-in values with the IAM at this share of the advance.
     private static Dictionary<string, double> AtIam(double share) => new() { [TypedValueKeys.Iam] = share };
@@ -64,7 +64,7 @@ public sealed class CombinedTableTests : IDisposable
     {
         RomImage rom = _testRom.Open();
         var recipe = new Recipe("Total", ["Sample Timing"], [new RecipePart(["Sample Advance"], PartWay.AddTimes, "iam")]);
-        CombinedTable total = CombinedTable.FindAll(rom, [recipe], out _).Single();
+        CombinedTable total = CombinedTableFinder.FindAll(rom, [recipe], out _).Single();
 
         Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], Added(total, rom, iam: 0.5));
     }
@@ -88,7 +88,7 @@ public sealed class CombinedTableTests : IDisposable
         };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, bySpeed]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Advance By Speed")], out _).Single();
+        CombinedTable total = CombinedTableFinder.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Advance By Speed")], out _).Single();
 
         Assert.Equal([1, 1, 1, 2, 2, 2], Added(total, rom, iam: 1));
     }
@@ -103,7 +103,7 @@ public sealed class CombinedTableTests : IDisposable
         TableDefinition swapped = sampleAdvance with { Name = "Swapped", XAxis = sampleAdvance.YAxis, YAxis = sampleAdvance.XAxis };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, swapped]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Swapped")], out _).Single();
+        CombinedTable total = CombinedTableFinder.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Swapped")], out _).Single();
 
         Assert.Equal([1, 2, 3, 2, 3, 4], Added(total, rom, iam: 1));
     }
@@ -115,7 +115,7 @@ public sealed class CombinedTableTests : IDisposable
         var recipe = new Recipe("Sample Total", ["Not In This Rom", "Sample Timing"],
             [new RecipePart(["Nope", "Sample Advance"], PartWay.AddTimes, Recipes.Iam)]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [recipe], out _).Single();
+        CombinedTable total = CombinedTableFinder.FindAll(rom, [recipe], out _).Single();
 
         Assert.Equal("Sample Timing", total.Base.Name);
         Assert.Equal("Sample Advance", total.Parts.Single().Table.Name);
@@ -137,7 +137,7 @@ public sealed class CombinedTableTests : IDisposable
             AdvanceRecipe("Fixed Labels", "Sample Timing", "Sample Limit"),  // its axis has labels that aren't numbers
         ];
 
-        Assert.Empty(CombinedTable.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable));
+        Assert.Empty(CombinedTableFinder.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable));
 
         // Why each can't be worked out. Not for the one whose base the ROM hasn't got: that isn't listed.
         Assert.Equal(
@@ -199,8 +199,8 @@ public sealed class CombinedTableTests : IDisposable
               "parts": [ { "tables": ["Not Here", "Sample Advance"], "way": "addTimes", "times": "IAM" } ] } ] }
             """)).Single(s => s.Name == "Made Up Total");
 
-        CombinedTable oldTotal = CombinedTable.FindAll(rom, [old], out _).Single();
-        CombinedTable version2Total = CombinedTable.FindAll(rom, [version2], out _).Single();
+        CombinedTable oldTotal = CombinedTableFinder.FindAll(rom, [old], out _).Single();
+        CombinedTable version2Total = CombinedTableFinder.FindAll(rom, [version2], out _).Single();
 
         foreach (double iam in new[] { 0, 0.3, 1 })
         {

@@ -671,6 +671,7 @@ and whether RomRaider rounded the typed value to another stored value.
 | `Recipes.cs`                | The recipes for combined tables, and reading and saving `table-stacks.json`. |
 | `CombinedTableBuilder.cs`   | Checks a recipe made in the builder, and saves or removes one.       |
 | `CombinedTable.cs`          | A combined table: a base table with its parts put together, worked out from the ROM. |
+| `CombinedTableFinder.cs`    | Finds the combined tables a ROM has, lining up their parts, or why a recipe can't be made on it. |
 | `TypedValues.cs`            | The values typed in above a combined table: their keys, and where each starts. |
 | `CombinedTableText.cs`      | A combined table's boxes, "Shown at" line, hover text and description, for the page. |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |

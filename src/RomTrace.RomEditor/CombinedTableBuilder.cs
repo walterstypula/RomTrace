@@ -44,7 +44,7 @@ internal static class CombinedTableBuilder
             return problems;
         }
 
-        combined = CombinedTable.Make(rom, ToRecipe(recipe), out string? reason);
+        combined = CombinedTableFinder.Make(rom, ToRecipe(recipe), out string? reason);
         AddIfThere(problems, reason);
         return problems;
     }
@@ -87,7 +87,7 @@ internal static class CombinedTableBuilder
         {
             return $"The name can be up to {LongestName} characters long.";
         }
-        return CombinedTable.WhyTheNameIsTaken(rom, name) ?? NameTaken(name, oldName, recipes);
+        return CombinedTableFinder.WhyTheNameIsTaken(rom, name) ?? NameTaken(name, oldName, recipes);
     }
 
     // Long enough for any name of a table or a value, short enough to fit in the list.

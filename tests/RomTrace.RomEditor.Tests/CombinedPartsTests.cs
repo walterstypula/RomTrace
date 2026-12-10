@@ -15,7 +15,7 @@ public sealed class CombinedPartsTests
     // The one combined table the recipe makes, failing with the reason if it isn't made.
     private static CombinedTable Make(RomImage rom, Recipe recipe)
     {
-        List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut);
+        List<CombinedTable> found = CombinedTableFinder.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut);
         Assert.Empty(leftOut);
         return Assert.Single(found);
     }
@@ -23,7 +23,7 @@ public sealed class CombinedPartsTests
     // Why the recipe was left out.
     private static string WhyLeftOut(RomImage rom, Recipe recipe)
     {
-        Assert.Empty(CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut));
+        Assert.Empty(CombinedTableFinder.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut));
         UnavailableCombinedTable unavailable = Assert.Single(leftOut);
         return $"{unavailable.Recipe.Name}: {unavailable.Reason}";
     }
@@ -570,7 +570,7 @@ public sealed class CombinedPartsTests
         });
         RomImage rom = builder.Build();
 
-        Assert.Single(CombinedTable.FindAll(rom, [Recipe("Base", Part("Next Door", PartWay.Add))], out List<UnavailableCombinedTable> leftOut));
+        Assert.Single(CombinedTableFinder.FindAll(rom, [Recipe("Base", Part("Next Door", PartWay.Add))], out List<UnavailableCombinedTable> leftOut));
         Assert.Empty(leftOut);
     }
 
@@ -661,9 +661,9 @@ public sealed class CombinedPartsTests
     [Fact]
     public void SameUnits_TakesUnitsWrittenEitherWayRound()
     {
-        Assert.True(CombinedTable.SameUnits("Degrees F", "F"));
-        Assert.True(CombinedTable.SameUnits("F", "Degrees F"));
-        Assert.True(CombinedTable.SameUnits("RPM", "rpm"));
-        Assert.False(CombinedTable.SameUnits("C", "F"));
+        Assert.True(CombinedTableFinder.SameUnits("Degrees F", "F"));
+        Assert.True(CombinedTableFinder.SameUnits("F", "Degrees F"));
+        Assert.True(CombinedTableFinder.SameUnits("RPM", "rpm"));
+        Assert.False(CombinedTableFinder.SameUnits("C", "F"));
     }
 }

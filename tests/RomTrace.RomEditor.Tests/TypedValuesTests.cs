@@ -14,7 +14,7 @@ public sealed class TypedValuesTests
 
     private static CombinedTable Make(RomImage rom, Recipe recipe)
     {
-        List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> unavailable);
+        List<CombinedTable> found = CombinedTableFinder.FindAll(rom, [recipe], out List<UnavailableCombinedTable> unavailable);
         Assert.Empty(unavailable);
         return Assert.Single(found);
     }
@@ -258,7 +258,7 @@ public sealed class TypedValuesTests
         builder.Table("Comp", 2, 1, [1, 0], builder.Labels("Mode", null, "", "Low", "High"));
         RomImage rom = builder.Build();
 
-        CombinedTable.FindAll(rom, [Recipe("Base", Part("Comp", PartWay.Add))], out List<UnavailableCombinedTable> unavailable);
+        CombinedTableFinder.FindAll(rom, [Recipe("Base", Part("Comp", PartWay.Add))], out List<UnavailableCombinedTable> unavailable);
 
         Assert.Equal("Comp's Mode axis has labels that aren't numbers, so it can't be lined up or typed in.", Assert.Single(unavailable).Reason);
     }

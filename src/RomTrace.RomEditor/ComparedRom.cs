@@ -68,7 +68,7 @@ public sealed class ComparedRom
         foreach (Recipe recipe in recipes)
         {
             // "It", as the reason is shown after the file's name.
-            CombinedTable? combined = CombinedTable.Make(Rom, recipe, out string? reason, who: "It");
+            CombinedTable? combined = CombinedTableFinder.Make(Rom, recipe, out string? reason, who: "It");
             if (combined is null)
             {
                 whyNotCombined.TryAdd(recipe.Name, reason!);
