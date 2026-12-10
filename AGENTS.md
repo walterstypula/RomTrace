@@ -109,5 +109,10 @@ what it does and why. So:
   - **Developers** run only the test projects that use the code they changed
     (`dotnet test tests/<project> -c Release --nologo -v q`), so the full run isn't done
     twice.
+- **Each outside file format in a project of its own.** When RomTrace reads more than one
+  format of the same thing (like ECU definitions in RomTrace's JSON, EcuFlash's XML and
+  RomRaider's XML), or keeps reading an older one, the main project defines an interface, and
+  each format implements it in its own csproj. The rest of RomTrace uses only the interface,
+  so everything about one format stays in its project.
 - **READMEs are short and plain**, like the existing ones. Update them when behaviour changes.
 - **Commit messages are short**: a one-line summary, then a few lines on what and why if needed.
