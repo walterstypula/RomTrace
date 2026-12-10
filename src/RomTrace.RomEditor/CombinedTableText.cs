@@ -23,18 +23,40 @@ internal static class CombinedTableText
         var infos = new List<TypedValueInfo>();
         foreach (TypedBox box in combined.Boxes)
         {
-            double shown = TypedValueText.Shown(box.Key, combined.ValueOf(typedValues, box.Key), kind);
-            if (TypedValueKeys.IsIam(box.Key))
+            infos.Add(BoxInfo(box, combined.ValueOf(typedValues, box.Key), kind));
+        }
+        return infos;
+    }
+
+    /// <summary>
+    /// The boxes the other ROM's combined table needs that this ROM's hasn't got (its part has
+    /// a typed axis this ROM's hasn't), each at the value it's at there. Shown on the open ROM's
+    /// own scale, as that's the scale a value typed into them is taken on.
+    /// </summary>
+    /// <param name="kind">the open ROM's kind of ECU</param>
+    public static List<TypedValueInfo> TheirOwnBoxes(CombinedTable mine, CombinedTable theirs, IReadOnlyDictionary<string, double> typedValues, EcuKind kind)
+    {
+        var infos = new List<TypedValueInfo>();
+        foreach (TypedBox box in theirs.Boxes)
+        {
+            if (TypedBoxes.Find(mine.Boxes, box.Key) is null)
             {
-                string label = kind == EcuKind.Unknown ? IamAsAShare : box.Name;
-                infos.Add(new TypedValueInfo(box.Key, box.Name, box.Units, label, shown, 0, EcuKinds.IamTop(kind)));
-            }
-            else
-            {
-                infos.Add(new TypedValueInfo(box.Key, box.Name, box.Units, box.Name, shown, null, null));
+                infos.Add(BoxInfo(box, theirs.ValueOf(typedValues, box.Key), kind));
             }
         }
         return infos;
+    }
+
+    /// <param name="kept">the value as it's kept: for the IAM, a share of the advance</param>
+    private static TypedValueInfo BoxInfo(TypedBox box, double kept, EcuKind kind)
+    {
+        double shown = TypedValueText.Shown(box.Key, kept, kind);
+        if (TypedValueKeys.IsIam(box.Key))
+        {
+            string label = kind == EcuKind.Unknown ? IamAsAShare : box.Name;
+            return new TypedValueInfo(box.Key, box.Name, box.Units, label, shown, 0, EcuKinds.IamTop(kind));
+        }
+        return new TypedValueInfo(box.Key, box.Name, box.Units, box.Name, shown, null, null);
     }
 
     /// <summary>

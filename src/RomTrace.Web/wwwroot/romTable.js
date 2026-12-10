@@ -4,11 +4,13 @@
 // From RomTrace: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
 // coarseIncrement, compare, combined, typedValues, shownAt, breakdown, recipe, recipeKind,
-// combinedNumber }. An axis is { name, units, labels, colours, editable, logParam }.
-// compare is the same table in the ROM being compared with (see romCompare.js).
+// combinedNumber, compareProblem }. An axis is { name, units, labels, colours, editable,
+// logParam }. compare is the same table in the ROM being compared with (see romCompare.js);
+// compareProblem says why the other ROM can't work out a combined table, or is null.
 // combined is true for a table worked out from a base and other tables. Then typedValues are
 // the values it's worked out at, which the user types in: { key, name, units, label, value,
-// min, max }, with min and max null when any number will do. shownAt is a sentence saying
+// min, max }, with min and max null when any number will do. While comparing, the values only
+// the other ROM's combined table needs come after this table's own. shownAt is a sentence saying
 // which values it's shown at (null with none), and breakdown says for each cell how its total
 // is made. Its cells are changed like any others; RomTrace changes the base for them. Every
 // such change sends combinedNumber, so RomTrace can refuse it if the parts or typed values

@@ -179,17 +179,21 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// checked against the ROM's own tables' (see <see cref="WhyTheNameIsTaken"/>), so a recipe
     /// can still be shown in the builder while its name is being put right.
     /// </summary>
-    public static CombinedTable? Make(RomImage rom, TableStack stack, out string? reason)
+    /// <param name="who">
+    /// who a reason about a missing table is about: "This ROM" for the open one, or "It" when the
+    /// ROM is already named just before, as in "other.bin can't work this out. It hasn't got Fuel Base."
+    /// </param>
+    public static CombinedTable? Make(RomImage rom, TableStack stack, out string? reason, string who = ThisRom)
     {
         TableDefinition? baseTable = FirstTableCalled(rom, stack.Base);
         if (baseTable is null)
         {
-            reason = HasntGot(stack.Base);
+            reason = HasntGot(stack.Base, who);
             return null;
         }
 
         var parts = new List<LinedUpPart>();
-        reason = LineUpParts(rom, stack, baseTable, parts);
+        reason = LineUpParts(rom, stack, baseTable, parts, who);
         if (reason is not null)
         {
             return null;
@@ -207,7 +211,7 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
         {
             return null;
         }
-        return HasntGot(stack.Base);
+        return HasntGot(stack.Base, ThisRom);
     }
 
     /// <summary>
@@ -215,7 +219,7 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// <paramref name="parts"/>. Returns why the recipe can't be worked out on this ROM, or
     /// null when it can. Only the first reason found is given.
     /// </summary>
-    private static string? LineUpParts(RomImage rom, TableStack stack, TableDefinition baseTable, List<LinedUpPart> parts)
+    private static string? LineUpParts(RomImage rom, TableStack stack, TableDefinition baseTable, List<LinedUpPart> parts, string who)
     {
         var partTables = new List<TableDefinition>();
         foreach (TablePart part in stack.Parts)
@@ -223,7 +227,7 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
             TableDefinition? table = FirstTableCalled(rom, part.Tables);
             if (table is null)
             {
-                return HasntGot(part.Tables);
+                return HasntGot(part.Tables, who);
             }
             partTables.Add(table);
         }
@@ -258,13 +262,16 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
         return null;
     }
 
-    private static string HasntGot(List<string> names)
+    // Who a reason about a missing table is about, unless the caller says otherwise.
+    private const string ThisRom = "This ROM";
+
+    private static string HasntGot(List<string> names, string who)
     {
         if (names.Count == 1)
         {
-            return $"This ROM hasn't got {names[0]}.";
+            return $"{who} hasn't got {names[0]}.";
         }
-        return $"This ROM hasn't got any of {string.Join(", ", names)}.";
+        return $"{who} hasn't got any of {string.Join(", ", names)}.";
     }
 
     /// <summary>

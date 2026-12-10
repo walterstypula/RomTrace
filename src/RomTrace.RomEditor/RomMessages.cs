@@ -136,14 +136,20 @@ public sealed record CompareRomInfo(string File, string Path, string XmlId, stri
 /// </summary>
 /// <param name="Compare">
 /// how it compares with the same table in the ROM being compared with: "same", "differs", or
-/// "missing" (that ROM hasn't got it). Null when nothing is being compared, and for the checksums.
+/// "missing" (that ROM hasn't got it, or for a combined table, can't work it out). Null when
+/// nothing is being compared, for the checksums, and for a combined table this ROM can't work out.
 /// </param>
 /// <param name="Combined">a combined table, not one stored in the ROM. One can have the same name as a ROM's own table when it's unavailable.</param>
 /// <param name="Unavailable">for a combined table this ROM can't work out, why, in one sentence; null for one it can, and for every other table</param>
 /// <param name="Recipe">for a combined table, its recipe as written</param>
 /// <param name="RecipeKind">for a combined table, "builtIn", "changedBuiltIn" (the user's copy of a built-in one) or "own"</param>
+/// <param name="CompareProblem">
+/// for a combined table the ROM being compared with can't work out, why, like "other.bin can't
+/// work this out. It hasn't got Fuel Base."; null for every other table
+/// </param>
 public sealed record RomTableInfo(string Name, string Category, string Kind, bool Modified, string? Compare = null,
-    bool Combined = false, string? Unavailable = null, RecipeInfo? Recipe = null, string? RecipeKind = null);
+    bool Combined = false, string? Unavailable = null, RecipeInfo? Recipe = null, string? RecipeKind = null,
+    string? CompareProblem = null);
 
 /// <summary>
 /// A combined table's recipe, in the shape it's saved in.
@@ -236,19 +242,25 @@ public sealed record RomTableMessage(
     string? State,
     double FineIncrement,
     double CoarseIncrement,
-    CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none
+    CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none, or it can't work out this combined table
     bool Combined = false,                  // worked out from other tables (a base, with other tables put together with it), not stored in the ROM
     // The rest are only for a combined table, and null for any other.
-    IReadOnlyList<TypedValueInfo>? TypedValues = null, // the boxes above its grid, in order; empty when it needs none
+    // The boxes above its grid, in order; empty when it needs none. While comparing, the boxes
+    // only the other ROM's combined table needs come last.
+    IReadOnlyList<TypedValueInfo>? TypedValues = null,
     string? ShownAt = null,                 // a sentence saying which typed values it's shown at, like "Shown at IAM 16 and Coolant 90 C."; null with none
     IReadOnlyList<string>? Breakdown = null, // for each cell, how its total is made, lines joined by "\n", like "Base 12.1\n+ Advance 4.2 × IAM 16\n= 16.3"
     RecipeInfo? Recipe = null,              // its recipe as written
     string? RecipeKind = null,              // "builtIn", "changedBuiltIn" or "own"
-    int? CombinedNumber = null)             // goes up whenever a recipe or a typed value changes; sent back with each change to its cells
+    int? CombinedNumber = null,             // goes up whenever a recipe or a typed value changes; sent back with each change to its cells
+    string? CompareProblem = null)          // when the ROM being compared with can't work it out, why, like "other.bin can't work this out. It hasn't got Fuel Base."
     : RomMessage("romTable");
 
 /// <summary>
 /// The same table in the ROM being compared with, to show beside the open one or below it.
+/// For a combined table, that ROM's own combined table of the same name: its totals on its
+/// base table's axes, worked out at the same typed values, and shown as the open table shows
+/// its own.
 /// </summary>
 /// <param name="XLabels">its axis labels across the top, or null if it has no axis there</param>
 /// <param name="CellValues">its values as numbers, for the graphs: null for one that isn't a number</param>
@@ -259,6 +271,10 @@ public sealed record RomTableMessage(
 /// <param name="SameShape">it has as many columns and rows as the open table, so values can be copied one for one</param>
 /// <param name="SameAxes">its axes read the same as the open table's</param>
 /// <param name="Different">the open table's values that differ from it (only when it's the same shape)</param>
+/// <param name="CombinedFrom">
+/// for a combined table worked out there from other tables than here (a recipe can list several
+/// names for each), the tables it used, like "Base Timing B and Advance B"; null otherwise
+/// </param>
 public sealed record CompareTableInfo(
     string File,
     int SizeX,
@@ -273,7 +289,8 @@ public sealed record CompareTableInfo(
     string? State,
     bool SameShape,
     bool SameAxes,
-    IReadOnlyList<DifferentValue> Different);
+    IReadOnlyList<DifferentValue> Different,
+    string? CombinedFrom = null);
 
 /// <summary>
 /// A value in the open table that differs from the ROM being compared with, and what that ROM

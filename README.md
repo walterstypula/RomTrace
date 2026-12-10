@@ -245,6 +245,11 @@ rows line up) or **Below** it, with its colours and graphs. The two scroll toget
 down and across, the cells you pick are marked in both, and their graphs share one scale, so
 the lines can be compared by eye. (The colours are each table's own: blue for its lowest
 value, red for its highest.)
+Combined tables are compared too, each worked out on the other ROM from its own tables. One it
+can't work out is faded, and hovering over it says why. A line above the table says when the two
+ROMs are for different kinds of ECU, or when it can't tell for one of them (the same table can be
+stored and scaled differently), and which tables the other ROM's combined table was made from
+when they aren't this ROM's.
 
 The two purple copy buttons above the table, or the right-click menu, copy the selected values
 or the whole table into the open ROM, as one step for Undo. A switch is put in the other ROM's
@@ -268,8 +273,9 @@ like any other: the base table changes so the total is what you typed, and the o
 stay as they are. The status says which table changed, and the typed values it was worked out
 at. A cell where another table multiplies by less than 0.1 can't be changed that way, as it
 would take a huge base value; the status says how many. Tables stored in the same place in the
-ROM can't be combined. Its axes are the base table's, changed there. It isn't compared with,
-or copied from, another ROM. A cell is marked changed when its total differs from the file's,
+ROM can't be combined. Its axes are the base table's, changed there. It's compared with the
+other ROM's combined table of the same name, worked out at the same typed values, but can't be
+copied from it. A cell is marked changed when its total differs from the file's,
 so a change to any of its tables, or to the base table's axes, marks it.
 
 Some values are typed in, in boxes above the grid, and the line under them says what the table

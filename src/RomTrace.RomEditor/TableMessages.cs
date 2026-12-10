@@ -41,13 +41,15 @@ internal static class TableMessages
 
     /// <summary>
     /// A combined table: its base table, with the other parts put together with each cell. Its
-    /// axes are the base table's, and are changed there, not here. It isn't compared with
-    /// another ROM.
+    /// axes are the base table's, and are changed there, not here. While comparing, it's
+    /// compared with the other ROM's combined table of the same name, worked out at the same
+    /// typed values.
     /// </summary>
     /// <param name="typedValues">the values typed in, by key; the IAM is a share of the advance: 1 is all of it, 0 none</param>
     /// <param name="combinedNumber">goes up whenever a recipe or a typed value changes</param>
+    /// <param name="compare">the ROM being compared with, or null</param>
     public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, IReadOnlyDictionary<string, double> typedValues,
-        int combinedNumber)
+        int combinedNumber, ComparedRom? compare = null)
     {
         RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
         Scaling scaling = combined.Base.Cells!.Scaling;
@@ -71,6 +73,26 @@ internal static class TableMessages
 
         List<TypedValueInfo> typed = CombinedTableText.TypedValues(combined, typedValues, rom.EcuKind);
 
+        // The other ROM's combined table, or why it can't be worked out there. Its own boxes
+        // come after this table's, so they can be typed into too; the "Shown at" line and the
+        // description stay about this table.
+        CompareTableInfo? compareInfo = null;
+        string? compareProblem = null;
+        var boxes = new List<TypedValueInfo>(typed);
+        if (compare is not null)
+        {
+            CombinedTable? theirs = compare.FindCombined(combined.Name);
+            if (theirs is null)
+            {
+                compareProblem = compare.WhyItCantWorkOut(combined.Name);
+            }
+            else
+            {
+                compareInfo = compare.DescribeCombined(rom, combined, totals, typedValues);
+                boxes.AddRange(CombinedTableText.TheirOwnBoxes(combined, theirs, typedValues, rom.EcuKind));
+            }
+        }
+
         // Everything not set here stays as the base table's: its kind, size, units, whether it
         // can be changed, its axes' labels, and how far each step goes.
         return baseMessage with
@@ -85,12 +107,14 @@ internal static class TableMessages
             CellColours = ValueColours.ColoursFor(totals),
             Changed = changed,
             Combined = true,
-            TypedValues = typed,
+            TypedValues = boxes,
             ShownAt = CombinedTableText.ShownAt(combined, typed, rom.EcuKind),
             Breakdown = CombinedTableText.Breakdown(rom, combined, typedValues, totals),
             Recipe = CombinedTableText.Recipe(combined.Recipe),
             RecipeKind = TableStacks.KindName(combined.Recipe.Kind),
             CombinedNumber = combinedNumber,
+            Compare = compareInfo,
+            CompareProblem = compareProblem,
         };
     }
 

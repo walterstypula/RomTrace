@@ -15,6 +15,12 @@ public sealed class ComparedRom
     // looking each one up has to be quick.
     private readonly Dictionary<string, TableDefinition> _tablesByName = [];
 
+    // Its combined tables, by name, and why it can't work out the rest. Combined tables are
+    // matched ignoring capitals, as the open ROM finds its own. Only changed and read while a
+    // command runs, one at a time.
+    private Dictionary<string, CombinedTable> _combinedByName = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string> _whyNotCombined = new(StringComparer.OrdinalIgnoreCase);
+
     public ComparedRom(RomImage rom, string path, string xmlId, string car)
     {
         Rom = rom;
@@ -46,6 +52,59 @@ public sealed class ComparedRom
     /// The table with this name, or null if this ROM hasn't got one.
     /// </summary>
     public TableDefinition? FindTable(string name) => _tablesByName.GetValueOrDefault(name);
+
+    /// <summary>
+    /// Works out its combined tables from the recipes, in place of any worked out before. Every
+    /// recipe is tried, even one whose base it hasn't got, so there's a reason for each one it
+    /// can't work out. A recipe named like one of its own tables still counts: only the open
+    /// ROM's list has to tell the two apart.
+    /// </summary>
+    public void WorkOutCombinedTables(IReadOnlyList<TableStack> recipes)
+    {
+        // Filled in new lists and only then swapped in, so if working one out fails part way,
+        // the ones from before are all still there, not half of them.
+        var combinedByName = new Dictionary<string, CombinedTable>(StringComparer.OrdinalIgnoreCase);
+        var whyNotCombined = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (TableStack recipe in recipes)
+        {
+            // "It", as the reason is shown after the file's name.
+            CombinedTable? combined = CombinedTable.Make(Rom, recipe, out string? reason, who: "It");
+            if (combined is null)
+            {
+                whyNotCombined.TryAdd(recipe.Name, reason!);
+            }
+            else
+            {
+                combinedByName.TryAdd(recipe.Name, combined);
+            }
+        }
+        _combinedByName = combinedByName;
+        _whyNotCombined = whyNotCombined;
+    }
+
+    /// <summary>
+    /// Its combined table of this name, or null if it can't work one out.
+    /// </summary>
+    public CombinedTable? FindCombined(string name) => _combinedByName.GetValueOrDefault(name);
+
+    /// <summary>
+    /// Every combined table it can work out.
+    /// </summary>
+    public IEnumerable<CombinedTable> CombinedTables => _combinedByName.Values;
+
+    /// <summary>
+    /// Why it can't work out the combined table of this name, like "other.bin can't work this
+    /// out. It hasn't got Fuel Base."
+    /// </summary>
+    public string WhyItCantWorkOut(string name)
+    {
+        string text = $"{Rom.FileName} can't work this out.";
+        if (_whyNotCombined.TryGetValue(name, out string? reason))
+        {
+            text += " " + reason;
+        }
+        return text;
+    }
 
     /// <summary>
     /// Whether two tables have the same kind, columns and rows, so each value has a match.
@@ -121,6 +180,145 @@ public sealed class ComparedRom
             SameShape: sameShape,
             SameAxes: SameAxis(open, mine.XAxis, theirs.XAxis) && SameAxis(open, mine.YAxis, theirs.YAxis),
             Different: different);
+    }
+
+    /// <summary>
+    /// How the open ROM's combined table compares with this ROM's of the same name: "same",
+    /// "differs", or "missing" if this ROM can't work it out. The same means the same shape,
+    /// base axes that read the same, and every total shown the same.
+    /// </summary>
+    /// <param name="typedValues">the values typed in, by key, as the open ROM's are worked out with</param>
+    public string StatusOfCombined(RomImage open, CombinedTable mine, IReadOnlyDictionary<string, double> typedValues)
+    {
+        CombinedTable? theirs = FindCombined(mine.Name);
+        if (theirs is null)
+        {
+            return "missing";
+        }
+
+        if (!SameShape(mine.Base, theirs.Base)
+            || !SameAxis(open, mine.Base.XAxis, theirs.Base.XAxis)
+            || !SameAxis(open, mine.Base.YAxis, theirs.Base.YAxis))
+        {
+            return "differs";
+        }
+        List<double> myTotals = mine.Totals(open, mine.ShownAs(open, typedValues));
+        List<double> theirTotals = TotalsOf(mine, theirs, typedValues);
+        return DifferentTotals(mine, myTotals, theirTotals).Count == 0 ? "same" : "differs";
+    }
+
+    /// <summary>
+    /// This ROM's combined table of the same name, ready to show beside the open one: its
+    /// totals on its base table's axes, everything shown as the open combined table shows its
+    /// own. Null if this ROM can't work it out.
+    /// </summary>
+    /// <param name="myTotals">the open combined table's totals, row by row</param>
+    /// <param name="typedValues">the values typed in, by key, as the open ROM's are worked out with</param>
+    public CompareTableInfo? DescribeCombined(RomImage open, CombinedTable mine, List<double> myTotals, IReadOnlyDictionary<string, double> typedValues)
+    {
+        CombinedTable? theirs = FindCombined(mine.Name);
+        if (theirs is null)
+        {
+            return null;
+        }
+
+        TableDefinition myBase = mine.Base;
+        TableDefinition theirBase = theirs.Base;
+        List<double> theirTotals = TotalsOf(mine, theirs, typedValues);
+
+        bool sameShape = SameShape(myBase, theirBase);
+        var different = new List<DifferentValue>();
+        if (sameShape)
+        {
+            different.AddRange(DifferentTotals(mine, myTotals, theirTotals));
+            AddDifferences(open, myBase.XAxis?.Values, theirBase.XAxis?.Values, "x", different);
+            AddDifferences(open, myBase.YAxis?.Values, theirBase.YAxis?.Values, "y", different);
+        }
+
+        Scaling scaling = myBase.Cells!.Scaling;
+        var cells = new List<string>();
+        foreach (double total in theirTotals)
+        {
+            cells.Add(scaling.Show(total));
+        }
+
+        return new CompareTableInfo(
+            File: Rom.FileName,
+            SizeX: theirBase.SizeX,
+            SizeY: theirBase.SizeY,
+            XLabels: LabelsOf(theirBase.XAxis, myBase.XAxis, theirBase.SizeX),
+            YLabels: LabelsOf(theirBase.YAxis, myBase.YAxis, theirBase.SizeY),
+            Cells: cells,
+            CellValues: TableMessages.GraphValues(theirTotals),
+            CellColours: ValueColours.ColoursFor(theirTotals),
+            XColours: ColoursOf(theirBase.XAxis),
+            YColours: ColoursOf(theirBase.YAxis),
+            State: null,
+            SameShape: sameShape,
+            SameAxes: SameAxis(open, myBase.XAxis, theirBase.XAxis) && SameAxis(open, myBase.YAxis, theirBase.YAxis),
+            Different: different,
+            CombinedFrom: CombinedFrom(mine, theirs));
+    }
+
+    /// <summary>
+    /// This ROM's combined table's totals, worked out at the values the open ROM's is shown at,
+    /// so the two are compared like for like. Row by row, like its base table's cells.
+    /// </summary>
+    /// <remarks>
+    /// A box not typed in yet is at the open ROM's start, not this ROM's: each ROM's tables can
+    /// start a box at a different value. A box only this ROM's table needs is at its own start,
+    /// until it's typed in.
+    /// </remarks>
+    internal List<double> TotalsOf(CombinedTable mine, CombinedTable theirs, IReadOnlyDictionary<string, double> typedValues)
+    {
+        var values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, double> typed in typedValues)
+        {
+            values[typed.Key] = typed.Value;
+        }
+        foreach (TypedBox box in mine.Boxes)
+        {
+            values[box.Key] = mine.ValueOf(typedValues, box.Key);
+        }
+        return theirs.Totals(Rom, theirs.ShownAs(Rom, values));
+    }
+
+    // Each total of the open combined table that isn't shown the same as this ROM's, with this
+    // ROM's. Both must have as many.
+    private static List<DifferentValue> DifferentTotals(CombinedTable mine, List<double> myTotals, List<double> theirTotals)
+    {
+        Scaling scaling = mine.Base.Cells!.Scaling;
+        var different = new List<DifferentValue>();
+        for (int i = 0; i < myTotals.Count; i++)
+        {
+            string theirText = scaling.Show(theirTotals[i]);
+            if (scaling.Show(myTotals[i]) != theirText)
+            {
+                different.Add(new DifferentValue("cells", i, theirText));
+            }
+        }
+        return different;
+    }
+
+    /// <summary>
+    /// The tables this ROM's combined table is made from, like "Base Timing B and Advance B",
+    /// when any of them isn't the open ROM's table of the same name; null when they all are.
+    /// A recipe can list several names for each table, and another ROM can have another of them.
+    /// </summary>
+    private static string? CombinedFrom(CombinedTable mine, CombinedTable theirs)
+    {
+        var used = new List<string> { theirs.Base.Name };
+        bool anyOther = theirs.Base.Name != mine.Base.Name || theirs.Parts.Count != mine.Parts.Count;
+        for (int i = 0; i < theirs.Parts.Count; i++)
+        {
+            string name = theirs.Parts[i].Table.Name;
+            used.Add(name);
+            if (i < mine.Parts.Count && name != mine.Parts[i].Table.Name)
+            {
+                anyOther = true;
+            }
+        }
+        return anyOther ? TypedValueText.List(used) : null;
     }
 
     /// <summary>

@@ -7,6 +7,11 @@
 // cellValues, cellColours, xColours, yColours, state, sameShape, sameAxes, different }.
 // different lists the open table's values that differ: { part, index, theirs }, counted as the
 // open table counts them.
+//
+// For a combined table, compare is the other ROM's combined table of the same name, worked out
+// at the same typed values, with combinedFrom naming the tables it was made from there when
+// they aren't this ROM's (null when they are). When the other ROM can't work it out, compare is
+// null and the table's compareProblem says why.
 
 import { $ } from "./dom.js";
 import { makeGrid } from "./romGridDrawing.js";
@@ -14,11 +19,16 @@ import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
 
 let compareFile = null;     // the ROM being compared with, or null when there's none
 let compareNumber = null;   // its number, sent with each copy so RomTrace can refuse one meant for another
+let compareKind = null;     // "16-bit" or "32-bit" for the ROM being compared with, or null when unknown
+let openKind = null;        // the same for the open ROM
 
-// compare is romState's compare: { file, path, xmlId, car, number }, or null.
-export function setCompareRom(compare) {
+// compare is romState's compare: { file, path, xmlId, car, number, ecuKind }, or null. rom is
+// romState's rom (the open ROM), or null.
+export function setCompareRom(compare, rom) {
   compareFile = compare ? compare.file : null;
   compareNumber = compare ? compare.number : null;
+  compareKind = compare?.ecuKind ?? null;
+  openKind = rom?.ecuKind ?? null;
 }
 
 export function compareRomNumber() {
@@ -28,11 +38,10 @@ export function compareRomNumber() {
 // Says how the open table (null for none) compares, and draws the other ROM's beside it or
 // below it if asked.
 export function showCompare(table) {
-  // A combined table is worked out, not stored, so there's nothing in the other ROM to compare
-  // it with.
-  const nothingToCompare = compareFile === null || table === null || table.combined;
+  const nothingToCompare = compareFile === null || table === null;
   $("compareTools").hidden = nothingToCompare;
   $("compareViewChoice").hidden = nothingToCompare;
+  showCompareLine(nothingToCompare ? null : table);
   if (nothingToCompare) {
     drawOtherTable(null, null);
     return;
@@ -41,14 +50,19 @@ export function showCompare(table) {
   const compare = table.compare;
   $("compareInfo").textContent = describe(table, compare);
   $("compareInfo").title = $("compareInfo").textContent; // a long one is cut short
-  $("copySelection").hidden = table.kind === "Switch";
-  $("copySelection").disabled = !compare || !table.editable;
-  $("copyTable").disabled = !compare || !table.editable;
+  // A combined table can't be copied from the other ROM yet, so it has no copy buttons.
+  const combined = table.combined === true;
+  const canCopy = Boolean(compare) && table.editable && !combined;
+  $("copySelection").hidden = table.kind === "Switch" || combined;
+  $("copyTable").hidden = combined;
+  $("copySelection").disabled = !canCopy;
+  $("copyTable").disabled = !canCopy;
   drawOtherTable(table, table.kind === "Switch" ? null : compare);
 }
 
 function describe(table, compare) {
-  if (!compare) return `${compareFile} hasn't got this table.`;
+  // For a combined table the other ROM can't work out, RomTrace says why.
+  if (!compare) return table.compareProblem ?? `${compareFile} hasn't got this table.`;
   if (table.kind === "Switch") return `In ${compare.file}: ${compare.state ?? "none of its states"}.`;
   if (!compare.sameShape) {
     return `In ${compare.file} it's ${compare.sizeX} × ${compare.sizeY}, a different size, so its values can only be worked out at this table's axis values.`;
@@ -65,6 +79,39 @@ function describe(table, compare) {
   }
   if (!compare.sameAxes) text += " The axes differ.";
   return text;
+}
+
+// The line under the tools for what's easy to miss in the one above, and too long for it: that
+// the two ROMs are for different kinds of ECU (the same table can be stored and scaled
+// differently), and which tables the other ROM's combined table was made from when they aren't
+// this ROM's. It wraps rather than being cut short. table is null when nothing is compared.
+function showCompareLine(table) {
+  const sentences = [];
+  if (table !== null) {
+    const kinds = describeKinds();
+    if (kinds !== null) sentences.push(kinds);
+    const combinedFrom = table.compare?.combinedFrom;
+    if (table.combined && combinedFrom) sentences.push(`In ${compareFile} it's worked out from ${combinedFrom}.`);
+  }
+  $("compareLine").hidden = sentences.length === 0;
+  $("compareLine").textContent = sentences.join(" ");
+}
+
+// e.g. "other.bin is for a 32-bit ECU; this ROM is for a 16-bit one.", or null when both are
+// known and the same. Some definitions don't say, and then it says the kind can't be told, as
+// the tables may still differ in how they're stored.
+function describeKinds() {
+  if (compareKind !== null && openKind !== null) {
+    if (compareKind === openKind) return null;
+    return `${compareFile} is for a ${compareKind} ECU; this ROM is for a ${openKind} one.`;
+  }
+  if (compareKind === null && openKind === null) {
+    return `Can't tell if ${compareFile} or this ROM is for a 16-bit or a 32-bit ECU.`;
+  }
+  if (compareKind === null) {
+    return `Can't tell if ${compareFile} is for a 16-bit or a 32-bit ECU; this ROM is for a ${openKind} one.`;
+  }
+  return `${compareFile} is for a ${compareKind} ECU; can't tell if this ROM is for a 16-bit or a 32-bit one.`;
 }
 
 // The other ROM's table, drawn as the open one is, with its colours and graphs. It's only to

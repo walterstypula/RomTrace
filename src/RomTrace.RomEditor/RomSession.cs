@@ -463,6 +463,10 @@ public sealed class RomSession
     /// </summary>
     private void UseRecipes(WorkedOutRecipes recipes)
     {
+        // The ROM being compared with works its combined tables out from the same recipes, so
+        // they're matched by name. First, and it only swaps in its new lists at the end, so if it
+        // fails, both ROMs keep the lists they had.
+        _compare?.WorkOutCombinedTables(recipes.Recipes);
         _recipes = recipes.Recipes;
         _combined = recipes.Combined;
         _unavailable = recipes.Unavailable;
@@ -772,16 +776,13 @@ public sealed class RomSession
     private string PastTheEnds(RomImage rom, TypedBox box, double amount)
     {
         var axes = new List<string>();
-        foreach (CombinedTable combined in _combined)
+        AddAxesPastTheirEnds(_combined, rom, box.Key, amount, axes);
+
+        // While comparing, the other ROM's combined tables are worked out at the same value, and
+        // its axes can end somewhere else, even for a box this ROM's tables need too.
+        if (_compare is not null)
         {
-            foreach (string axis in combined.AxesPastTheirEnds(rom, box.Key, amount))
-            {
-                // A part can be in several combined tables.
-                if (!axes.Contains(axis))
-                {
-                    axes.Add(axis);
-                }
-            }
+            AddAxesPastTheirEnds(_compare.CombinedTables, _compare.Rom, box.Key, amount, axes);
         }
 
         if (axes.Count == 0)
@@ -795,10 +796,41 @@ public sealed class RomSession
         return $" That's past the end of {TypedValueText.List(axes)}, so the values at their ends are used.";
     }
 
-    // The open ROM's box with this key, ignoring capitals, from whichever combined table has it.
+    // Adds each axis of these combined tables, read on the ROM given, that the value is past the
+    // end of, unless it's listed already.
+    private static void AddAxesPastTheirEnds(IEnumerable<CombinedTable> tables, RomImage romWithAxes, string key, double amount, List<string> axes)
+    {
+        foreach (CombinedTable combined in tables)
+        {
+            foreach (string axis in combined.AxesPastTheirEnds(romWithAxes, key, amount))
+            {
+                // A part can be in several combined tables.
+                if (!axes.Contains(axis))
+                {
+                    axes.Add(axis);
+                }
+            }
+        }
+    }
+
+    // The box with this key, ignoring capitals: the open ROM's, or while comparing, one only the
+    // other ROM's combined tables need, as that's shown above the grid too.
     private TypedBox? FindBox(string key)
     {
-        foreach (CombinedTable combined in _combined)
+        TypedBox? box = FindOwnBox(key);
+        if (box is not null || _compare is null)
+        {
+            return box;
+        }
+        return FindBoxIn(_compare.CombinedTables, key);
+    }
+
+    // The open ROM's box with this key, ignoring capitals, from whichever combined table has it.
+    private TypedBox? FindOwnBox(string key) => FindBoxIn(_combined, key);
+
+    private static TypedBox? FindBoxIn(IEnumerable<CombinedTable> tables, string key)
+    {
+        foreach (CombinedTable combined in tables)
         {
             TypedBox? box = TypedBoxes.Find(combined.Boxes, key);
             if (box is not null)
@@ -850,7 +882,9 @@ public sealed class RomSession
         LoadedRom loaded = MakeLoadedRom(file, bytes);
         DefinitionRomId romId = loaded.Found.RomId;
         string car = RomFiles.Car(romId);
-        _compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", car);
+        var compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", car);
+        compare.WorkOutCombinedTables(_recipes);
+        _compare = compare;
         _compareNumber++;
         _status = $"Comparing with {file}: {car}.";
         _logger.LogInformation("Comparing with {File}: {XmlId} from {Definition}", loaded.Rom.FileName, romId.XmlId, loaded.Found.File);
@@ -1253,15 +1287,27 @@ public sealed class RomSession
 
     /// <summary>
     /// Adds the combined tables to the list: the ones that can be shown, then the ones whose
-    /// base table the ROM has but which it can't work out, with why. None is compared: the
-    /// other ROM's combined tables aren't worked out.
+    /// base table the ROM has but which it can't work out, with why. While comparing, each one
+    /// shown is compared with the other ROM's of the same name; the ones that can't be worked
+    /// out here aren't, as they're faded already.
     /// </summary>
     private void AddCombinedTables(RomImage rom, List<RomTableInfo> tables)
     {
         foreach (CombinedTable combined in _combined)
         {
+            string? compare = null;
+            string? compareProblem = null;
+            if (_compare is not null)
+            {
+                compare = _compare.StatusOfCombined(rom, combined, _typedValues);
+                if (compare == "missing")
+                {
+                    compareProblem = _compare.WhyItCantWorkOut(combined.Name);
+                }
+            }
             tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), combined.IsModified(rom),
-                Combined: true, Recipe: CombinedTableText.Recipe(combined.Recipe), RecipeKind: TableStacks.KindName(combined.Recipe.Kind)));
+                Compare: compare, Combined: true, Recipe: CombinedTableText.Recipe(combined.Recipe),
+                RecipeKind: TableStacks.KindName(combined.Recipe.Kind), CompareProblem: compareProblem));
         }
         foreach (UnavailableCombinedTable unavailable in _unavailable)
         {
@@ -1334,7 +1380,7 @@ public sealed class RomSession
         if (combined is not null)
         {
             _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber, _compare);
         }
 
         TableDefinition? table = rom.FindTable(name);

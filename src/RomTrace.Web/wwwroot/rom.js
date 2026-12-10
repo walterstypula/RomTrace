@@ -5,11 +5,12 @@
 // From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
 // canUndo, canRedo, busy, status, otherRecipes }. compare is the ROM being compared with, or
 // null. Each table is { name, category, kind, modified, compare, combined, unavailable, recipe,
-// recipeKind }, where compare is "same", "differs", "missing" or null. combined is true for a
-// table worked out from other tables; unavailable is why this ROM can't work one out, or null
-// when it can (and for every other table). An unavailable one can have the same name as one of
-// the ROM's own tables, so the list tells tables apart by whether they're combined as well as by
-// name. otherRecipes are for the builder of combined tables.
+// recipeKind, compareProblem }, where compare is "same", "differs", "missing" or null, and
+// compareProblem says why the other ROM can't work out a combined table ("missing"), or is
+// null. combined is true for a table worked out from other tables; unavailable is why this ROM
+// can't work one out, or null when it can (and for every other table). An unavailable one can
+// have the same name as one of the ROM's own tables, so the list tells tables apart by whether
+// they're combined as well as by name. otherRecipes are for the builder of combined tables.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -54,7 +55,7 @@ export function renderRomState(state) {
   setRomTableBusy(state.busy);
 
   const compare = state.compare;
-  setCompareRom(compare);
+  setCompareRom(compare, rom);
   $("compareOpen").disabled = !idle;
   $("compareClose").hidden = compare === null;
   $("compareTab").classList.toggle("running", compare !== null);
@@ -171,8 +172,11 @@ function describeItem(item, table) {
   if (item.unavailable !== null) return `${item.name}: can't be worked out. ${item.unavailable} Click it to change or remove it.`;
   const notes = [];
   if (item.modified) notes.push("has unsaved changes");
-  if (compareNotes[table.compare]) notes.push(compareNotes[table.compare]);
-  return notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
+  // A combined table the other ROM can't work out has a sentence saying why, so it goes last.
+  const problem = table.compareProblem ?? null;
+  if (compareNotes[table.compare] && problem === null) notes.push(compareNotes[table.compare]);
+  const text = notes.length > 0 ? `${item.name} (${notes.join(", ")})` : item.name;
+  return problem === null ? text : `${text}. ${problem}`;
 }
 
 function buildTableList(tables, romOpen) {

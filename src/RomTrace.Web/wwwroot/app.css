@@ -1004,6 +1004,8 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 .compare-tools { flex: 0 1 auto; min-width: 0; }
 .compare-tools .icon-button { color: var(--differs); }
 #compareInfo { color: var(--differs); font-size: 12px; margin-left: 6px; }
+/* Under the tools, in the compare colour, wrapping so nothing in it is cut short. */
+.compare-line { margin: 0 0 8px; color: var(--differs); font-size: 12px; overflow-wrap: anywhere; }
 
 /* The open table's grid, and the other ROM's beside it or below it when asked for. They share
    the room, and scroll together. */
