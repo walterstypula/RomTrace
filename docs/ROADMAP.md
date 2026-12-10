@@ -154,178 +154,6 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
 - It's the one exception to "tests run without the user's own files". As it's skipped unless
   switched on, `dotnet test` still runs with no user files.
 
-### Compare and copy combined tables
-
-Started 2026-12-10. Under way: step 1 of the Design's *Order* (marks, **Their table** and
-the compare line).
-
-**The problem.** Combined tables (like total timing) are what the ECU really uses, so they're
-what a tuner most wants to compare with another ROM, such as a known good one or a customer's
-earlier tune. Today **Compare with...** skips them: they're never marked as different and
-can't be copied from the other ROM.
-
-**Done means.**
-- With another ROM open in **Compare with...**, its combined tables are worked out the same
-  way (its own tables, with every part, at the same typed values as this ROM: IAM, coolant
-  and so on), and matched by name.
-- A combined table that differs has a purple dot in the list, its values that differ have the
-  purple mark, and hovering shows the other ROM's value, as for any table. **Different only**
-  and the count of tables that differ include them.
-- **Their table** shows the other ROM's combined table beside or below, scrolling together.
-- Changing a typed value (IAM, coolant and so on) changes both ROMs' combined tables, and the
-  marks follow.
-- A 16-bit ROM can be compared with a 32-bit one, and copied from. A line above the table
-  always says the kinds differ, for every table ("<file> is for a 32-bit ECU; this ROM is for
-  a 16-bit one."), and also when RomTrace can't tell one's kind. The IAM is the same share on
-  both, each on its own scale: 16 on the 16-bit ROM is 1 on the 32-bit one.
-- When the other ROM's combined table is made from other tables (another name from the
-  recipe's list), the line above the table says which.
-- Copying a selection or the whole combined table changes only this ROM's base (the first
-  table) so the total is the other ROM's total at the typed values shown, as one step for
-  Undo. This ROM's other parts stay as they are, and the copy message says so: "Only <base
-  table> was changed; the totals match at <typed values>." **Onto this table's axes** and
-  **Exactly** work as for other tables; axes go to the base table.
-- A combined table the other ROM can't work out (it hasn't got the tables, or the axes don't
-  line up) is shown faded, like a table it hasn't got, with "<file> can't work this out" and
-  the reason on hover and above the table, and can't be copied from. This looks different from
-  a combined table this ROM can't work out.
-- Copying a selection of the axes is refused: "These axes are <base>'s. Copy them there."
-- A value the base table can't store becomes the nearest one it can, as with any edit. A cell
-  where the parts multiply by less than 0.1 is left as it is, and the status says so: "<n>
-  values couldn't be changed: the parts multiply them by less than 0.1 there."
-
-**Left out.**
-- Copying the other parts through the combined table: they can still be copied on their own.
-  So where the two ROMs' other parts differ, the totals match only at the typed values shown.
-
-**Questions.**
-1. *When you copy total timing from the other ROM, should it change only your base table (so
-   your total matches theirs, at the IAM shown), or copy both their base and their advance?*
-   Only the base keeps it like typing into a combined table, and the total matches at that
-   IAM; but if the two ROMs' advance tables differ, the totals will drift apart at other IAMs.
-   Copying both parts gives the same timing at every IAM, but changes two tables at once.
-   Recommendation: only the base, as it works like the rest of the combined table, and say in
-   the copy message that the advance stays as it is; the advance can be copied on its own.
-   **Answer:** Only your base. Your other parts stay as they are, and the copy message says
-   so. With many parts, the totals match at the typed values shown.
-2. *Can a 16-bit ROM be compared with, and copied from, a 32-bit one?*
-   **Answer:** Yes. A line always says the kinds differ, and typed values match as the same
-   share (16 there is 1 here).
-
-**Design.** Built on the finished "Combine tables to see them work together" (under Done):
-`CombinedTable` lines a recipe up on a ROM, and `ShownAs` gives each cell's `FactorAndAdded`
-(total = base × Factor + Added); RomSession keeps the typed values in `_typedValues` (the IAM
-as a share, 0 to 1, whatever the ECU); `ValueEditor.Plan` takes a `shownAs` to work a total
-back to a base value, counting cells under 0.1 in `Unreachable`.
-
-*Already there.* `CompareRomInfo.EcuKind` is sent, and the ROM's details show it. A cell's
-hover already puts the other ROM's value after the breakdown and "Was ...", before the knocks.
-**Different only** and the count of tables that differ go by `RomTableInfo.Compare`, so they
-take combined tables once that's set. The IAM needs no fix: kept as a share, it means the same
-on both kinds. Not there yet: the line saying the kinds differ.
-
-*Their combined tables* (back end).
-- `ComparedRom` gets a method that works out its combined tables from the recipes: for each,
-  `CombinedTable.Make` on its ROM, keeping the ones it can work out, by name, and the reason
-  for the rest. RomSession calls it in `OpenCompare` and in `UseRecipes` (a ROM opened, or the
-  recipes read again). Not `FindAll`: that leaves out recipes whose base the ROM hasn't got,
-  and a name taken by one of their own tables doesn't matter here.
-- The reasons are `CombinedTable`'s. Only "This ROM hasn't got ..." (`HasntGot`) is about the
-  ROM rather than its tables, so `Make` takes who the sentence is about: "This ROM" by
-  default, "It" for the other ROM.
-- Worked out at this ROM's values: `_typedValues`, plus each of this ROM's boxes at
-  `mine.ValueOf(...)`, so an untyped box is at this ROM's start, not theirs. A box only theirs
-  needs (their part has a typed axis this ROM's hasn't) starts at its own start; it's added to
-  the boxes above the grid (`TypedValues`), and `FindBox` looks in their combined tables too,
-  so `rom.setTypedValue` takes it. Their totals: `theirs.Totals(theirRom, theirs.ShownAs(
-  theirRom, values))`.
-- Worked out when the state or the table message is built, as table statuses are now: a few
-  small tables, so no cache.
-
-*Marks and messages.* No new message types or commands; new fields only.
-- `RomTableInfo.Compare` for a combined table this ROM can work out: `same`, `differs`, or
-  `missing` when the other ROM can't. Same: `ComparedRom.SameShape` on the two bases, the base
-  axes the same (`SameAxis`), and every total shown the same in this ROM's base scaling. Null
-  for one this ROM can't work out: faded here is what shows.
-- New `CompareProblem` (string or null) on `RomTableInfo` and on `RomTableMessage`: for a
-  combined table the other ROM can't work out, "<file> can't work this out. It hasn't got Fuel
-  Base." The list's hover and the compare line show it; the list keeps today's `missing` look.
-- `RomTableMessage.Compare` for a combined table: a `CompareTableInfo` of their totals on their
-  base's axes, `Different` for cells and base axes, everything shown in this ROM's base
-  scaling, so the marks, hover and **Their table** work unchanged. A new `ComparedRom` method
-  builds it from both combined tables and both lists of totals, sharing `LabelsOf`, `ColoursOf`
-  and `SameAxis` with `Describe`. `TableMessages.ForCombinedTable` takes it (it passes
-  `compare: null` today).
-- New `CompareTableInfo.CombinedFrom`: the tables they used, like "Base Timing B and Advance
-  B", when their base or any part is a different table from this ROM's (a recipe can list
-  several names); null otherwise. Shown in the compare line.
-- The kinds line is the page's: from `romState.rom.ecuKind` and `romState.compare.ecuKind`
-  (null when the definition doesn't say). Above every table, whenever they differ or either is
-  null.
-
-*Copying* (`rom.copyFromCompare`, `rom.copyTableFromCompare`, no new fields).
-- `CopyFromCompare` looks for a combined table first (`FindCombined`), as `TargetOf` does, and
-  checks `CombinedNumber` as well as `CompareNumber`. One the other ROM can't work out is
-  refused with its `CompareProblem`. A selection of axis values is refused: "These axes are
-  <base>'s. Copy them there."
-- `TableCopier.PlanCells` takes their values as a list (with their table, for its axes and
-  size) and a `shownAs`, so both kinds share it: for a combined table, their totals, their
-  base, and this ROM's `ShownAs`. Exactly needs the same shape; onto this table's axes
-  interpolates at this base's axis labels, as now.
-- `CopyTable` and `CopySelection` carry `Unreachable` into their `EditResult` (they drop it
-  today).
-- **Exactly** with the whole table also takes their base's axes into this base. The parts are
-  read at the base's axis values, so the cells are planned against the new axes: plan the axis
-  edits as now, apply them to a throwaway copy of the ROM (a small new `RomImage` method: a copy
-  of its bytes as they are now, same tables and kind), work out `ShownAs` and plan the cells on
-  the copy, then one `rom.Apply` with the axis and cell edits: one Undo step. A copy rather
-  than passing the new labels in, as a part's axis can share its bytes with the base's and
-  must move with it.
-- Status: "From <file>: Changed <n> values. Only <base> was changed; the totals match at
-  <typed values>." (`CombinedTableText.ValuesInWords`), or "...; the totals match theirs."
-  with none. Then the unreachable and clamped counts, as `Describe` words them.
-
-*Threads.* All on RomSession's command thread, under `_gate`, like every command. The other
-ROM is only read.
-
-*Order.* Two commits, back end then page in each:
-1. Read only: marks, **Their table**, the compare line and the kinds line.
-   - Back end: `CombinedTable.cs` (who a reason is about), `ComparedRom.cs` (their combined
-     tables, the combined compare), `RomSession.cs` (`OpenCompare`, `UseRecipes`, the values
-     to work theirs out at, `FindBox`, `AddCombinedTables`, `ShowOpenTable`),
-     `TableMessages.cs` and `CombinedTableText.cs` (the compare, their extra boxes),
-     `RomMessages.cs` (`CompareProblem`, `CombinedFrom`). Tests in
-     `tests/RomTrace.RomEditor.Tests`.
-   - Page: `romCompare.js` (stop skipping combined tables; the compare line with
-     `compareProblem` and `combinedFrom`; the kinds line for every table), `rom.js` (the list
-     hover from `compareProblem`; give `setCompareRom` the open ROM's kind too). The copy
-     buttons stay disabled for combined tables.
-   - README: the compare paragraph, and the combined paragraph's "It isn't compared with, or
-     copied from, another ROM." (only "copied from" stays, until step 2).
-2. Copying, with the copy message.
-   - Back end: `TableCopier.cs`, `RomImage.cs` (the copy), `RomSession.cs`
-     (`CopyFromCompare`, its status). Tests.
-   - Page: `romTable.js` (`copyFromCompare` keeps and sends `combinedNumber` for a combined
-     table, as it does `compareNumber`; for a combined table's axes it sends anyway, so
-     RomTrace's refusal names the base), `romCompare.js` (enable the copy buttons;
-     `askHowToCopy` says the axes go into the base table).
-   - README: copying combined tables.
-
-*Risks.*
-- **A total that matches only at the values shown.** Where the two ROMs' parts differ, the
-  base takes the difference, and the totals part again at any other IAM, coolant and so on.
-  The copy message says so every time; the base table's changed marks show what was written.
-- **Their recipe picking other tables.** On a ROM from another definition, a recipe can pick
-  another name from its list. `CombinedFrom` says so, so the user isn't comparing two different
-  things without knowing.
-- **Units.** Their totals are in their base's units, shown in this ROM's base scaling, as for
-  any table today. Their parts line up with their own base.
-- **A 16-bit ROM against a 32-bit one.** Each is worked out with its own kind (`EcuKind` on
-  each `RomImage`) at the same IAM share. Tables of the same name can be stored and scaled
-  differently, so the kinds line shows for every table.
-- **Exactly writes the base's axes**, which other tables often share, as copying any table
-  does today.
-
 ## Planned
 
 ### Try the file windows on a real Mac and a real Linux desktop
@@ -376,6 +204,49 @@ architect does a fresh review for simplicity, and this entry is planned from tha
    a fresh review for simplicity, and the plan comes from that.
 
 ## Done
+
+### Compare and copy combined tables
+
+Done 2026-12-10 (started 2026-12-10, in two steps: comparing, then copying). Checked against
+the code and the tests; the page has never been run in a browser, so it is still to be tried
+by hand (QA wrote the steps).
+
+**The problem.** Combined tables (like total timing) are what the ECU really uses, so they're
+what a tuner most wants to compare with another ROM, such as a known good one or a customer's
+earlier tune. Before, **Compare with...** skipped them: they were never marked as different
+and couldn't be copied from the other ROM.
+
+**Done means** (all checked against the code and tests).
+- With another ROM open in **Compare with...**, its combined tables are worked out the same
+  way, at the same typed values as this ROM, and matched by name.
+- A combined table that differs has the purple dot, mark and hover; **Different only** and the
+  count include them. **Their table** shows the other ROM's, scrolling together. Changing a
+  typed value changes both, and the marks follow.
+- A 16-bit ROM can be compared with a 32-bit one, and copied from. A line above every table
+  says the kinds differ, or that one's kind can't be told. The IAM is the same share on both.
+- When the other ROM's combined table is made from other tables, the line says which.
+- Copying a selection or the whole combined table changes only this ROM's base table, as one
+  step for Undo, and the message says "Only <base> was changed; the totals match at <typed
+  values>." **Onto this table's axes** and **Exactly** work as for other tables; axes go to the
+  base table, and a selection of axes is refused, naming the base.
+- A combined table the other ROM can't work out is faded, with the reason on hover and above
+  the table, and can't be copied from.
+- A value the base can't store becomes the nearest it can; a cell where the parts multiply by
+  less than 0.1 is left, and the status counts them.
+
+**Left out.**
+- Copying the other parts through the combined table: they can still be copied on their own,
+  so the totals match only at the typed values shown.
+
+**Known small gaps.**
+- Boxes only the other ROM's table needs (typed values this ROM's table hasn't got) aren't
+  labelled as the other ROM's.
+- A typed value past both ROMs' axis ends names the axis twice, without saying which ROM.
+- Not tried in a browser yet.
+
+**Key facts.** Questions answered: copying changes only this ROM's base table (the other
+parts stay, and the message says so); a 16-bit ROM can be compared with a 32-bit one. Built
+in two commits: comparing (marks, **Their table**, the compare line), then copying.
 
 ### Combine tables to see them work together
 
@@ -494,7 +365,6 @@ car is, live or from logs, so they know which cells to change.
 - Flashing a ROM to the car. RomTrace only saves a file.
 - A list of ROMs from a ROM folder set in Settings, as first planned. **Open ROM...** opens
   one from anywhere in the computer's file window instead. The user agreed to leave it out.
-- Comparing and copying combined tables. Now planned: see "Compare and copy combined tables"
-  under Planned.
+- Comparing and copying combined tables. Done since: see "Compare and copy combined tables".
 - The check against real ROMs hasn't been done yet: see "Check saving against real ROMs"
   under In progress. Tested only with a made-up ROM so far.
