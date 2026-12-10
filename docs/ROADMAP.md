@@ -162,6 +162,303 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
 
 ## Planned
 
+### Open EcuFlash and RomRaider definitions directly
+
+**The problem.** To open a ROM, a user must first convert their definitions to RomTrace's JSON
+with a separate command-line tool, and that tool reads only RomRaider's. Most people tuning
+Subarus have EcuFlash or RomRaider definitions already and want to point RomTrace at them and
+open a ROM, with nothing to install or convert. Underneath: the real need is "my definitions
+just work", and the JSON is then only something to keep if they want it.
+
+**Done means.**
+- The ECU definitions folder (Settings) can hold RomTrace JSON, RomRaider definitions (the one
+  big XML file, with ROMs based on others) and EcuFlash definitions (one XML file per ROM ID,
+  with the shared base files they include), in any mix, in subfolders too.
+- **Open ROM...** finds the definition by the ROM's ID in any of the three formats and opens it
+  the same way: tables by category, editing, saving, compare and replay all work as they do
+  with JSON.
+- Tables from an EcuFlash definition get the units, scalings, axes, byte order, storage type
+  and limits the file gives, and a RomRaider one the same. Where a definition can't be read or
+  a table is missing something RomTrace needs, that table is left out or shown read only, the
+  ROM still opens, and a plain message says how many and why. A whole file that can't be read
+  is named in the message and the other definitions are still searched.
+- Where the same ROM ID is found in more than one format or more than one file, RomTrace says
+  which file it used and that others were found, and never picks silently.
+- The checksum rule works for definitions from any format: a 16-bit ROM's checksums are never
+  checked or fixed, a 32-bit ROM's are checked and fixed, and the ROM says what it relied on.
+  If the kind can't be told, it says so.
+- Combined tables (such as total timing) are found in an EcuFlash definition even if its tables
+  are named differently; where they can't be matched, they are listed faded with the reason,
+  as today.
+- **Save as JSON...** (in the ROM editor) writes the open ROM's definition, with the ones it is
+  based on folded in, as RomTrace JSON, into the ECU definitions folder. It never overwrites a
+  file that's there.
+- A folder with no readable definitions, a ROM with no definition, and a very large definitions
+  folder (about 1,000 files, as with EcuFlash) get a plain message or a short wait, never a
+  hang. Opening a ROM after the first time is quick.
+- Reading definitions never changes or writes into the user's definition files.
+- The saved ROM is the same bytes whichever format its definition came from (shown by a test
+  with the same made-up ROM described in each format). No real definitions or names go in the
+  repository: test files are made up.
+- The README says which formats are read and how to convert.
+
+**Left out.**
+- Reading RomRaider's logger definitions in this feature (logger.xml is a separate thing; see
+  the README's note on logger.json).
+- Writing definitions back as EcuFlash or RomRaider XML.
+- Editing definitions inside RomTrace.
+- Every rare option of the two XML formats: what RomTrace doesn't need to show or save
+  safely is skipped.
+- A list of all ROMs found in the folder.
+
+**Questions.**
+1. *EcuFlash has the same ROM in a "metric" and a "standard" (US units) folder. Which one does
+   RomTrace use?* Recommendation: the user picks by pointing the ECU definitions folder at the
+   one they want (or leaving the other out). If both are inside the folder for the same ROM ID,
+   RomTrace uses the first found, says "Also found a second definition for this ROM in
+   <file>; used <file>", and doesn't merge them. A choice of units inside the ROM editor
+   could come later.
+   **Answer:** As recommended (taken as the default; the user can change it).
+2. *Where does "convert to RomTrace JSON" live?* Recommendation: in the app, as the **Save as
+   JSON...** button in the ROM editor for the open ROM, writing into the ECU definitions
+   folder, so the user never needs a command-line tool. (A button that converts a whole
+   folder can wait.)
+   **Answer:** As recommended (taken as the default; the user can change it).
+3. *When the same ROM ID is in more than one format, which wins?* Recommendation: RomTrace
+   JSON first, then RomRaider, then EcuFlash, as the JSON is what the user made on purpose;
+   the message says which file was used and which others exist, as in question 1.
+   **Answer:** As recommended (taken as the default; the user can change it).
+4. *Does the RomDefsXmlToJson tool stay?* Recommendation: yes for now, unchanged, so nothing
+   breaks, and remove it in a later step once the app's own reading and **Save as JSON...** are
+   proven on the user's real definitions.
+   **Answer:** As recommended (taken as the default; the user can change it).
+5. *Should converted JSON be kept as a cache so opening is quick?* Recommendation: no
+   separate cache in the first step; reading is done in memory and kept for the session, and
+   only **Save as JSON...** writes a file, so no hidden copy of the user's definitions is
+   made.
+   **Answer:** As recommended (taken as the default; the user can change it).
+
+**Design.**
+
+*The idea.* Each format turns its files into the model the editor already uses
+(`DefinitionRom`, `DefinitionTable`, `DefinitionScaling`...), and everything after that
+(`TableResolver`, `RomImage`, checksums, combined tables, compare, replay) stays as it is. Each
+format lives in its own project; `RomTrace.RomEditor` has the interface and the format-neutral
+search, and knows no format.
+
+*The interface* goes in `RomTrace.RomEditor` (new file `IRomDefinitionFormat.cs`), not a new
+abstractions project: AGENTS.md puts it in the main project, the formats need the model that
+is already there, and nothing else reads definitions (a second reader would be the reason to
+split it out later). A format project references only `RomTrace.RomEditor`.
+
+```csharp
+public interface IRomDefinitionFormat
+{
+    string Name { get; }                       // "RomTrace JSON", "RomRaider", "EcuFlash": shown to the user
+    bool IsThisFormat(string file);            // looks only at the extension and the first element
+    FileRoms ReadRomIds(string file);          // every ROM's ID in the file, no tables
+    IReadOnlyList<DefinitionRom> LoadChain(string file, string xmlId, Func<string, string?> fileWithRom);
+}
+public sealed record FileRoms(IReadOnlyList<DefinitionRomId> RomIds, string? Problem);
+```
+
+- `ReadRomIds` never throws for a bad file: it gives `Problem` ("line 12: ..."), with no IDs
+  for a file it can't read at all, or with IDs for one it can read but not use (a JSON file in
+  a newer `formatVersion`: today's "passed over unless nothing else has it" rule, now generic).
+- `LoadChain` returns the ROM first, then its bases, as `FoundDefinition.Chain` does today.
+  `fileWithRom(baseId)` is given by the finder: the nearest file *of the same format* with
+  that ID (see below). The base-walking loop (the ten-long loop guard and its messages) moves
+  out of the finder into a small public static helper in `RomTrace.RomEditor`
+  (`DefinitionChain.Walk`), which every format calls, so it's written once.
+- **Registration is a plain list, in priority order**, built in `RomTrace.Web/Program.cs` and
+  passed to `RomSession`'s constructor: `[new JsonDefinitionFormat(), new
+  RomRaiderDefinitionFormat(), new EcuFlashDefinitionFormat()]`. No reflection, no scanning.
+  Web references the three format projects; `RomTrace.RomEditor` references none of them.
+
+*Projects.*
+
+| Project | What's in it |
+|---|---|
+| `RomTrace.Definitions.Json` | Today's JSON reading, moved out of `RomDefinitionFinder.cs` (the `DefinitionFile` record with `formatVersion`, the version check), and the JSON writer for **Save as JSON...**. |
+| `RomTrace.Definitions.RomRaider` | Reads RomRaider XML into the model. The same mapping as `Tools/RomDefsXmlToJson` (whose README table is the reference), but lenient: what RomTrace doesn't use is skipped, not an error. The tool itself is untouched. |
+| `RomTrace.Definitions.EcuFlash` | Reads EcuFlash XML into the model: includes, named scalings, `X`/`Y` axis overrides, bloblists. |
+| `RomTrace.Definitions.Tests` | One test project for all three, a folder of made-up files per format, and the cross-format tests. |
+
+`RomTrace.RomEditor.Tests` (and the real-ROM test) then reference `RomTrace.Definitions.Json`
+to build a `RomSession`; the real-ROM test gets all three, so `ROMTRACE_REAL_DEFS` can point
+at XML too.
+
+*Model changes* (in `RomTrace.RomEditor`; `RomDefinitionFile.cs` becomes `DefinitionModel.cs`,
+"a definition, from any format"):
+- `DefinitionRomId.ChecksumModule` (the tool already writes `checksumModule` in JSON, so old
+  files gain it for free).
+- `DefinitionScaling.Min`, `Max` (double?), carried into `Scaling`, and `ValueEditor` keeps a
+  value inside them the way it already keeps one inside its storage type's range (counted in
+  `Clamped`). JSON gets optional `min` and `max` on a scaling: an added property, so
+  `formatVersion` stays 1 (the tool README's rule). An older RomTrace ignores them.
+- `FoundDefinition` gains `Format` (the format's `Name`) and `Unreadable` (files that couldn't
+  be read, with why).
+- `TableResolver.Fold(chain)` (public): today's `MergeChain`, giving one `DefinitionRom` with
+  no base, only the tables that have an address, and the chain's first `memModel` and
+  `checksumModule` copied into its ROM ID. Used by **Save as JSON...**.
+
+*Finding the ROM* (`RomDefinitionFinder`, format-neutral):
+1. List `*.json` and `*.xml` under the folder (today's order: the folder's own files, then
+   subfolders, by name), with `EnumerationOptions { RecurseSubdirectories = true,
+   IgnoreInaccessible = true }`, so an unreadable subfolder on macOS or Linux doesn't stop it.
+   More than 5,000 such files: stop with "pick the folder that holds only your definitions"
+   (someone pointing it at their home folder must not wait minutes).
+2. For each file, the first format in the list whose `IsThisFormat` says yes owns it, and its
+   `ReadRomIds` is kept, as now, until the file's time or size changes. A file no format owns
+   (a logger definition, `cars_def.xml`) is skipped quietly. How the two XML formats tell
+   themselves apart: root `<roms>`, or `<rom base="...">`, is RomRaider; any other root
+   `<rom>` (no `base` attribute) is EcuFlash. Each format checks only its own half, and the
+   two can't both say yes; JSON owns `.json`.
+3. Match with today's `IsThisRom` (ID text at the ID address): the same for every format, as
+   all three give `internalidaddress` and `internalidstring`. Bases have no ID string, so
+   never match.
+4. Sort the matches by format (list order: JSON, RomRaider, EcuFlash), then file order. Use the
+   first; the rest are `AlsoMatching`, as today. The status names the format and file used.
+5. **Bases are looked for in the same format only**, nearest first: the same file, then the
+   same folder, then its subfolders, then each parent folder up to the definitions folder. So
+   `subaru standard/Impreza WRX/X.xml` including `32BITBASE` gets `subaru standard/Bases`,
+   never `subaru metric/Bases`, and a RomRaider ROM never gets EcuFlash's `32BITBASE` (same
+   name, different contents). This also changes JSON slightly (today: same file, then any
+   file), which matters only when two bases share an ID, where today's choice was arbitrary.
+6. Files with a `Problem` are named in the message (the first three, and how many more; the
+   log has all), and searching goes on.
+
+*EcuFlash specifics* (all inside its project):
+- `<include>` (one per file in real sets) becomes `Base`, walked with `DefinitionChain.Walk`.
+- **Scalings** are named, at the top of a file, and used by name. A name is looked up in the
+  ROM's file first, then its include, then that one's include, so a ROM's own scaling wins even
+  for a base's table. Each table gets its scaling resolved into a `DefinitionScaling`:
+  `toexpr` is `Expression`, `frexpr` is `ToByte`, `inc` is `FineIncrement` (coarse is ten
+  times it), `min`/`max`, and the printf `format` ("%.2f") becomes .NET's ("0.00"). The
+  scaling's `storagetype` and `endian` go on the table. A name defined twice in one file with
+  different contents (real bases do this for some bloblists) leaves the tables using it out,
+  with that reason, rather than guess which one EcuFlash means.
+- `type="1D"` is a one-value `2D`; with a `bloblist` scaling it's a `Switch`, its `<data
+  name value>` becoming states (the hex run "41F00000" written as "41 F0 00 00").
+- A table's size comes from its axes' `elements`, in whichever file gives them (a ROM's `X`
+  child with `elements` sets the table's `SizeX` too), so `TableResolver`'s "axis count must
+  match" check still protects it.
+- A ROM's child `<table name="X" address=...>` is an override of the X axis: it's given type
+  `X Axis` (or `Y Axis`) and **no name**, so the base's axis name ("Engine Speed") is kept for
+  showing and for lining up combined tables.
+- `address` or `storageaddress` (both are in real files). An attribute that changes the
+  layout and isn't supported (`swapxy`, `flipx`, `flipy`) leaves the table out, with why.
+- No `logparam` in EcuFlash: see question B below.
+
+*The 16-bit rule and checksums* get their facts from the model, whatever the format:
+- `memModel` comes from RomRaider's and EcuFlash's `<memmodel>` alike (68HC16..., SH...), so
+  `EcuKinds.FromMemModel` and `FoundDefinition.EcuKind` don't change.
+- The checksum table is still a `Switch` whose name starts "Checksum Fix", with a size.
+  RomRaider gives one. **EcuFlash almost never does**: its 32-bit ROMs say
+  `<checksummodule>subarudbw</checksummodule>` and EcuFlash finds the table itself; the base's
+  "Checksum Fix" is a `1D` with no size. The EcuFlash reader leaves any "Checksum Fix" out (a
+  table of unknown size must never be rewritten). A 32-bit ROM then opens as `NoTable`, and
+  when `ChecksumModule` is given the status says the definition leaves the checksums to the
+  flashing tool, so RomTrace didn't check or fix them. See question A.
+
+*Combined tables* stay format-neutral: recipes list names to try, and no reader ever renames
+a table (compare and copy match tables by name too). The real EcuFlash and RomRaider names are
+the same for the built-in timing tables; where a real definition uses another name (the 16-bit
+"Base Timing" and "Knock Correction Advance Max"), it's added to the built-in recipe's list in
+`Recipes.cs`. EcuFlash axes have no `logparam`, so parts are lined up by axis name and units,
+which `CombinedTableFinder` already falls back on.
+
+*Save as JSON...*
+- Command `{ "type": "rom.saveDefinitionAsJson" }`, no other fields: like the other `rom.*`
+  commands, under the session's one-at-a-time lock. No path comes from the page.
+- `RomSession` folds the open ROM's chain (`TableResolver.Fold`), and the JSON project's
+  `JsonDefinitionFormat.Write(DefinitionRom)` makes the text (`formatVersion` 1, one ROM, no
+  base). `RomSession` gets the writer as a constructor argument (`Func<DefinitionRom, string>`,
+  passed `json.Write` in `Program.cs`), so `RomTrace.RomEditor` still doesn't reference the
+  JSON project.
+- The file is `<definitions folder>/<xmlId>.json`. The ID is trimmed, and must be only
+  letters, digits, `-` and `_`, or it's refused with a message. It's written to a temporary
+  file in the same folder and moved with `File.Move(temp, target, overwrite: false)`, so it
+  can never replace a file that's there and is never half-written (a new `SafeFile` method
+  beside `WriteAllText`). If the name is taken, the status says so and nothing is written.
+- From then on that JSON wins for this ROM (JSON comes first), and the status says the
+  EcuFlash or RomRaider file was found too.
+- Messages: `OpenRomInfo` gains `definitionFormat` ("RomTrace JSON", "RomRaider",
+  "EcuFlash"), shown beside the definition file, and the page shows **Save as JSON...** only
+  when it isn't already JSON. The result is in the status, as with saving a ROM.
+- Settings: no new setting and no change to `settings.json`. `RomDefinitionFolder`'s comment,
+  the Settings label ("ECU definitions folder: RomTrace JSON, RomRaider or EcuFlash") and the
+  messages that point at the RomDefsXmlToJson tool change.
+
+*Threads.* Nothing new: finding and reading run inside a ROM command, under `RomSession`'s
+gate, on the page's command, as today, so the finder's index needs no lock of its own. The
+first search of a big folder (about 1,000 files) reads only the start of each EcuFlash file and
+each RomRaider file once (the biggest real one is about 8 MB, read whole with `XDocument`,
+which is fine); `ShowBusy` already says "Opening...". Later opens read only the chain's files.
+**Save as JSON...** writes one small file. Live reading and replay don't wait on any of it.
+
+*Risks.*
+- XML readers must set `DtdProcessing.Ignore` and `XmlResolver = null` (some files have a
+  DOCTYPE; nothing may be fetched). For the auditor.
+- A file declaring an encoding .NET doesn't have built in (windows-1252) fails to read: it's
+  named as unreadable, never guessed at. Real files are UTF-8 or plain ASCII.
+- `JsonDefinitionFormat` reads and writes the model records directly, so renaming a model
+  property would rename it in users' JSON files. A test reads a fixed made-up JSON file, writes
+  it, and compares the text, to catch that.
+- A wrong EcuFlash mapping writes the wrong bytes. The cross-format test below, and the user's
+  real-ROM check (with an EcuFlash definition) before anyone flashes, are the guard.
+- Paths: relative paths are shown with the system's separator; the index keeps its
+  ignore-case keys (two files differing only in capitals on Linux would share one entry:
+  harmless, it's re-read when the other changes).
+
+*What to test.*
+- The same made-up ROM described in JSON, RomRaider and EcuFlash: the same `TableDefinition`s,
+  and a one-cell change saves the same bytes from each.
+- `Resolve(chain)` and `Resolve([Fold(chain)])` give the same tables, for each format; and the
+  saved JSON, read back, opens the ROM the same.
+- Priority: the same ROM ID in all three formats uses JSON; in RomRaider and EcuFlash uses
+  RomRaider; both say what else was found.
+- Nearest base: `metric` and `standard` folders each with their own base of the same ID.
+- EcuFlash: scaling found in the include; the ROM's own scaling of the same name wins; a
+  twice-defined scaling leaves its tables out; `X`/`Y` overrides keep the base's axis names;
+  a bloblist switch; `swapxy` left out; "Checksum Fix" left out and the 32-bit status says why.
+- An unreadable XML file is named and the ROM is still found in another file; a logger XML in
+  the folder is ignored; an unreadable subfolder doesn't stop the search.
+- Save as JSON never overwrites, refuses an odd ID, and leaves no temporary file behind.
+- Limits: a value above an EcuFlash `max` is kept at the max and counted as clamped.
+
+*Build steps* (back end first; each one commit):
+1. Interface, `FileRoms`, `DefinitionChain.Walk` and the format-neutral finder in
+   `RomTrace.RomEditor`; today's JSON reading moved to `RomTrace.Definitions.Json`; Web and the
+   tests wired with `[json]`. No change in behaviour.
+2. Finder: same-format nearest-base search, unreadable files named, `IgnoreInaccessible`, the
+   file cap, `Format` and the format's name in the status.
+3. Model additions: `ChecksumModule`, scaling `Min`/`Max` (and JSON `min`/`max`), clamping in
+   `ValueEditor`, the "left to the flashing tool" checksum sentence.
+4. `RomTrace.Definitions.RomRaider` and its tests; added to Web's list after JSON.
+5. `RomTrace.Definitions.EcuFlash` and its tests; added last.
+6. Cross-format tests, and any recipe names the real EcuFlash definitions need.
+7. Save as JSON back end: `TableResolver.Fold`, `JsonDefinitionFormat.Write`, the new
+   `SafeFile` method, `rom.saveDefinitionAsJson`, `definitionFormat` in `OpenRomInfo`.
+8. Page: the **Save as JSON...** button, the definition's format beside its file, the Settings
+   label. README (formats read, how to convert, the project table).
+9. Only if the user says yes to question B: following the car by axis name.
+
+*Questions for the user* (the lead asks; the product manager adjusts "Done means"):
+- **A. EcuFlash checksums.** Most EcuFlash definitions of 32-bit ROMs don't say where the
+  checksum table is or how big (EcuFlash finds it itself), so "a 32-bit ROM's are checked and
+  fixed" can't be met from those files alone. Recommendation: in this feature RomTrace doesn't
+  search the ROM for the table. A ROM opened with such a definition says plainly, on opening
+  and on saving, that its checksums weren't checked or fixed and that the flashing tool must
+  fix them (EcuFlash does). A RomRaider or JSON definition of the same ROM in the folder wins
+  anyway and gives the table. Finding the table in the ROM itself can be a later entry.
+- **B. Following the car on EcuFlash tables.** EcuFlash axes don't say which logged value
+  they are (no `logparam`), so the table trace and replay can't follow the car on them.
+  Recommendation: when an axis has no logged-value ID, match it to a live value whose name is
+  exactly the axis's name (ignoring capitals and spaces at the ends), with units checked as
+  today, in `RomTrace.Trace`; otherwise the table says plainly that its definition doesn't say
+  which logged value its axis is. As the last step, so it can be left out.
+
 ### Try the file windows on a real Mac and a real Linux desktop
 
 **The problem.** The macOS and Linux Open, Save and folder windows were built and committed
