@@ -31,6 +31,12 @@ Started 2026-12-07. It comes before "Compare and copy combined tables": there ar
 packages now, combined tables add more ways to write the base table, and the check needs the
 user's ROMs and almost no code.
 
+**Progress (2026-12-10).** The opt-in test was run on 16 of the user's ROMs, with their
+converted definitions. All 14 that had a definition are 32-bit, across several ECU families:
+each opened with its checksums all good and, saved unchanged, matched the original byte for
+byte. Two had no definition with their ID and were skipped. Still to do: a 16-bit ROM, and
+changes made in RomRaider with a `.change.json` beside each, to compare with RomTrace's.
+
 **The problem.** ROM saving has only been tested with a made-up ROM. Before anyone flashes a
 ROM saved by RomTrace, it must be shown not to change a single byte it shouldn't, or break a
 checksum, on real ROMs: a wrong ROM can hurt an engine.
