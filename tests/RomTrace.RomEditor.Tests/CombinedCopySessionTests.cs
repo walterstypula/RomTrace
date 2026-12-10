@@ -13,17 +13,17 @@ namespace RomTrace.RomEditor.Tests;
 public sealed class CombinedCopySessionTests : IDisposable
 {
     private readonly TestRom _testRom = new();
-    private readonly string _stacksFile;
+    private readonly string _recipesPath;
     private readonly RomSession _session;
     private readonly List<RomMessage> _sent = [];
 
     public CombinedCopySessionTests()
     {
-        _stacksFile = Path.Combine(_testRom.Folder, TableStacks.FileName);
-        File.WriteAllText(_stacksFile, """
+        _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
+        File.WriteAllText(_recipesPath, """
             { "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
-        _session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: _stacksFile);
+        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -275,7 +275,7 @@ public sealed class CombinedCopySessionTests : IDisposable
     {
         // Sample Advance as a factor. This ROM's first advance cell is 0, so its first total is
         // the base times 0, and its second the base times 1 (half way to 2).
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
             """);
         byte[] mine = TestRom.Bytes();

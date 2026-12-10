@@ -11,11 +11,11 @@ namespace RomTrace.RomEditor.Tests;
 public sealed class CombinedTableShowingTests : IDisposable
 {
     private readonly TestRom _testRom = new();
-    private readonly string _stacksFile;
+    private readonly string _recipesPath;
     private readonly RomSession _session;
     private readonly List<RomMessage> _sent = [];
 
-    private const string Recipes = """
+    private const string RecipesJson = """
         {
           "formatVersion": 2,
           "stacks": [
@@ -36,9 +36,9 @@ public sealed class CombinedTableShowingTests : IDisposable
     public CombinedTableShowingTests()
     {
         _testRom.Write("test.bin");
-        _stacksFile = Path.Combine(_testRom.Folder, TableStacks.FileName);
-        File.WriteAllText(_stacksFile, Recipes);
-        _session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: _stacksFile);
+        _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
+        File.WriteAllText(_recipesPath, RecipesJson);
+        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -189,7 +189,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     [Fact]
     public async Task ABuiltInRecipe_ChangedInTheFile_IsTheUsersCopy()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "stacks": [ { "name": "Total Timing Cruise", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
 
@@ -251,7 +251,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     {
         // Sample Row as a factor: at gear 2.5 it multiplies by 2.5, so a total of 20 in cell 1
         // needs a base of 8.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Gear Times", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "multiply" } ] } ] }
             """);
         await OpenAsync("Gear Times");
@@ -352,7 +352,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     public async Task TheOpenCombinedTable_IsClosed_WhenItCantBeWorkedOutAnyMore()
     {
         await OpenAsync("Sample Total");
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Nope"], "way": "add" } ] } ] }
             """);
 
@@ -367,7 +367,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     public async Task TheOpenCombinedTable_IsClosed_WhenItsRecipeHasGone()
     {
         await OpenAsync("Sample Plus");
-        File.WriteAllText(_stacksFile, """{ "formatVersion": 2, "stacks": [] }""");
+        File.WriteAllText(_recipesPath, """{ "formatVersion": 2, "stacks": [] }""");
 
         await _session.ReadRecipesAgainAsync();
 
@@ -433,7 +433,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     [Fact]
     public async Task TwoCombinedTablesSharingABox_KeepOneValue_OnceTyped()
     {
-        File.WriteAllText(_stacksFile, TwoByGear);
+        File.WriteAllText(_recipesPath, TwoByGear);
         await OpenAsync("By Gear");
 
         // Typed with other capitals, as only the key's letters matter.
@@ -476,7 +476,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     [Fact]
     public async Task APartInTwoCombinedTables_PastTheEndOfItsAxis_IsNamedOnce()
     {
-        File.WriteAllText(_stacksFile, TwoByGear);
+        File.WriteAllText(_recipesPath, TwoByGear);
         await OpenAsync("By Gear");
 
         await SetTypedValueAsync("axis:name:Gear:gear", 9);
@@ -535,7 +535,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     public async Task SetTypedValue_ForAKeyOnlyAFadedOneHas_IsRefused()
     {
         // Missing Part can't be worked out, so its axes have no boxes on this ROM.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Faded Gear", "base": ["Sample Timing"], "parts": [
               { "tables": ["Sample Row"], "way": "add" }, { "tables": ["Nope"], "way": "add" } ] } ] }
             """);
@@ -580,7 +580,7 @@ public sealed class CombinedTableShowingTests : IDisposable
     {
         await OpenRomAsync();
         Assert.Equal("This ROM hasn't got Nope.", LastState.Tables.Single(t => t.Combined && t.Name == "Missing Part").Unavailable);
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Missing Part", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] } ] }
             """);
 

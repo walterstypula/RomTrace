@@ -59,13 +59,13 @@ public sealed class ComparedRom
     /// can't work out. A recipe named like one of its own tables still counts: only the open
     /// ROM's list has to tell the two apart.
     /// </summary>
-    public void WorkOutCombinedTables(IReadOnlyList<TableStack> recipes)
+    public void WorkOutCombinedTables(IReadOnlyList<Recipe> recipes)
     {
         // Filled in new lists and only then swapped in, so if working one out fails part way,
         // the ones from before are all still there, not half of them.
         var combinedByName = new Dictionary<string, CombinedTable>(StringComparer.OrdinalIgnoreCase);
         var whyNotCombined = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (TableStack recipe in recipes)
+        foreach (Recipe recipe in recipes)
         {
             // "It", as the reason is shown after the file's name.
             CombinedTable? combined = CombinedTable.Make(Rom, recipe, out string? reason, who: "It");

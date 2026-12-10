@@ -225,13 +225,13 @@ internal static class CombinedTableText
     /// <summary>
     /// A recipe as it's written in the file.
     /// </summary>
-    public static RecipeInfo Recipe(TableStack stack)
+    public static RecipeInfo Recipe(Recipe recipe)
     {
         var parts = new List<RecipePartInfo>();
-        foreach (TablePart part in stack.Parts)
+        foreach (RecipePart part in recipe.Parts)
         {
-            parts.Add(new RecipePartInfo(part.Tables, TableStacks.WayName(part.Way), part.Times));
+            parts.Add(new RecipePartInfo(part.Tables, Recipes.WayName(part.Way), part.Times));
         }
-        return new RecipeInfo(stack.Name, stack.Base, parts);
+        return new RecipeInfo(recipe.Name, recipe.Base, parts);
     }
 }

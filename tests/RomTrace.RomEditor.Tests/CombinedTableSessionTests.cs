@@ -12,18 +12,18 @@ namespace RomTrace.RomEditor.Tests;
 public sealed class CombinedTableSessionTests : IDisposable
 {
     private readonly TestRom _testRom = new();
-    private readonly string _stacksFile;
+    private readonly string _recipesPath;
     private readonly RomSession _session;
     private readonly List<RomMessage> _sent = [];
 
     public CombinedTableSessionTests()
     {
         _testRom.Write("test.bin");
-        _stacksFile = Path.Combine(_testRom.Folder, TableStacks.FileName);
-        File.WriteAllText(_stacksFile, """
+        _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
+        File.WriteAllText(_recipesPath, """
             { "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
-        _session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: _stacksFile);
+        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -450,7 +450,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     public async Task AVersion2Recipe_WithPartsAddedAndAsAPercentage_IsListedAndShown()
     {
         // Sample Scalar is 3.25: added to Sample Total's totals, then 3.25% more of all of it.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             {
               "formatVersion": 2,
               "stacks": [
@@ -481,7 +481,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         // Sample Row goes by gear, which Sample Timing hasn't got an axis for. It adds 1, 2 and
         // 3 in gears 1, 2 and 3, so it does least in first.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             {
               "formatVersion": 2,
               "stacks": [
@@ -512,7 +512,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         // Sample Advance as a factor. With its first cell made 0, Sample Total's first cell is
         // its base times 0, and its second cell (half way to the next advance cell, 2) is times 1.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
             """);
         await OpenTotalAsync();
@@ -537,7 +537,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         // As above: the first cell is its base times 0, the second its base (5) times 1. So
         // multiplying both by 1.1 makes the second 5.5, and leaves the first.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
             """);
         await OpenTotalAsync();
@@ -585,7 +585,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task TypingWhereEveryPickedCellIsMultipliedBy0_ChangesNothing_AndSaysWhy()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
             """);
         await OpenTotalAsync();
@@ -612,7 +612,7 @@ public sealed class CombinedTableSessionTests : IDisposable
         // (base + advance × IAM ÷ 16) × (1 + Sample Scalar's 3.25 / 100). The IAM's name is in
         // other capitals, so it must still be found as the IAM.
         _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Mix", "base": ["Sample Timing"], "parts": [
               { "tables": ["Sample Advance"], "way": "addTimes", "times": "Iam" },
               { "tables": ["Sample Scalar"], "way": "percent" } ] } ] }
@@ -642,7 +642,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         // Sample Timing, 3.25% more (Sample Scalar), then times Sample Advance. Cell 1's advance
         // is 1.5, so it's shown as its base × 1.0325 × 1.5 = base × 1.54875: 5 is 7.74375.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Mix", "base": ["Sample Timing"], "parts": [
               { "tables": ["Sample Scalar"], "way": "percent" },
               { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
@@ -678,7 +678,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task ChangingAPercentPart_MarksTheCombinedTableModified_AndChangesItsTotals()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Percent", "base": ["Sample Timing"], "parts": [
               { "tables": ["Sample Scalar"], "way": "percent" } ] } ] }
             """);
@@ -695,7 +695,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task ARecipeTimesAValueOtherThanTheIam_StartsAt1_AndTakesAnyNumber()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "By Boost", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "addTimes", "times": "Boost" } ] } ] }
@@ -721,7 +721,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [InlineData(double.NegativeInfinity)]
     public async Task AValueOtherThanTheIam_ThatIsntFinite_IsRefused(double amount)
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "By Boost", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "addTimes", "times": "Boost" } ] } ] }
             """);
@@ -738,7 +738,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task ACombinedTableWithNoPartByTheIam_HasNoIam_ButTheIamCanStillBeSet()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "Sample Plus", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] } ] }
@@ -785,7 +785,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     {
         // Sample Advance as a factor, with its first two cells made 0: Sample Total's cells at
         // loads 0.5 and 1.5 are then times 0, and the one between them too.
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "multiply" } ] } ] }
             """);
         await OpenTotalAsync();
@@ -799,7 +799,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task ARecipeFileFromANewerRomTrace_ShowsOnlyTheBuiltInOnes_AndSaysSo()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 3, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
 
@@ -813,7 +813,7 @@ public sealed class CombinedTableSessionTests : IDisposable
     [Fact]
     public async Task ARecipeFileThatIsntRight_StillOpensTheRom_AndSaysSo()
     {
-        File.WriteAllText(_stacksFile, "{ not json");
+        File.WriteAllText(_recipesPath, "{ not json");
 
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
 

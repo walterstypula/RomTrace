@@ -15,13 +15,13 @@ public sealed class CombinedTableTests : IDisposable
 
     public void Dispose() => _testRom.Dispose();
 
-    private static readonly TableStack SampleStack = AdvanceStack("Sample Total", "Sample Timing", "Sample Advance");
+    private static readonly Recipe SampleRecipe = AdvanceRecipe("Sample Total", "Sample Timing", "Sample Advance");
 
     // A recipe in the shape of the first table-stacks.json: base + advance × IAM.
-    private static TableStack AdvanceStack(string name, string baseTable, string advance) =>
-        new(name, [baseTable], [new TablePart([advance], PartWay.AddTimes, TableStacks.Iam)]);
+    private static Recipe AdvanceRecipe(string name, string baseTable, string advance) =>
+        new(name, [baseTable], [new RecipePart([advance], PartWay.AddTimes, Recipes.Iam)]);
 
-    private CombinedTable SampleTotal(RomImage rom) => CombinedTable.FindAll(rom, [SampleStack], out _).Single();
+    private CombinedTable SampleTotal(RomImage rom) => CombinedTable.FindAll(rom, [SampleRecipe], out _).Single();
 
     // The typed-in values with the IAM at this share of the advance.
     private static Dictionary<string, double> AtIam(double share) => new() { [TypedValueKeys.Iam] = share };
@@ -31,9 +31,9 @@ public sealed class CombinedTableTests : IDisposable
         table.ShownAs(rom, AtIam(iam)).Select(shown => shown.Added).ToList();
 
     // The path of a table-stacks.json with this text, in the test's own folder.
-    private string StacksFile(string json)
+    private string WriteRecipesFile(string json)
     {
-        string path = Path.Combine(_testRom.Folder, TableStacks.FileName);
+        string path = Path.Combine(_testRom.Folder, Recipes.FileName);
         File.WriteAllText(path, json);
         return path;
     }
@@ -63,8 +63,8 @@ public sealed class CombinedTableTests : IDisposable
     public void TheIam_IsFoundIgnoringCapitals()
     {
         RomImage rom = _testRom.Open();
-        var stack = new TableStack("Total", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.AddTimes, "iam")]);
-        CombinedTable total = CombinedTable.FindAll(rom, [stack], out _).Single();
+        var recipe = new Recipe("Total", ["Sample Timing"], [new RecipePart(["Sample Advance"], PartWay.AddTimes, "iam")]);
+        CombinedTable total = CombinedTable.FindAll(rom, [recipe], out _).Single();
 
         Assert.Equal([0.5, 0.75, 1, 1.5, 1.75, 2], Added(total, rom, iam: 0.5));
     }
@@ -88,7 +88,7 @@ public sealed class CombinedTableTests : IDisposable
         };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, bySpeed]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceStack("Total", "Sample Timing", "Advance By Speed")], out _).Single();
+        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Advance By Speed")], out _).Single();
 
         Assert.Equal([1, 1, 1, 2, 2, 2], Added(total, rom, iam: 1));
     }
@@ -103,7 +103,7 @@ public sealed class CombinedTableTests : IDisposable
         TableDefinition swapped = sampleAdvance with { Name = "Swapped", XAxis = sampleAdvance.YAxis, YAxis = sampleAdvance.XAxis };
         var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, swapped]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceStack("Total", "Sample Timing", "Swapped")], out _).Single();
+        CombinedTable total = CombinedTable.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Swapped")], out _).Single();
 
         Assert.Equal([1, 2, 3, 2, 3, 4], Added(total, rom, iam: 1));
     }
@@ -112,10 +112,10 @@ public sealed class CombinedTableTests : IDisposable
     public void FindAll_UsesTheFirstNameTheRomHas()
     {
         RomImage rom = _testRom.Open();
-        var stack = new TableStack("Sample Total", ["Not In This Rom", "Sample Timing"],
-            [new TablePart(["Nope", "Sample Advance"], PartWay.AddTimes, TableStacks.Iam)]);
+        var recipe = new Recipe("Sample Total", ["Not In This Rom", "Sample Timing"],
+            [new RecipePart(["Nope", "Sample Advance"], PartWay.AddTimes, Recipes.Iam)]);
 
-        CombinedTable total = CombinedTable.FindAll(rom, [stack], out _).Single();
+        CombinedTable total = CombinedTable.FindAll(rom, [recipe], out _).Single();
 
         Assert.Equal("Sample Timing", total.Base.Name);
         Assert.Equal("Sample Advance", total.Parts.Single().Table.Name);
@@ -125,19 +125,19 @@ public sealed class CombinedTableTests : IDisposable
     public void FindAll_LeavesOutRecipesItCantMake_AndSaysWhy()
     {
         RomImage rom = _testRom.Open();
-        TableStack[] stacks =
+        Recipe[] recipes =
         [
-            AdvanceStack("No Base", "Nope", "Sample Advance"),
-            AdvanceStack("No Advance", "Sample Timing", "Nope"),
-            new("None Of Them", ["Sample Timing"], [new TablePart(["Nope", "Nor This"], PartWay.Add)]),
-            AdvanceStack("A Switch", "Sample Timing", "sample switch"),
-            AdvanceStack("sample LIMIT", "Sample Timing", "Sample Advance"), // the ROM has a table called that, in other capitals
-            AdvanceStack("Itself", "Sample Timing", "Sample Timing"),
-            new("Twice", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.Add), new TablePart(["Sample Advance"], PartWay.Add)]),
-            AdvanceStack("Fixed Labels", "Sample Timing", "Sample Limit"),  // its axis has labels that aren't numbers
+            AdvanceRecipe("No Base", "Nope", "Sample Advance"),
+            AdvanceRecipe("No Advance", "Sample Timing", "Nope"),
+            new("None Of Them", ["Sample Timing"], [new RecipePart(["Nope", "Nor This"], PartWay.Add)]),
+            AdvanceRecipe("A Switch", "Sample Timing", "sample switch"),
+            AdvanceRecipe("sample LIMIT", "Sample Timing", "Sample Advance"), // the ROM has a table called that, in other capitals
+            AdvanceRecipe("Itself", "Sample Timing", "Sample Timing"),
+            new("Twice", ["Sample Timing"], [new RecipePart(["Sample Advance"], PartWay.Add), new RecipePart(["Sample Advance"], PartWay.Add)]),
+            AdvanceRecipe("Fixed Labels", "Sample Timing", "Sample Limit"),  // its axis has labels that aren't numbers
         ];
 
-        Assert.Empty(CombinedTable.FindAll(rom, stacks, out List<UnavailableCombinedTable> unavailable));
+        Assert.Empty(CombinedTable.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable));
 
         // Why each can't be worked out. Not for the one whose base the ROM hasn't got: that isn't listed.
         Assert.Equal(
@@ -183,18 +183,18 @@ public sealed class CombinedTableTests : IDisposable
     [Fact]
     public void Load_WithNoFile_GivesTheBuiltInRecipes()
     {
-        Assert.Equal(TableStacks.BuiltIn, TableStacks.Load(null));
-        Assert.Equal(TableStacks.BuiltIn, TableStacks.Load(Path.Combine(_testRom.Folder, "not-there.json")));
+        Assert.Equal(Recipes.BuiltIn, Recipes.Load(null));
+        Assert.Equal(Recipes.BuiltIn, Recipes.Load(Path.Combine(_testRom.Folder, "not-there.json")));
     }
 
     [Fact]
     public void AnOldFile_AndTheSameRecipeInVersion2_GiveTheSameTotals()
     {
         RomImage rom = _testRom.Open();
-        TableStack old = TableStacks.Load(StacksFile("""
+        Recipe old = Recipes.Load(WriteRecipesFile("""
             { "stacks": [ { "name": "Made Up Total", "base": ["Sample Timing"], "advance": ["Not Here", "Sample Advance"] } ] }
             """)).Single(s => s.Name == "Made Up Total");
-        TableStack version2 = TableStacks.Load(StacksFile("""
+        Recipe version2 = Recipes.Load(WriteRecipesFile("""
             { "formatVersion": 2, "stacks": [ { "name": "Made Up Total", "base": ["Sample Timing"],
               "parts": [ { "tables": ["Not Here", "Sample Advance"], "way": "addTimes", "times": "IAM" } ] } ] }
             """)).Single(s => s.Name == "Made Up Total");
@@ -212,7 +212,7 @@ public sealed class CombinedTableTests : IDisposable
     [Fact]
     public void Load_TwoRecipesInTheFileWhoseNamesDifferOnlyInCapitals_KeepsTheLastOne()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             {
               "formatVersion": 2,
               "stacks": [
@@ -222,38 +222,38 @@ public sealed class CombinedTableTests : IDisposable
             }
             """);
 
-        List<TableStack> stacks = TableStacks.Load(path);
+        List<Recipe> recipes = Recipes.Load(path);
 
-        TableStack kept = Assert.Single(stacks, s => string.Equals(s.Name, "made up total", StringComparison.OrdinalIgnoreCase));
+        Recipe kept = Assert.Single(recipes, s => string.Equals(s.Name, "made up total", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(["Second Base"], kept.Base);
     }
 
     [Fact]
     public void Load_TheWayAndTimes_AreReadWhateverTheirCapitals_AndTimesIsTrimmed()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             { "formatVersion": 2, "stacks": [ { "name": "Made Up Total", "base": ["B"], "parts": [
               { "tables": ["A"], "way": "ADDTIMES", "times": "  iam " }, { "tables": ["C"], "way": "Percent" } ] } ] }
             """);
 
-        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Made Up Total");
+        Recipe recipe = Recipes.Load(path).Single(s => s.Name == "Made Up Total");
 
-        Assert.Equal(PartWay.AddTimes, stack.Parts[0].Way);
-        Assert.Equal("iam", stack.Parts[0].Times);
-        Assert.Equal(PartWay.Percent, stack.Parts[1].Way);
+        Assert.Equal(PartWay.AddTimes, recipe.Parts[0].Way);
+        Assert.Equal("iam", recipe.Parts[0].Times);
+        Assert.Equal(PartWay.Percent, recipe.Parts[1].Way);
     }
 
     [Fact]
     public void Load_AnOldFile_ReadsEachAdvanceAsOnePartTimesTheIam()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             { "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Advance A", "Advance B"] } ] }
             """);
 
-        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Sample Total");
+        Recipe recipe = Recipes.Load(path).Single(s => s.Name == "Sample Total");
 
-        Assert.Equal(["Sample Timing"], stack.Base);
-        TablePart part = Assert.Single(stack.Parts);
+        Assert.Equal(["Sample Timing"], recipe.Base);
+        RecipePart part = Assert.Single(recipe.Parts);
         Assert.Equal(["Advance A", "Advance B"], part.Tables);
         Assert.Equal(PartWay.AddTimes, part.Way);
         Assert.Equal("IAM", part.Times);
@@ -262,7 +262,7 @@ public sealed class CombinedTableTests : IDisposable
     [Fact]
     public void Load_AVersion2File_ReadsItsPartsInOrder()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             {
               "formatVersion": 2,
               "stacks": [
@@ -280,21 +280,21 @@ public sealed class CombinedTableTests : IDisposable
             }
             """);
 
-        TableStack stack = TableStacks.Load(path).Single(s => s.Name == "Made Up Total");
+        Recipe recipe = Recipes.Load(path).Single(s => s.Name == "Made Up Total");
 
         Assert.Equal(
         [
-            new TablePart(["Made Up Advance A", "Made Up Advance B"], PartWay.AddTimes, "IAM"),
-            new TablePart(["Made Up Comp"], PartWay.Add),
-            new TablePart(["Made Up Temp Comp"], PartWay.Percent),
-            new TablePart(["Made Up Mult"], PartWay.Multiply),
-        ], stack.Parts, new TablePartComparer());
+            new RecipePart(["Made Up Advance A", "Made Up Advance B"], PartWay.AddTimes, "IAM"),
+            new RecipePart(["Made Up Comp"], PartWay.Add),
+            new RecipePart(["Made Up Temp Comp"], PartWay.Percent),
+            new RecipePart(["Made Up Mult"], PartWay.Multiply),
+        ], recipe.Parts, new RecipePartComparer());
     }
 
     [Fact]
-    public void Load_AVersion2File_CanHaveOldStacksAndNewOnes()
+    public void Load_AVersion2File_CanHaveOldRecipesAndNewOnes()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             {
               "formatVersion": 2,
               "stacks": [
@@ -304,38 +304,38 @@ public sealed class CombinedTableTests : IDisposable
             }
             """);
 
-        List<TableStack> stacks = TableStacks.Load(path);
+        List<Recipe> recipes = Recipes.Load(path);
 
-        Assert.Equal(PartWay.AddTimes, stacks.Single(s => s.Name == "Old Kind").Parts.Single().Way);
-        Assert.Equal(PartWay.Add, stacks.Single(s => s.Name == "New Kind").Parts.Single().Way);
+        Assert.Equal(PartWay.AddTimes, recipes.Single(s => s.Name == "Old Kind").Parts.Single().Way);
+        Assert.Equal(PartWay.Add, recipes.Single(s => s.Name == "New Kind").Parts.Single().Way);
     }
 
     [Fact]
-    public void Load_AStackWithBothAdvanceAndParts_SaysSo()
+    public void Load_ARecipeWithBothAdvanceAndParts_SaysSo()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             { "formatVersion": 2, "stacks": [ { "name": "Both", "base": ["B"], "advance": ["A"], "parts": [ { "tables": ["C"], "way": "add" } ] } ] }
             """);
 
-        var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
+        var error = Assert.Throws<InvalidDataException>(() => Recipes.Load(path));
         Assert.Equal($"\"Both\" in {Path.GetFileName(path)} has both \"advance\" and \"parts\". Give it one or the other.", error.Message);
     }
 
     [Fact]
     public void Load_AFileFromANewerRomTrace_IsntRead()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             { "formatVersion": 3, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
 
-        var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
+        var error = Assert.Throws<InvalidDataException>(() => Recipes.Load(path));
         Assert.Equal($"{Path.GetFileName(path)} was written by a newer RomTrace (format version 3), so only the built-in combined tables are shown.", error.Message);
     }
 
     [Fact]
     public void Load_AddsTheUsersRecipes_AndOneNamedLikeABuiltInOneIsUsedInstead_IgnoringCapitals()
     {
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             {
               "stacks": [
                 { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
@@ -344,19 +344,19 @@ public sealed class CombinedTableTests : IDisposable
             }
             """);
 
-        List<TableStack> stacks = TableStacks.Load(path);
+        List<Recipe> recipes = Recipes.Load(path);
 
-        Assert.Equal(TableStacks.BuiltIn.Count + 1, stacks.Count);
-        Assert.Equal(["Sample Timing"], stacks.Single(s => s.Name == "Sample Total").Base);
-        Assert.DoesNotContain(stacks, s => s.Name == "Total Timing Cruise");
-        Assert.Equal(["My Base"], stacks.Single(s => s.Name == "TOTAL TIMING cruise").Base);
+        Assert.Equal(Recipes.BuiltIn.Count + 1, recipes.Count);
+        Assert.Equal(["Sample Timing"], recipes.Single(s => s.Name == "Sample Total").Base);
+        Assert.DoesNotContain(recipes, s => s.Name == "Total Timing Cruise");
+        Assert.Equal(["My Base"], recipes.Single(s => s.Name == "TOTAL TIMING cruise").Base);
     }
 
     [Fact]
     public void Load_SaysWhereEachRecipeComesFrom()
     {
         // Two in the file replace one built-in one: the last is still the user's copy of it.
-        string path = StacksFile("""
+        string path = WriteRecipesFile("""
             {
               "stacks": [
                 { "name": "Made Up Total", "base": ["Made Up Base"], "advance": ["Made Up Advance"] },
@@ -366,14 +366,14 @@ public sealed class CombinedTableTests : IDisposable
             }
             """);
 
-        List<TableStack> stacks = TableStacks.Load(path);
+        List<Recipe> recipes = Recipes.Load(path);
 
-        Assert.Equal(RecipeKind.Own, stacks.Single(s => s.Name == "Made Up Total").Kind);
-        Assert.Equal(RecipeKind.ChangedBuiltIn, stacks.Single(s => s.Name == "TOTAL TIMING cruise").Kind);
-        Assert.Equal(RecipeKind.BuiltIn, stacks.Single(s => s.Name == "Total Timing Non-Cruise").Kind);
-        Assert.Equal("changedBuiltIn", TableStacks.KindName(RecipeKind.ChangedBuiltIn));
-        Assert.Equal("builtIn", TableStacks.KindName(RecipeKind.BuiltIn));
-        Assert.Equal("own", TableStacks.KindName(RecipeKind.Own));
+        Assert.Equal(RecipeKind.Own, recipes.Single(s => s.Name == "Made Up Total").Kind);
+        Assert.Equal(RecipeKind.ChangedBuiltIn, recipes.Single(s => s.Name == "TOTAL TIMING cruise").Kind);
+        Assert.Equal(RecipeKind.BuiltIn, recipes.Single(s => s.Name == "Total Timing Non-Cruise").Kind);
+        Assert.Equal("changedBuiltIn", Recipes.KindName(RecipeKind.ChangedBuiltIn));
+        Assert.Equal("builtIn", Recipes.KindName(RecipeKind.BuiltIn));
+        Assert.Equal("own", Recipes.KindName(RecipeKind.Own));
     }
 
     [Theory]
@@ -394,20 +394,20 @@ public sealed class CombinedTableTests : IDisposable
     [InlineData("""{ "formatVersion": 2, "stacks": [ { "name": "Empty Tables", "base": ["B"], "parts": [ { "tables": [], "way": "add" } ] } ] }""")]
     public void Load_AFileThatIsntRight_SaysSo(string json)
     {
-        string path = StacksFile(json);
+        string path = WriteRecipesFile(json);
 
-        var error = Assert.Throws<InvalidDataException>(() => TableStacks.Load(path));
+        var error = Assert.Throws<InvalidDataException>(() => Recipes.Load(path));
         // Only the file is named, not the folder it's in.
         Assert.Contains(Path.GetFileName(path), error.Message);
         Assert.DoesNotContain(Path.GetDirectoryName(path)!, error.Message);
     }
 
     // Parts hold lists, which records compare by reference, so their names are compared here.
-    private sealed class TablePartComparer : IEqualityComparer<TablePart>
+    private sealed class RecipePartComparer : IEqualityComparer<RecipePart>
     {
-        public bool Equals(TablePart? a, TablePart? b) =>
+        public bool Equals(RecipePart? a, RecipePart? b) =>
             a is not null && b is not null && a.Tables.SequenceEqual(b.Tables) && a.Way == b.Way && a.Times == b.Times;
 
-        public int GetHashCode(TablePart part) => part.Way.GetHashCode();
+        public int GetHashCode(RecipePart part) => part.Way.GetHashCode();
     }
 }

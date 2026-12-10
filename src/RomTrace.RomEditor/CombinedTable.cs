@@ -19,7 +19,7 @@ public sealed record LinedUpPart(TableDefinition Table, PartWay Way, string? Tim
 /// A recipe whose base table this ROM has, but which can't be worked out on it, and why.
 /// </summary>
 /// <param name="Reason">one sentence, like "Fuel Temp Comp's Coolant axis is in F, but Fuel Base's is in C."</param>
-public sealed record UnavailableCombinedTable(TableStack Recipe, TableDefinition Base, string Reason);
+public sealed record UnavailableCombinedTable(Recipe Recipe, TableDefinition Base, string Reason);
 
 /// <summary>
 /// A table that isn't stored in the ROM, but worked out from several that are: a base table,
@@ -39,12 +39,12 @@ public sealed record UnavailableCombinedTable(TableStack Recipe, TableDefinition
 /// that goes by none of the base's is read at a value typed in above the grid instead (see
 /// <see cref="TypedBox"/>), the same for every cell.
 /// </remarks>
-public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, IReadOnlyList<LinedUpPart> parts, IReadOnlyList<TypedBox> boxes)
+public sealed class CombinedTable(Recipe recipe, TableDefinition baseTable, IReadOnlyList<LinedUpPart> parts, IReadOnlyList<TypedBox> boxes)
 {
     /// <summary>
     /// The recipe it's made from, as written.
     /// </summary>
-    public TableStack Recipe { get; } = recipe;
+    public Recipe Recipe { get; } = recipe;
 
     public string Name => Recipe.Name;
 
@@ -147,25 +147,25 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// the recipes whose base table the ROM has but which can't be worked out on it, each with
     /// why. Most ROMs haven't got the base table of every recipe, so those aren't in either list.
     /// </param>
-    public static List<CombinedTable> FindAll(RomImage rom, IReadOnlyList<TableStack> stacks, out List<UnavailableCombinedTable> unavailable)
+    public static List<CombinedTable> FindAll(RomImage rom, IReadOnlyList<Recipe> recipes, out List<UnavailableCombinedTable> unavailable)
     {
         var found = new List<CombinedTable>();
         unavailable = [];
-        foreach (TableStack stack in stacks)
+        foreach (Recipe recipe in recipes)
         {
-            TableDefinition? baseTable = FirstTableCalled(rom, stack.Base);
+            TableDefinition? baseTable = FirstTableCalled(rom, recipe.Base);
             if (baseTable is null)
             {
                 continue;
             }
 
-            CombinedTable? combined = Make(rom, stack, out string? reason);
+            CombinedTable? combined = Make(rom, recipe, out string? reason);
             // One that can be worked out still can't be shown under the name of one of the ROM's
             // own tables: it's listed faded, so the ROM's own table is the one opened by that name.
-            reason ??= WhyTheNameIsTaken(rom, stack.Name);
+            reason ??= WhyTheNameIsTaken(rom, recipe.Name);
             if (combined is null || reason is not null)
             {
-                unavailable.Add(new UnavailableCombinedTable(stack, baseTable, reason!));
+                unavailable.Add(new UnavailableCombinedTable(recipe, baseTable, reason!));
                 continue;
             }
             found.Add(combined);
@@ -183,35 +183,35 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// who a reason about a missing table is about: "This ROM" for the open one, or "It" when the
     /// ROM is already named just before, as in "other.bin can't work this out. It hasn't got Fuel Base."
     /// </param>
-    public static CombinedTable? Make(RomImage rom, TableStack stack, out string? reason, string who = ThisRom)
+    public static CombinedTable? Make(RomImage rom, Recipe recipe, out string? reason, string who = ThisRom)
     {
-        TableDefinition? baseTable = FirstTableCalled(rom, stack.Base);
+        TableDefinition? baseTable = FirstTableCalled(rom, recipe.Base);
         if (baseTable is null)
         {
-            reason = HasntGot(stack.Base, who);
+            reason = HasntGot(recipe.Base, who);
             return null;
         }
 
         var parts = new List<LinedUpPart>();
-        reason = LineUpParts(rom, stack, baseTable, parts, who);
+        reason = LineUpParts(rom, recipe, baseTable, parts, who);
         if (reason is not null)
         {
             return null;
         }
-        return new CombinedTable(stack, baseTable, parts, TypedBoxes.For(rom, parts));
+        return new CombinedTable(recipe, baseTable, parts, TypedBoxes.For(rom, parts));
     }
 
     /// <summary>
     /// "This ROM hasn't got ..." when the ROM has none of the recipe's base tables, or null
     /// when it has one.
     /// </summary>
-    public static string? WhyTheBaseIsMissing(RomImage rom, TableStack stack)
+    public static string? WhyTheBaseIsMissing(RomImage rom, Recipe recipe)
     {
-        if (FirstTableCalled(rom, stack.Base) is not null)
+        if (FirstTableCalled(rom, recipe.Base) is not null)
         {
             return null;
         }
-        return HasntGot(stack.Base, ThisRom);
+        return HasntGot(recipe.Base, ThisRom);
     }
 
     /// <summary>
@@ -219,10 +219,10 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// <paramref name="parts"/>. Returns why the recipe can't be worked out on this ROM, or
     /// null when it can. Only the first reason found is given.
     /// </summary>
-    private static string? LineUpParts(RomImage rom, TableStack stack, TableDefinition baseTable, List<LinedUpPart> parts, string who)
+    private static string? LineUpParts(RomImage rom, Recipe recipe, TableDefinition baseTable, List<LinedUpPart> parts, string who)
     {
         var partTables = new List<TableDefinition>();
-        foreach (TablePart part in stack.Parts)
+        foreach (RecipePart part in recipe.Parts)
         {
             TableDefinition? table = FirstTableCalled(rom, part.Tables);
             if (table is null)
@@ -240,7 +240,7 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
 
         for (int i = 0; i < partTables.Count; i++)
         {
-            problem = LineUp(rom, baseTable, partTables[i], stack.Parts[i], parts);
+            problem = LineUp(rom, baseTable, partTables[i], recipe.Parts[i], parts);
             if (problem is not null)
             {
                 return problem;
@@ -396,7 +396,7 @@ public sealed class CombinedTable(TableStack recipe, TableDefinition baseTable, 
     /// Lines up one part's axes with the base table's, and adds it to <paramref name="parts"/>.
     /// Returns why it can't be, or null when it can.
     /// </summary>
-    private static string? LineUp(RomImage rom, TableDefinition baseTable, TableDefinition table, TablePart part, List<LinedUpPart> parts)
+    private static string? LineUp(RomImage rom, TableDefinition baseTable, TableDefinition table, RecipePart part, List<LinedUpPart> parts)
     {
         // One cell long, an axis is the same all along, so there's nothing to line up.
         Axis? across = null;

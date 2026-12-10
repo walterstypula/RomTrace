@@ -12,8 +12,8 @@ public sealed class CombinedCompareTests : IDisposable
 {
     private readonly TestRom _testRom = new();
 
-    private static readonly TableStack Total =
-        new("Sample Total", ["Sample Timing"], [new TablePart(["Sample Advance"], PartWay.AddTimes, "IAM")]);
+    private static readonly Recipe Total =
+        new("Sample Total", ["Sample Timing"], [new RecipePart(["Sample Advance"], PartWay.AddTimes, "IAM")]);
 
     private static readonly Dictionary<string, double> NothingTyped = [];
 
@@ -21,12 +21,12 @@ public sealed class CombinedCompareTests : IDisposable
 
     private RomImage Mine() => _testRom.Open();
 
-    private static CombinedTable Combined(RomImage rom, TableStack recipe) =>
+    private static CombinedTable Combined(RomImage rom, Recipe recipe) =>
         CombinedTable.Make(rom, recipe, out _) ?? throw new InvalidOperationException("The test recipe should work out.");
 
     // The made-up ROM with some bytes changed, as the ROM to compare with, its combined tables
     // worked out from the recipes.
-    private ComparedRom Other(Action<byte[]> change, params TableStack[] recipes)
+    private ComparedRom Other(Action<byte[]> change, params Recipe[] recipes)
     {
         byte[] bytes = TestRom.Bytes();
         change(bytes);
@@ -34,7 +34,7 @@ public sealed class CombinedCompareTests : IDisposable
     }
 
     // The made-up ROM with only some of its tables, as the ROM to compare with.
-    private ComparedRom OtherWithTables(Func<TableDefinition, TableDefinition?> eachTable, params TableStack[] recipes)
+    private ComparedRom OtherWithTables(Func<TableDefinition, TableDefinition?> eachTable, params Recipe[] recipes)
     {
         var tables = new List<TableDefinition>();
         foreach (TableDefinition table in Mine().Tables)
@@ -48,7 +48,7 @@ public sealed class CombinedCompareTests : IDisposable
         return WorkedOut(new RomImage("other.bin", TestRom.Bytes(), tables), recipes);
     }
 
-    private static ComparedRom WorkedOut(RomImage rom, TableStack[] recipes)
+    private static ComparedRom WorkedOut(RomImage rom, Recipe[] recipes)
     {
         var other = new ComparedRom(rom, "other.bin", "TEST0001", "a car");
         other.WorkOutCombinedTables(recipes);
@@ -145,7 +145,7 @@ public sealed class CombinedCompareTests : IDisposable
     {
         // The other ROM's Sample Row is 5, 6, 7 instead of 1, 2, 3. If its Gear box started
         // anywhere but gear 1 too, the totals would be off by more than 4.
-        var byGear = new TableStack("By Gear", ["Sample Timing"], [new TablePart(["Sample Row"], PartWay.Add)]);
+        var byGear = new Recipe("By Gear", ["Sample Timing"], [new RecipePart(["Sample Row"], PartWay.Add)]);
         RomImage mine = Mine();
         CombinedTable combined = Combined(mine, byGear);
         ComparedRom other = Other(bytes => { bytes[0x1C0] = 5; bytes[0x1C1] = 6; bytes[0x1C2] = 7; }, byGear);
@@ -192,8 +192,8 @@ public sealed class CombinedCompareTests : IDisposable
     public void WorkedOutFromOtherTables_ItSaysWhichItUsed()
     {
         // The recipe takes either advance; the other ROM only has it under another name.
-        var total = new TableStack("Sample Total", ["Sample Timing"],
-            [new TablePart(["Sample Advance", "Other Advance"], PartWay.AddTimes, "IAM")]);
+        var total = new Recipe("Sample Total", ["Sample Timing"],
+            [new RecipePart(["Sample Advance", "Other Advance"], PartWay.AddTimes, "IAM")]);
         RomImage mine = Mine();
         CombinedTable combined = Combined(mine, total);
         ComparedRom other = OtherWithTables(table => table.Name == "Sample Advance" ? table with { Name = "Other Advance" } : table, total);
@@ -207,8 +207,8 @@ public sealed class CombinedCompareTests : IDisposable
     public void WorkedOutFromAnotherBaseTable_ItSaysWhichItUsed()
     {
         // The recipe takes either base; the other ROM only has it under another name.
-        var total = new TableStack("Sample Total", ["Sample Timing", "Other Timing"],
-            [new TablePart(["Sample Advance"], PartWay.AddTimes, "IAM")]);
+        var total = new Recipe("Sample Total", ["Sample Timing", "Other Timing"],
+            [new RecipePart(["Sample Advance"], PartWay.AddTimes, "IAM")]);
         RomImage mine = Mine();
         CombinedTable combined = Combined(mine, total);
         ComparedRom other = OtherWithTables(table => table.Name == "Sample Timing" ? table with { Name = "Other Timing" } : table, total);
@@ -223,7 +223,7 @@ public sealed class CombinedCompareTests : IDisposable
     {
         // Only a base, no parts. The other ROM hasn't got Sample Timing, so its base is Sample
         // Row: 1, 2, 3 along gears 1, 2, 3, against Sample Timing's 3 by 2.
-        var baseOnly = new TableStack("Base Only", ["Sample Timing", "Sample Row"], []);
+        var baseOnly = new Recipe("Base Only", ["Sample Timing", "Sample Row"], []);
         RomImage mine = Mine();
         CombinedTable combined = Combined(mine, baseOnly);
         ComparedRom other = OtherWithTables(table => table.Name == "Sample Timing" ? null : table, baseOnly);
@@ -245,7 +245,7 @@ public sealed class CombinedCompareTests : IDisposable
     public void TheirOwnBoxes_AreTheOnesThisRomsTableHasnt()
     {
         // This ROM adds Sample Scalar; the other hasn't got it, so it adds Sample Row, read at a gear.
-        var plus = new TableStack("Plus", ["Sample Timing"], [new TablePart(["Sample Scalar", "Sample Row"], PartWay.Add)]);
+        var plus = new Recipe("Plus", ["Sample Timing"], [new RecipePart(["Sample Scalar", "Sample Row"], PartWay.Add)]);
         RomImage mine = Mine();
         CombinedTable combined = Combined(mine, plus);
         ComparedRom other = OtherWithTables(table => table.Name == "Sample Scalar" ? null : table, plus);

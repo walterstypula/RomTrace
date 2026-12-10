@@ -28,7 +28,7 @@ public enum PartWay
 /// </summary>
 /// <param name="Tables">names to try, in order: the first one the ROM has is used</param>
 /// <param name="Times">for <see cref="PartWay.AddTimes"/>, the name of the typed-in value, like "IAM"; null for the other ways</param>
-public sealed record TablePart(List<string> Tables, PartWay Way, string? Times = null);
+public sealed record RecipePart(List<string> Tables, PartWay Way, string? Times = null);
 
 /// <summary>
 /// A recipe for a combined table: what the ECU really uses, made from tables that are stored
@@ -40,7 +40,7 @@ public sealed record TablePart(List<string> Tables, PartWay Way, string? Times =
 /// </remarks>
 /// <param name="Name">what the combined table is called in the list, e.g. "Total Timing Cruise"</param>
 /// <param name="Kind">whether it's built in, the user's own, or the user's copy of a built-in one</param>
-public sealed record TableStack(string Name, List<string> Base, List<TablePart> Parts, RecipeKind Kind = RecipeKind.Own);
+public sealed record Recipe(string Name, List<string> Base, List<RecipePart> Parts, RecipeKind Kind = RecipeKind.Own);
 
 /// <summary>
 /// Where a recipe for a combined table comes from.
@@ -72,19 +72,19 @@ public enum RecipeKind
 ///   ]
 /// }
 /// </code>
-/// A file with no formatVersion is version 1, from before there were parts: each of its stacks
+/// A file with no formatVersion is version 1, from before there were parts: each of its recipes
 /// has "advance" (names to try) instead, which is read as one addTimes part by the IAM. Version 2
-/// reads that too, so a file edited by hand can have both kinds of stack, but not both in one.
+/// reads that too, so a file edited by hand can have both kinds of recipe, but not both in one.
 ///
 /// A recipe in the file with the same name as a built-in one (ignoring capitals) is used
 /// instead of it.
 ///
-/// RomTrace always saves the file as version 2, every stack with parts, and keeps only the
+/// RomTrace always saves the file as version 2, every recipe with parts, and keeps only the
 /// fields above: anything else in the file is dropped. So a new field needs a new
 /// formatVersion. An older RomTrace then won't read the file, and so never saves over it and
 /// loses that field.
 /// </remarks>
-public static class TableStacks
+public static class Recipes
 {
     public const string FileName = "table-stacks.json";
 
@@ -113,15 +113,15 @@ public static class TableStacks
     /// Subaru's timing: the base timing, plus the most the ECU adds when there's no knock,
     /// which it scales by the IAM.
     /// </summary>
-    public static readonly IReadOnlyList<TableStack> BuiltIn =
+    public static readonly IReadOnlyList<Recipe> BuiltIn =
     [
         new("Total Timing Cruise",
             ["Base Timing Primary Cruise"],
-            [new TablePart(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], PartWay.AddTimes, Iam)],
+            [new RecipePart(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], PartWay.AddTimes, Iam)],
             RecipeKind.BuiltIn),
         new("Total Timing Non-Cruise",
             ["Base Timing Primary Non-Cruise"],
-            [new TablePart(["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"], PartWay.AddTimes, Iam)],
+            [new RecipePart(["Knock Correction Advance Max Non-Cruise", "Knock Correction Advance Max Primary Non-Cruise (IAM)"], PartWay.AddTimes, Iam)],
             RecipeKind.BuiltIn),
     ];
 
@@ -131,13 +131,13 @@ public static class TableStacks
     /// <exception cref="InvalidDataException">
     /// The file isn't as it should be, or was written by a newer RomTrace.
     /// </exception>
-    public static List<TableStack> Load(string? path)
+    public static List<Recipe> Load(string? path)
     {
         if (path is null)
         {
-            return new List<TableStack>(BuiltIn);
+            return new List<Recipe>(BuiltIn);
         }
-        return WithBuiltIn(ReadFile(path).Stacks);
+        return WithBuiltIn(ReadFile(path).Recipes);
     }
 
     /// <summary>
@@ -160,7 +160,7 @@ public static class TableStacks
         {
             // Read straight away rather than asking first whether it's there: only "not there"
             // means no recipes. Any other failure stops a save, so the file isn't written over.
-            return new RecipesFile(Exists: false, FormatVersion: NewestFormatVersion, Stacks: []);
+            return new RecipesFile(Exists: false, FormatVersion: NewestFormatVersion, Recipes: []);
         }
 
         StacksFile? file;
@@ -175,43 +175,43 @@ public static class TableStacks
 
         int version = CheckFormatVersion(file?.FormatVersion, fileName);
 
-        var stacks = new List<TableStack>();
-        foreach (StackInFile? stackInFile in file?.Stacks ?? [])
+        var recipes = new List<Recipe>();
+        foreach (StackInFile? recipeInFile in file?.Stacks ?? [])
         {
-            stacks.Add(ReadStack(stackInFile, fileName));
+            recipes.Add(ReadRecipe(recipeInFile, fileName));
         }
-        return new RecipesFile(Exists: true, version, stacks);
+        return new RecipesFile(Exists: true, version, recipes);
     }
 
     /// <summary>
     /// The built-in recipes with the user's own put in: one with a built-in one's name
     /// (ignoring capitals) is used instead of it, and marked as the user's copy.
     /// </summary>
-    public static List<TableStack> WithBuiltIn(IReadOnlyList<TableStack> fromFile)
+    public static List<Recipe> WithBuiltIn(IReadOnlyList<Recipe> fromFile)
     {
-        var stacks = new List<TableStack>(BuiltIn);
-        foreach (TableStack stackInFile in fromFile)
+        var recipes = new List<Recipe>(BuiltIn);
+        foreach (Recipe recipeInFile in fromFile)
         {
-            TableStack stack = stackInFile;
-            if (ReplacesABuiltInOne(stacks, stack.Name))
+            Recipe recipe = recipeInFile;
+            if (ReplacesABuiltInOne(recipes, recipe.Name))
             {
                 // Removing it brings the built-in one back, so it must be told apart.
-                stack = stack with { Kind = RecipeKind.ChangedBuiltIn };
+                recipe = recipe with { Kind = RecipeKind.ChangedBuiltIn };
             }
             // Names that differ only in capitals would look like the same table in the list.
-            stacks.RemoveAll(s => string.Equals(s.Name, stack.Name, StringComparison.OrdinalIgnoreCase));
-            stacks.Add(stack);
+            recipes.RemoveAll(other => string.Equals(other.Name, recipe.Name, StringComparison.OrdinalIgnoreCase));
+            recipes.Add(recipe);
         }
-        return stacks;
+        return recipes;
     }
 
     // Whether a recipe of this name, ignoring capitals, is a built-in one or already replaces one.
-    private static bool ReplacesABuiltInOne(List<TableStack> stacks, string name)
+    private static bool ReplacesABuiltInOne(List<Recipe> recipes, string name)
     {
-        foreach (TableStack stack in stacks)
+        foreach (Recipe recipe in recipes)
         {
-            bool sameName = string.Equals(stack.Name, name, StringComparison.OrdinalIgnoreCase);
-            if (sameName && stack.Kind != RecipeKind.Own)
+            bool sameName = string.Equals(recipe.Name, name, StringComparison.OrdinalIgnoreCase);
+            if (sameName && recipe.Kind != RecipeKind.Own)
             {
                 return true;
             }
@@ -262,8 +262,8 @@ public static class TableStacks
     /// It's written whole, through a temporary file, so a power cut can't leave it half-written.
     /// </summary>
     /// <param name="wasRead">the file as it was read just before, from <see cref="ReadFile"/>; never one that couldn't be read</param>
-    /// <param name="stacks">the user's own recipes, without the built-in ones that aren't changed</param>
-    public static void Save(string path, RecipesFile wasRead, IReadOnlyList<TableStack> stacks)
+    /// <param name="recipes">the user's own recipes, without the built-in ones that aren't changed</param>
+    public static void Save(string path, RecipesFile wasRead, IReadOnlyList<Recipe> recipes)
     {
         KeepACopyOfAVersion1File(path, wasRead);
 
@@ -274,7 +274,7 @@ public static class TableStacks
             {
                 Directory.CreateDirectory(folder);
             }
-            SafeFile.WriteAllText(path, ToJson(stacks));
+            SafeFile.WriteAllText(path, ToJson(recipes));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -331,36 +331,36 @@ public static class TableStacks
     /// <summary>
     /// The recipes as the file's JSON, set out to be easy to read and change by hand.
     /// </summary>
-    internal static string ToJson(IReadOnlyList<TableStack> stacks)
+    internal static string ToJson(IReadOnlyList<Recipe> recipes)
     {
-        var stacksToWrite = new List<StackToWrite>();
-        foreach (TableStack stack in stacks)
+        var recipesToWrite = new List<StackToWrite>();
+        foreach (Recipe recipe in recipes)
         {
             var parts = new List<PartToWrite>();
-            foreach (TablePart part in stack.Parts)
+            foreach (RecipePart part in recipe.Parts)
             {
                 parts.Add(new PartToWrite(part.Tables, WayName(part.Way), part.Times));
             }
-            stacksToWrite.Add(new StackToWrite(stack.Name, stack.Base, parts));
+            recipesToWrite.Add(new StackToWrite(recipe.Name, recipe.Base, parts));
         }
-        return JsonSerializer.Serialize(new StacksFileToWrite(NewestFormatVersion, stacksToWrite), WriteOptions);
+        return JsonSerializer.Serialize(new StacksFileToWrite(NewestFormatVersion, recipesToWrite), WriteOptions);
     }
 
     /// <summary>
-    /// One stack as it's written in the file, checked, in the shape the rest of RomTrace uses.
+    /// One recipe as it's written in the file, checked, in the shape the rest of RomTrace uses.
     /// </summary>
-    private static TableStack ReadStack(StackInFile? stack, string fileName)
+    private static Recipe ReadRecipe(StackInFile? recipe, string fileName)
     {
         // Read from JSON, so anything can be missing, whatever the types say.
-        if (stack is null || string.IsNullOrWhiteSpace(stack.Name) || IsEmpty(stack.Base))
+        if (recipe is null || string.IsNullOrWhiteSpace(recipe.Name) || IsEmpty(recipe.Base))
         {
             throw new InvalidDataException($"Each combined table in {fileName} needs a name, and the names of its base table.");
         }
 
         // Spaces at either end are easy to type by hand and can't be seen, so they don't count.
-        string name = stack.Name.Trim();
-        bool hasAdvance = stack.Advance is not null;
-        bool hasParts = stack.Parts is not null;
+        string name = recipe.Name.Trim();
+        bool hasAdvance = recipe.Advance is not null;
+        bool hasParts = recipe.Parts is not null;
         if (hasAdvance && hasParts)
         {
             throw new InvalidDataException($"\"{name}\" in {fileName} has both \"advance\" and \"parts\". Give it one or the other.");
@@ -368,45 +368,45 @@ public static class TableStacks
 
         if (hasAdvance)
         {
-            if (IsEmpty(stack.Advance))
+            if (IsEmpty(recipe.Advance))
             {
                 throw new InvalidDataException($"\"{name}\" in {fileName} needs the names of its advance tables.");
             }
             // How it was written before there were parts: base + advance × IAM.
-            return new TableStack(name, stack.Base!, [new TablePart(stack.Advance!, PartWay.AddTimes, Iam)]);
+            return new Recipe(name, recipe.Base!, [new RecipePart(recipe.Advance!, PartWay.AddTimes, Iam)]);
         }
 
-        if (stack.Parts is null || stack.Parts.Count == 0)
+        if (recipe.Parts is null || recipe.Parts.Count == 0)
         {
             throw new InvalidDataException($"\"{name}\" in {fileName} needs the tables to combine with its base, in \"parts\".");
         }
-        var parts = new List<TablePart>();
-        foreach (PartInFile? part in stack.Parts)
+        var parts = new List<RecipePart>();
+        foreach (PartInFile? part in recipe.Parts)
         {
             parts.Add(ReadPart(part, name, fileName));
         }
-        return new TableStack(name, stack.Base!, parts);
+        return new Recipe(name, recipe.Base!, parts);
     }
 
-    private static TablePart ReadPart(PartInFile? part, string stackName, string fileName)
+    private static RecipePart ReadPart(PartInFile? part, string recipeName, string fileName)
     {
         if (part is null || IsEmpty(part.Tables))
         {
-            throw new InvalidDataException($"Each part of \"{stackName}\" in {fileName} needs the names of its tables.");
+            throw new InvalidDataException($"Each part of \"{recipeName}\" in {fileName} needs the names of its tables.");
         }
 
         PartWay way = WayCalled(part.Way)
-            ?? throw new InvalidDataException($"Each part of \"{stackName}\" in {fileName} needs a way: add, addTimes, percent or multiply.");
+            ?? throw new InvalidDataException($"Each part of \"{recipeName}\" in {fileName} needs a way: add, addTimes, percent or multiply.");
 
         if (way != PartWay.AddTimes)
         {
-            return new TablePart(part.Tables!, way);
+            return new RecipePart(part.Tables!, way);
         }
         if (string.IsNullOrWhiteSpace(part.Times))
         {
-            throw new InvalidDataException($"A part of \"{stackName}\" in {fileName} is added times a value (addTimes), so it needs the value's name in \"times\".");
+            throw new InvalidDataException($"A part of \"{recipeName}\" in {fileName} is added times a value (addTimes), so it needs the value's name in \"times\".");
         }
-        return new TablePart(part.Tables!, way, part.Times.Trim());
+        return new RecipePart(part.Tables!, way, part.Times.Trim());
     }
 
     // The way a part is written in the file, or null if it's missing or not one of the four.
@@ -441,7 +441,7 @@ public static class TableStacks
 
     private sealed record PartInFile(List<string>? Tables, string? Way, string? Times);
 
-    // The file as it's saved: always version 2, every stack with parts.
+    // The file as it's saved: always version 2, every recipe with parts.
     private sealed record StacksFileToWrite(int FormatVersion, List<StackToWrite> Stacks);
 
     private sealed record StackToWrite(string Name, List<string> Base, List<PartToWrite> Parts);
@@ -456,5 +456,5 @@ public static class TableStacks
 /// </summary>
 /// <param name="Exists">false when there's no file yet</param>
 /// <param name="FormatVersion">the file's format version: 1 for a file with none</param>
-/// <param name="Stacks">the recipes in it, in its order, without the built-in ones</param>
-public sealed record RecipesFile(bool Exists, int FormatVersion, List<TableStack> Stacks);
+/// <param name="Recipes">the recipes in it, in its order, without the built-in ones</param>
+public sealed record RecipesFile(bool Exists, int FormatVersion, List<Recipe> Recipes);

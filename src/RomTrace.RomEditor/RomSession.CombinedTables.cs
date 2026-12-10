@@ -13,49 +13,49 @@ public sealed partial class RomSession
     {
         // A mistake in the user's own recipes, of whatever kind, mustn't stop the ROM opening:
         // the built-in ones are still shown, and the status says what's wrong.
-        List<TableStack> stacks;
+        List<Recipe> recipes;
         string problem = "";
         try
         {
-            stacks = TableStacks.Load(_tableStacksFile);
+            recipes = Recipes.Load(_recipesPath);
         }
         catch (InvalidDataException ex)
         {
             // Its message names only the file, and says what's wrong in it.
-            _logger.LogWarning("Couldn't read {File}: {Problem}", TableStacks.FileName, ex.Message);
-            stacks = TableStacks.Load(null);
+            _logger.LogWarning("Couldn't read {File}: {Problem}", Recipes.FileName, ex.Message);
+            recipes = Recipes.Load(null);
             problem = $" Your own combined tables couldn't be read: {ex.Message}";
         }
         catch (Exception ex)
         {
             // Any other failure's own message, and the exception itself, would name the folder,
             // which holds the user's name, so only what kind of failure it was is kept.
-            _logger.LogWarning("Couldn't read {File}: {Failure}", TableStacks.FileName, ex.GetType().Name);
-            stacks = TableStacks.Load(null);
-            problem = $" Your own combined tables couldn't be read from {TableStacks.FileName}.";
+            _logger.LogWarning("Couldn't read {File}: {Failure}", Recipes.FileName, ex.GetType().Name);
+            recipes = Recipes.Load(null);
+            problem = $" Your own combined tables couldn't be read from {Recipes.FileName}.";
         }
 
-        List<CombinedTable> combined = CombinedTable.FindAll(rom, stacks, out List<UnavailableCombinedTable> unavailable);
+        List<CombinedTable> combined = CombinedTable.FindAll(rom, recipes, out List<UnavailableCombinedTable> unavailable);
         foreach (UnavailableCombinedTable recipe in unavailable)
         {
             _logger.LogInformation("Combined table {Name} can't be worked out on {File}: {Reason}", recipe.Recipe.Name, rom.FileName, recipe.Reason);
         }
-        return new WorkedOutRecipes(stacks, combined, unavailable, OtherRecipes(rom, stacks), problem);
+        return new WorkedOutRecipes(recipes, combined, unavailable, OtherRecipes(rom, recipes), problem);
     }
 
     /// <summary>
     /// The recipes whose base table the ROM hasn't got, each with why. They're not in the table
     /// list, only in the builder's.
     /// </summary>
-    private static List<OtherRecipeInfo> OtherRecipes(RomImage rom, List<TableStack> stacks)
+    private static List<OtherRecipeInfo> OtherRecipes(RomImage rom, List<Recipe> recipes)
     {
         var others = new List<OtherRecipeInfo>();
-        foreach (TableStack stack in stacks)
+        foreach (Recipe recipe in recipes)
         {
-            string? reason = CombinedTable.WhyTheBaseIsMissing(rom, stack);
+            string? reason = CombinedTable.WhyTheBaseIsMissing(rom, recipe);
             if (reason is not null)
             {
-                others.Add(new OtherRecipeInfo(stack.Name, CombinedTableText.Recipe(stack), TableStacks.KindName(stack.Kind), reason));
+                others.Add(new OtherRecipeInfo(recipe.Name, CombinedTableText.Recipe(recipe), Recipes.KindName(recipe.Kind), reason));
             }
         }
         return others;
@@ -180,20 +180,20 @@ public sealed partial class RomSession
     private void SaveCombined(RecipeInfo recipe, string? oldName)
     {
         RomImage rom = OpenRom();
-        string path = _tableStacksFile ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
+        string path = _recipesPath ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
         RecipesFile file = ReadRecipesFileToChange(path);
 
         // Checked again against the file as it is now: another tab, or a hand edit, may have
         // taken the name since the builder last checked.
-        List<string> problems = CombinedTableBuilder.Problems(rom, recipe, oldName, TableStacks.WithBuiltIn(file.Stacks), out _);
+        List<string> problems = CombinedTableBuilder.Problems(rom, recipe, oldName, Recipes.WithBuiltIn(file.Recipes), out _);
         if (problems.Count > 0)
         {
             throw new InvalidOperationException(problems[0]);
         }
 
-        TableStack saved = CombinedTableBuilder.ToStack(recipe);
-        TableStacks.Save(path, file, CombinedTableBuilder.WithSaved(file.Stacks, saved, oldName));
-        _logger.LogInformation("Saved the combined table {Name} in {File}", saved.Name, TableStacks.FileName);
+        Recipe saved = CombinedTableBuilder.ToRecipe(recipe);
+        Recipes.Save(path, file, CombinedTableBuilder.WithSaved(file.Recipes, saved, oldName));
+        _logger.LogInformation("Saved the combined table {Name} in {File}", saved.Name, Recipes.FileName);
 
         WorkedOutRecipes recipes = WorkOutRecipes(rom);
         UseRecipes(recipes);
@@ -222,18 +222,18 @@ public sealed partial class RomSession
     /// </summary>
     private void RemoveCombined(string name)
     {
-        string path = _tableStacksFile ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
+        string path = _recipesPath ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
         RecipesFile file = ReadRecipesFileToChange(path);
 
-        TableStack recipe = CombinedTableBuilder.Find(TableStacks.WithBuiltIn(file.Stacks), name)
+        Recipe recipe = CombinedTableBuilder.Find(Recipes.WithBuiltIn(file.Recipes), name)
             ?? throw new ArgumentException($"There's no combined table called \"{name}\".");
         if (recipe.Kind == RecipeKind.BuiltIn)
         {
             throw new InvalidOperationException($"{recipe.Name} is built into RomTrace, so it can't be removed.");
         }
 
-        TableStacks.Save(path, file, CombinedTableBuilder.WithRemoved(file.Stacks, recipe.Name));
-        _logger.LogInformation("Removed the combined table {Name} from {File}", recipe.Name, TableStacks.FileName);
+        Recipes.Save(path, file, CombinedTableBuilder.WithRemoved(file.Recipes, recipe.Name));
+        _logger.LogInformation("Removed the combined table {Name} from {File}", recipe.Name, Recipes.FileName);
 
         _status = recipe.Kind == RecipeKind.ChangedBuiltIn
             ? $"Removed your copy of {recipe.Name}, so the built-in one is back. The ROM wasn't changed."
@@ -286,7 +286,7 @@ public sealed partial class RomSession
         // folder, which holds the user's name, into the log.
         try
         {
-            return TableStacks.ReadFile(path);
+            return Recipes.ReadFile(path);
         }
         catch (InvalidDataException ex)
         {
@@ -295,8 +295,8 @@ public sealed partial class RomSession
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("Couldn't read {File}: {Failure}", TableStacks.FileName, ex.GetType().Name);
-            throw new InvalidOperationException($"Your combined tables couldn't be read from {TableStacks.FileName}, so the file was left as it is.");
+            _logger.LogWarning("Couldn't read {File}: {Failure}", Recipes.FileName, ex.GetType().Name);
+            throw new InvalidOperationException($"Your combined tables couldn't be read from {Recipes.FileName}, so the file was left as it is.");
         }
     }
 

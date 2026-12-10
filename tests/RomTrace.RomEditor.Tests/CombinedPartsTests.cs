@@ -8,12 +8,12 @@ public sealed class CombinedPartsTests
 {
     private static readonly Dictionary<string, double> NothingTyped = new();
 
-    private static TableStack Recipe(string baseTable, params TablePart[] parts) => new("Total", [baseTable], [.. parts]);
+    private static Recipe Recipe(string baseTable, params RecipePart[] parts) => new("Total", [baseTable], [.. parts]);
 
-    private static TablePart Part(string table, PartWay way, string? times = null) => new([table], way, times);
+    private static RecipePart Part(string table, PartWay way, string? times = null) => new([table], way, times);
 
     // The one combined table the recipe makes, failing with the reason if it isn't made.
-    private static CombinedTable Make(RomImage rom, TableStack recipe)
+    private static CombinedTable Make(RomImage rom, Recipe recipe)
     {
         List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut);
         Assert.Empty(leftOut);
@@ -21,7 +21,7 @@ public sealed class CombinedPartsTests
     }
 
     // Why the recipe was left out.
-    private static string WhyLeftOut(RomImage rom, TableStack recipe)
+    private static string WhyLeftOut(RomImage rom, Recipe recipe)
     {
         Assert.Empty(CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> leftOut));
         UnavailableCombinedTable unavailable = Assert.Single(leftOut);
@@ -108,7 +108,7 @@ public sealed class CombinedPartsTests
     public void ARecipeNamedLikeATableInOtherCapitals_IsLeftOut()
     {
         RomImage rom = OneValueTables();
-        var recipe = new TableStack("ADVANCE", ["Base"], [Part("Plus 4", PartWay.Add)]);
+        var recipe = new Recipe("ADVANCE", ["Base"], [Part("Plus 4", PartWay.Add)]);
 
         Assert.Equal("ADVANCE: The ROM has a table of its own called ADVANCE.", WhyLeftOut(rom, recipe));
     }
@@ -351,7 +351,7 @@ public sealed class CombinedPartsTests
         return rom.Build();
     }
 
-    private static TableStack AddPercentMultiply() =>
+    private static Recipe AddPercentMultiply() =>
         Recipe("Base", Part("Plus 4", PartWay.Add), Part("Plus 25", PartWay.Percent), Part("Times 2", PartWay.Multiply));
 
     [Fact]

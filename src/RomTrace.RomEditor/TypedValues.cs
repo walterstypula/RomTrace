@@ -31,7 +31,7 @@ public static class TypedValueKeys
     /// The IAM's key. It holds the IAM as a share of the advance, from 0 to 1, whatever kind
     /// of ECU it is.
     /// </summary>
-    public static readonly string Iam = "value:" + TableStacks.Iam;
+    public static readonly string Iam = "value:" + Recipes.Iam;
 
     /// <summary>
     /// The key of a value an addTimes part is multiplied by. The IAM's is always
@@ -40,7 +40,7 @@ public static class TypedValueKeys
     public static string ForValue(string timesName)
     {
         string name = timesName.Trim();
-        if (string.Equals(name, TableStacks.Iam, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, Recipes.Iam, StringComparison.OrdinalIgnoreCase))
         {
             return Iam;
         }
@@ -119,7 +119,7 @@ internal static class TypedBoxes
     {
         if (TypedValueKeys.IsIam(TypedValueKeys.ForValue(timesName)))
         {
-            return TableStacks.Iam;
+            return Recipes.Iam;
         }
         return timesName.Trim();
     }

@@ -8,11 +8,11 @@ public sealed class TypedValuesTests
 {
     private static readonly Dictionary<string, double> NothingTyped = new();
 
-    private static TableStack Recipe(string baseTable, params TablePart[] parts) => new("Total", [baseTable], [.. parts]);
+    private static Recipe Recipe(string baseTable, params RecipePart[] parts) => new("Total", [baseTable], [.. parts]);
 
-    private static TablePart Part(string table, PartWay way, string? times = null) => new([table], way, times);
+    private static RecipePart Part(string table, PartWay way, string? times = null) => new([table], way, times);
 
-    private static CombinedTable Make(RomImage rom, TableStack recipe)
+    private static CombinedTable Make(RomImage rom, Recipe recipe)
     {
         List<CombinedTable> found = CombinedTable.FindAll(rom, [recipe], out List<UnavailableCombinedTable> unavailable);
         Assert.Empty(unavailable);

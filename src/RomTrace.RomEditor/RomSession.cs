@@ -28,7 +28,7 @@ public sealed partial class RomSession
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<string> _definitionFolder;
     private readonly IFileDialogs? _dialogs;
-    private readonly string? _tableStacksFile;
+    private readonly string? _recipesPath;
     private readonly ILogger _logger;
     private readonly RomDefinitionFinder _finder = new();
 
@@ -45,7 +45,7 @@ public sealed partial class RomSession
     // The recipes whose base table the open ROM hasn't got, with why, for the builder's list.
     private List<OtherRecipeInfo> _otherRecipes = [];
     // Every recipe, built-in and the user's own, as read with the open ROM's combined tables.
-    private List<TableStack> _recipes = [];
+    private List<Recipe> _recipes = [];
     // Goes up whenever a recipe or a typed value changes. A change to a combined table's cells
     // carries the number it was typed against, so one typed while another tab changed what the
     // totals are made of is refused rather than worked back through the wrong parts.
@@ -78,7 +78,7 @@ public sealed partial class RomSession
     /// The computer's windows for picking files, or null where there are none. Without them,
     /// the page sends the full path of the file to open or save as.
     /// </param>
-    /// <param name="tableStacksFile">
+    /// <param name="recipesPath">
     /// The JSON file with the user's own recipes for combined tables, or null for only the
     /// built-in ones. Read each time a ROM is opened. It needn't be there.
     /// </param>
@@ -90,11 +90,11 @@ public sealed partial class RomSession
     /// </param>
     /// <param name="clock">the time now, for when each knock was heard; the computer's clock unless a test gives its own</param>
     public RomSession(Func<string> definitionFolder, IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
-        string? tableStacksFile = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null)
+        string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null)
     {
         _definitionFolder = definitionFolder;
         _dialogs = dialogs;
-        _tableStacksFile = tableStacksFile;
+        _recipesPath = recipesPath;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
         if (knockSettings is null)
         {
@@ -838,13 +838,13 @@ public sealed partial class RomSession
             }
             tables.Add(new RomTableInfo(combined.Name, "Combined", TableMessages.KindName(combined.Base.Kind), combined.IsModified(rom),
                 Compare: compare, Combined: true, Recipe: CombinedTableText.Recipe(combined.Recipe),
-                RecipeKind: TableStacks.KindName(combined.Recipe.Kind), CompareProblem: compareProblem));
+                RecipeKind: Recipes.KindName(combined.Recipe.Kind), CompareProblem: compareProblem));
         }
         foreach (UnavailableCombinedTable unavailable in _unavailable)
         {
             tables.Add(new RomTableInfo(unavailable.Recipe.Name, "Combined", TableMessages.KindName(unavailable.Base.Kind), Modified: false,
                 Combined: true, Unavailable: unavailable.Reason, Recipe: CombinedTableText.Recipe(unavailable.Recipe),
-                RecipeKind: TableStacks.KindName(unavailable.Recipe.Kind)));
+                RecipeKind: Recipes.KindName(unavailable.Recipe.Kind)));
         }
     }
 
@@ -965,7 +965,7 @@ public sealed partial class RomSession
     /// ones whose base it has but can't work out, and the ones whose base it hasn't got.
     /// Problem is a sentence for the status if the user's recipes couldn't be read, or "".
     /// </summary>
-    private sealed record WorkedOutRecipes(List<TableStack> Recipes, List<CombinedTable> Combined,
+    private sealed record WorkedOutRecipes(List<Recipe> Recipes, List<CombinedTable> Combined,
         List<UnavailableCombinedTable> Unavailable, List<OtherRecipeInfo> Others, string Problem);
 
     /// <summary>

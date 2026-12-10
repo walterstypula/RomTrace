@@ -17,14 +17,14 @@ public sealed class CombinedCompareSessionTests : IDisposable
     public CombinedCompareSessionTests()
     {
         _testRom.Write("test.bin");
-        string stacksFile = Path.Combine(_testRom.Folder, TableStacks.FileName);
-        File.WriteAllText(stacksFile, """
+        string recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
+        File.WriteAllText(recipesPath, """
             { "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "Plus", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Scalar", "Sample Row"], "way": "add" } ] }
             ] }
             """);
-        _session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: stacksFile);
+        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -173,7 +173,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
     [Fact]
     public async Task ABoxBothRomsNeed_SaysWhenItsPastTheEndOfOnlyTheOtherRomsAxis()
     {
-        File.WriteAllText(Path.Combine(_testRom.Folder, TableStacks.FileName), """
+        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
             { "formatVersion": 2, "stacks": [
               { "name": "By Gear", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }
             ] }
@@ -255,7 +255,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
     {
         await OpenAsync("Sample Total");
         await CompareWithAsync(TestRom.Bytes());
-        File.WriteAllText(Path.Combine(_testRom.Folder, TableStacks.FileName), """
+        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "More", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Scalar"], "way": "add" } ] }
@@ -277,7 +277,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
         Assert.Equal("missing", InTheList("Sample Total").Compare);
 
         // Now it needs only tables the other ROM has.
-        File.WriteAllText(Path.Combine(_testRom.Folder, TableStacks.FileName), """
+        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }
             ] }
@@ -288,7 +288,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
         Assert.Null(InTheList("Sample Total").CompareProblem);
 
         // And back to one it can't.
-        File.WriteAllText(Path.Combine(_testRom.Folder, TableStacks.FileName), """
+        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
             { "formatVersion": 2, "stacks": [
               { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] }
             ] }
@@ -304,7 +304,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
     {
         await OpenAsync("Plus");
         await CompareWithAsync(TestRom.Bytes());
-        File.WriteAllText(Path.Combine(_testRom.Folder, TableStacks.FileName), """{ "formatVersion": 2, "stacks": [] }""");
+        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """{ "formatVersion": 2, "stacks": [] }""");
 
         await _session.ReadRecipesAgainAsync();
 
@@ -376,11 +376,11 @@ public sealed class CombinedCompareSessionTests : IDisposable
     public async Task ACombinedTableThisRomCantWorkOut_IsntCompared()
     {
         // A recipe whose part this ROM hasn't got, so it's listed but can't be worked out.
-        string stacksFile = Path.Combine(_testRom.Folder, "other-stacks.json");
-        File.WriteAllText(stacksFile, """
+        string recipesPath = Path.Combine(_testRom.Folder, "other-stacks.json");
+        File.WriteAllText(recipesPath, """
             { "stacks": [ { "name": "Nope Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Nope"], "way": "add" } ] } ] }
             """);
-        var session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: stacksFile);
+        var session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));

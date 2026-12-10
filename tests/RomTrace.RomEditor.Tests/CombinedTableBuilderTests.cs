@@ -13,7 +13,7 @@ namespace RomTrace.RomEditor.Tests;
 /// </remarks>
 public sealed class CombinedTableBuilderTests : IDisposable
 {
-    private const string Recipes = """
+    private const string RecipesJson = """
         {
           "formatVersion": 2,
           "stacks": [
@@ -29,16 +29,16 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
     private readonly TestRom _testRom = new();
     private readonly string _romPath;
-    private readonly string _stacksFile;
+    private readonly string _recipesPath;
     private readonly RomSession _session;
     private readonly List<RomMessage> _sent = [];
 
     public CombinedTableBuilderTests()
     {
         _romPath = _testRom.Write("test.bin");
-        _stacksFile = Path.Combine(_testRom.Folder, TableStacks.FileName);
-        File.WriteAllText(_stacksFile, Recipes);
-        _session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: _stacksFile);
+        _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
+        File.WriteAllText(_recipesPath, RecipesJson);
+        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -52,7 +52,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
     private RomErrorMessage? LastError => _sent.OfType<RomErrorMessage>().LastOrDefault();
 
-    private string BackupFile => _stacksFile + ".bak";
+    private string BackupFile => _recipesPath + ".bak";
 
     private static RecipeInfo Recipe(string name, string baseTable, params RecipePartInfo[] parts) => new(name, [baseTable], parts);
 
@@ -72,7 +72,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     private Task RemoveAsync(string table) => _session.RunAsync(new RomCommand("rom.removeCombined", Table: table));
 
     // The names of the user's own recipes in the file, in its order.
-    private List<string> NamesInFile() => TableStacks.ReadFile(_stacksFile).Stacks.Select(stack => stack.Name).ToList();
+    private List<string> NamesInFile() => Recipes.ReadFile(_recipesPath).Recipes.Select(recipe => recipe.Name).ToList();
 
     private RomTableInfo? Listed(string name) => LastState.Tables.SingleOrDefault(table => table.Combined && table.Name == name);
 
@@ -138,7 +138,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         await CheckAsync(SamplePlus());
 
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
         Assert.Equal(statusBefore, LastState.Status);
         Assert.Null(Listed("Sample Plus"));
         Assert.Null(LastState.OpenTable);
@@ -243,7 +243,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task ARecipeInTheFile_NamedLikeOneOfTheRomsOwnTables_IsListedFaded_SoTheRomsOwnTableIsTheOneOpened()
     {
-        File.WriteAllText(_stacksFile, Recipes.Replace("\"Sample Total\"", "\"sample limit\""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("\"Sample Total\"", "\"sample limit\""));
         await OpenRomAsync();
 
         RomTableInfo faded = Listed("sample limit")!;
@@ -439,10 +439,10 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         await SaveAsync(SamplePlus());
 
-        string json = File.ReadAllText(_stacksFile);
+        string json = File.ReadAllText(_recipesPath);
         Assert.Contains("\"formatVersion\": 2", json);
         Assert.Equal(1, CountOf(json, "\"times\""));
-        Assert.False(File.Exists(_stacksFile + ".tmp"));
+        Assert.False(File.Exists(_recipesPath + ".tmp"));
     }
 
     private static int CountOf(string text, string part) => text.Split(part).Length - 1;
@@ -456,7 +456,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         await SaveAsync(recipe);
 
-        TableStack saved = TableStacks.ReadFile(_stacksFile).Stacks.Last();
+        Recipe saved = Recipes.ReadFile(_recipesPath).Recipes.Last();
         Assert.Equal(["Other Base Name", "Sample Timing"], saved.Base);
         Assert.Equal(["Other Advance Name", "Sample Advance"], saved.Parts.Single().Tables);
     }
@@ -470,7 +470,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal("Couldn't save the combined table", LastError!.Title);
         Assert.Equal("Give it a name.", LastError.Text);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -496,7 +496,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task AFileThatCantBeRead_IsNeverSavedOver(string contents)
     {
         await OpenRomAsync();
-        File.WriteAllText(_stacksFile, contents);
+        File.WriteAllText(_recipesPath, contents);
 
         await SaveAsync(SamplePlus());
         await RemoveAsync("Sample Total");
@@ -504,42 +504,42 @@ public sealed class CombinedTableBuilderTests : IDisposable
         List<RomErrorMessage> errors = _sent.OfType<RomErrorMessage>().ToList();
         Assert.Equal(2, errors.Count);
         Assert.All(errors, error => Assert.StartsWith("Your combined tables couldn't be read, so the file was left as it is:", error.Text));
-        Assert.Equal(contents, File.ReadAllText(_stacksFile));
+        Assert.Equal(contents, File.ReadAllText(_recipesPath));
         Assert.False(File.Exists(BackupFile));
     }
 
     [Fact]
     public async Task SavingOverAVersion1File_KeepsACopyOfIt_AndWritesItWithParts()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus());
 
         Assert.Equal(Version1Recipes, File.ReadAllText(BackupFile));
-        RecipesFile file = TableStacks.ReadFile(_stacksFile);
+        RecipesFile file = Recipes.ReadFile(_recipesPath);
         Assert.Equal(2, file.FormatVersion);
-        Assert.Equal(["Sample Total", "Sample Plus"], file.Stacks.Select(stack => stack.Name));
-        TablePart advance = file.Stacks[0].Parts.Single();
+        Assert.Equal(["Sample Total", "Sample Plus"], file.Recipes.Select(recipe => recipe.Name));
+        RecipePart advance = file.Recipes[0].Parts.Single();
         Assert.Equal(PartWay.AddTimes, advance.Way);
         Assert.Equal("IAM", advance.Times);
-        Assert.DoesNotContain("\"advance\"", File.ReadAllText(_stacksFile));
+        Assert.DoesNotContain("\"advance\"", File.ReadAllText(_recipesPath));
     }
 
     [Fact]
     public async Task ACopyThatsThereAlready_IsKept_AndTheNewOneGoesUnderTheNextFreeName()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         File.WriteAllText(BackupFile, "the first copy");
-        File.WriteAllText(_stacksFile + ".2.bak", "the second copy");
+        File.WriteAllText(_recipesPath + ".2.bak", "the second copy");
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus());
 
         Assert.Null(LastError);
         Assert.Equal("the first copy", File.ReadAllText(BackupFile));
-        Assert.Equal("the second copy", File.ReadAllText(_stacksFile + ".2.bak"));
-        Assert.Equal(Version1Recipes, File.ReadAllText(_stacksFile + ".3.bak"));
+        Assert.Equal("the second copy", File.ReadAllText(_recipesPath + ".2.bak"));
+        Assert.Equal(Version1Recipes, File.ReadAllText(_recipesPath + ".3.bak"));
         Assert.Equal(["Sample Total", "Sample Plus"], NamesInFile());
     }
 
@@ -556,7 +556,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task WhenTheCopyCantBeMade_NothingIsSaved()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         // A folder where the copy would go, so it can't be written.
         Directory.CreateDirectory(BackupFile);
         await OpenRomAsync();
@@ -564,13 +564,13 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(SamplePlus());
 
         Assert.Equal("Couldn't keep a copy of table-stacks.json as table-stacks.json.bak, so nothing was saved.", LastError!.Text);
-        Assert.Equal(Version1Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(Version1Recipes, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
     public async Task Saving_WhenThereIsNoFileYet_MakesIt()
     {
-        File.Delete(_stacksFile);
+        File.Delete(_recipesPath);
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus());
@@ -583,7 +583,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task Saving_KeepsWhatWasWrittenByHandSinceTheRomWasOpened()
     {
         await OpenRomAsync();
-        File.WriteAllText(_stacksFile, Recipes.Replace("""{ "name": "No Base",""", """{ "name": "By Hand", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }, { "name": "No Base","""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("""{ "name": "No Base",""", """{ "name": "By Hand", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }, { "name": "No Base","""));
 
         await SaveAsync(SamplePlus());
 
@@ -597,13 +597,13 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await OpenRomAsync();
         await CheckAsync(SamplePlus("Taken"));
         Assert.Empty(LastCheck.Problems);
-        string byHand = Recipes.Replace("\"No Base\"", "\"Taken\"");
-        File.WriteAllText(_stacksFile, byHand);
+        string byHand = RecipesJson.Replace("\"No Base\"", "\"Taken\"");
+        File.WriteAllText(_recipesPath, byHand);
 
         await SaveAsync(SamplePlus("Taken"));
 
         Assert.Equal("Another combined table is called Taken.", LastError!.Text);
-        Assert.Equal(byHand, File.ReadAllText(_stacksFile));
+        Assert.Equal(byHand, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -722,7 +722,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal("Couldn't remove the combined table", LastError!.Title);
         Assert.Equal("Total Timing Cruise is built into RomTrace, so it can't be removed.", LastError.Text);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -733,13 +733,13 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await RemoveAsync("Nothing Like It");
 
         Assert.Equal("There's no combined table called \"Nothing Like It\".", LastError!.Text);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
     public async Task RemovingFromAVersion1File_KeepsACopyOfIt()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         await OpenRomAsync();
 
         await RemoveAsync("Sample Total");
@@ -780,7 +780,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task Removing_EveryOneOfTheName_WrittenTwiceByHandInOtherCapitals()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "Twice", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] },
               { "name": "Kept", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] },
@@ -804,7 +804,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal("Couldn't save the combined table", LastError!.Title);
         Assert.Equal("Open a ROM first.", LastError.Text);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -831,7 +831,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Equal(["Sample Total", "No Base", odd], NamesInFile());
         Assert.NotNull(Listed(odd));
         // Written as typed, apart from the quotes JSON must escape, so it reads well by hand.
-        Assert.Contains("Fuel \\\"Trim\\\" + 5% & <Ünïcödé> °C / Ölkühler's", File.ReadAllText(_stacksFile));
+        Assert.Contains("Fuel \\\"Trim\\\" + 5% & <Ünïcödé> °C / Ölkühler's", File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -841,7 +841,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         await SaveAsync(SamplePlus());
 
-        string json = File.ReadAllText(_stacksFile);
+        string json = File.ReadAllText(_recipesPath);
         Assert.DoesNotContain("TEST0001", json);
         Assert.DoesNotContain("test.bin", json);
         Assert.DoesNotContain(_testRom.Folder.Replace("\\", "\\\\"), json);
@@ -850,12 +850,12 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task SavingAndRemoving_AmongManyRecipes_KeepsTheFilesOrder()
     {
-        var stacks = new List<string>();
+        var recipes = new List<string>();
         for (int i = 1; i <= 100; i++)
         {
-            stacks.Add($$"""{ "name": "Mine {{i}}", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] }""");
+            recipes.Add($$"""{ "name": "Mine {{i}}", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] }""");
         }
-        File.WriteAllText(_stacksFile, $$"""{ "formatVersion": 2, "stacks": [ {{string.Join(",\n", stacks)}} ] }""");
+        File.WriteAllText(_recipesPath, $$"""{ "formatVersion": 2, "stacks": [ {{string.Join(",\n", recipes)}} ] }""");
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus("Mine 10 Renamed"), oldName: "Mine 10");
@@ -873,7 +873,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task SavingOneWrittenTwiceByHandInOtherCapitals_LeavesOneOfIt_InTheFirstOnesPlace()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "Twice", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] },
               { "name": "Kept", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] },
@@ -893,7 +893,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task AVersion1File_IsCopiedOnce_AndTheCopyIsntChangedByLaterSaves()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus("First"));
@@ -903,24 +903,24 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Null(LastError);
         Assert.Equal(Version1Recipes, File.ReadAllText(BackupFile));
         Assert.Equal(["Sample Total", "Second"], NamesInFile());
-        Assert.Equal(2, TableStacks.ReadFile(_stacksFile).FormatVersion);
+        Assert.Equal(2, Recipes.ReadFile(_recipesPath).FormatVersion);
 
         // A version 1 file written by hand again later doesn't replace the first copy.
         string laterByHand = Version1Recipes.Replace("Sample Total", "Later Total");
-        File.WriteAllText(_stacksFile, laterByHand);
+        File.WriteAllText(_recipesPath, laterByHand);
         await SaveAsync(SamplePlus("Third"));
 
         Assert.Null(LastError);
         Assert.Equal(Version1Recipes, File.ReadAllText(BackupFile));
-        Assert.Equal(laterByHand, File.ReadAllText(_stacksFile + ".2.bak"));
-        Assert.False(File.Exists(_stacksFile + ".3.bak"));
+        Assert.Equal(laterByHand, File.ReadAllText(_recipesPath + ".2.bak"));
+        Assert.False(File.Exists(_recipesPath + ".3.bak"));
         Assert.Equal(["Later Total", "Third"], NamesInFile());
     }
 
     [Fact]
     public async Task AVersion1File_IsntCopied_WhenTheSaveIsRefused()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus(""));
@@ -928,13 +928,13 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal(2, _sent.OfType<RomErrorMessage>().Count());
         Assert.False(File.Exists(BackupFile));
-        Assert.Equal(Version1Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(Version1Recipes, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
-    public async Task AVersion2FileWithAnOldStack_IsWrittenWithParts_AndGetsNoCopy()
+    public async Task AVersion2FileWithAnOldRecipe_IsWrittenWithParts_AndGetsNoCopy()
     {
-        File.WriteAllText(_stacksFile, """
+        File.WriteAllText(_recipesPath, """
             { "formatVersion": 2, "stacks": [
               { "name": "Old Way", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
               { "name": "New Way", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] } ] }
@@ -945,13 +945,13 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Null(LastError);
         Assert.False(File.Exists(BackupFile));
-        string json = File.ReadAllText(_stacksFile);
+        string json = File.ReadAllText(_recipesPath);
         Assert.DoesNotContain("\"advance\"", json);
-        RecipesFile file = TableStacks.ReadFile(_stacksFile);
-        Assert.Equal(["Old Way", "New Way", "Sample Plus"], file.Stacks.Select(stack => stack.Name));
-        Assert.Equal(["Sample Advance"], file.Stacks[0].Parts.Single().Tables);
-        Assert.Equal(PartWay.AddTimes, file.Stacks[0].Parts.Single().Way);
-        Assert.Equal("IAM", file.Stacks[0].Parts.Single().Times);
+        RecipesFile file = Recipes.ReadFile(_recipesPath);
+        Assert.Equal(["Old Way", "New Way", "Sample Plus"], file.Recipes.Select(recipe => recipe.Name));
+        Assert.Equal(["Sample Advance"], file.Recipes[0].Parts.Single().Tables);
+        Assert.Equal(PartWay.AddTimes, file.Recipes[0].Parts.Single().Way);
+        Assert.Equal("IAM", file.Recipes[0].Parts.Single().Times);
     }
 
     [Theory]
@@ -961,7 +961,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [InlineData("""{ "formatVersion": 99, "stacks": [ { "name": "From Later", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] } ] }""")]
     public async Task MoreFilesThatCantBeRead_AreNeverSavedOver_NorCopied(string contents)
     {
-        File.WriteAllText(_stacksFile, contents);
+        File.WriteAllText(_recipesPath, contents);
         await OpenRomAsync();
         // Only the built-in ones are there, and the status says why.
         Assert.Contains("Your own combined tables couldn't be read", LastState.Status);
@@ -972,9 +972,9 @@ public sealed class CombinedTableBuilderTests : IDisposable
         List<RomErrorMessage> errors = _sent.OfType<RomErrorMessage>().ToList();
         Assert.Equal(2, errors.Count);
         Assert.All(errors, error => Assert.StartsWith("Your combined tables couldn't be read, so the file was left as it is:", error.Text));
-        Assert.Equal(contents, File.ReadAllText(_stacksFile));
+        Assert.Equal(contents, File.ReadAllText(_recipesPath));
         Assert.False(File.Exists(BackupFile));
-        Assert.False(File.Exists(_stacksFile + ".tmp"));
+        Assert.False(File.Exists(_recipesPath + ".tmp"));
     }
 
     // ---- Names, ignoring capitals ----
@@ -998,7 +998,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(SamplePlus("total timing CRUISE"), oldName: "Sample Total");
 
         Assert.Equal("Another combined table is called Total Timing Cruise.", LastError!.Text);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -1185,7 +1185,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(builtIn.Recipe, oldName: "Total Timing Cruise");
 
         Assert.Null(LastError);
-        TableStack copy = TableStacks.ReadFile(_stacksFile).Stacks.Single(stack => stack.Name == "Total Timing Cruise");
+        Recipe copy = Recipes.ReadFile(_recipesPath).Recipes.Single(recipe => recipe.Name == "Total Timing Cruise");
         Assert.Equal(["Base Timing Primary Cruise"], copy.Base);
         Assert.Equal(["Knock Correction Advance Max Cruise", "Knock Correction Advance Max Primary Cruise (IAM)"], copy.Parts.Single().Tables);
 
@@ -1248,7 +1248,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         WriteDefinitionsWithTheBuiltInsTables();
         await OpenRomAsync();
         await SaveAsync(CruiseCopy("TOTAL TIMING CRUISE"), oldName: "Total Timing Cruise");
-        File.WriteAllText(_stacksFile, Recipes); // the copy taken out by hand
+        File.WriteAllText(_recipesPath, RecipesJson); // the copy taken out by hand
 
         await _session.ReadRecipesAgainAsync();
 
@@ -1259,7 +1259,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task ANameWrittenByHandWithSpacesAround_IsTrimmed_AndCanBeChangedAndRemoved()
     {
-        File.WriteAllText(_stacksFile, Recipes.Replace("\"Sample Total\"", "\" Spaced \""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("\"Sample Total\"", "\" Spaced \""));
         await OpenRomAsync();
         Assert.NotNull(Listed("Spaced"));
 
@@ -1268,7 +1268,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Equal(["Spaced", "No Base"], NamesInFile());
         Assert.Equal("add", Listed("Spaced")!.Recipe!.Parts.Single().Way);
 
-        File.WriteAllText(_stacksFile, Recipes.Replace("\"Sample Total\"", "\" Spaced \""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("\"Sample Total\"", "\" Spaced \""));
         await RemoveAsync("Spaced");
         Assert.Null(LastError);
         Assert.Equal(["No Base"], NamesInFile());
@@ -1277,8 +1277,8 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task Saving_WhenTheFolderForRecipesIsntThereYet_MakesIt()
     {
-        string stacksFile = Path.Combine(_testRom.Folder, "not made yet", TableStacks.FileName);
-        var session = new RomSession(() => _testRom.DefinitionFolder, tableStacksFile: stacksFile);
+        string recipesPath = Path.Combine(_testRom.Folder, "not made yet", Recipes.FileName);
+        var session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: _romPath));
@@ -1286,29 +1286,29 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus()));
 
         Assert.Empty(sent.OfType<RomErrorMessage>());
-        Assert.Equal(["Sample Plus"], TableStacks.ReadFile(stacksFile).Stacks.Select(stack => stack.Name));
+        Assert.Equal(["Sample Plus"], Recipes.ReadFile(recipesPath).Recipes.Select(recipe => recipe.Name));
     }
 
     [Fact]
     public async Task AFileThatCantBeOpened_ForAnyReasonButNotBeingThere_IsntSavedOver()
     {
         // A folder in the file's place can't be read as a file.
-        File.Delete(_stacksFile);
-        Directory.CreateDirectory(_stacksFile);
+        File.Delete(_recipesPath);
+        Directory.CreateDirectory(_recipesPath);
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus());
 
         Assert.Equal("Your combined tables couldn't be read from table-stacks.json, so the file was left as it is.", LastError!.Text);
-        Assert.True(Directory.Exists(_stacksFile));
-        Assert.False(File.Exists(_stacksFile + ".tmp"));
+        Assert.True(Directory.Exists(_recipesPath));
+        Assert.False(File.Exists(_recipesPath + ".tmp"));
     }
 
     [Fact]
     public async Task Removing_KeepsWhatWasWrittenByHandSinceTheRomWasOpened()
     {
         await OpenRomAsync();
-        File.WriteAllText(_stacksFile, Recipes.Replace("""{ "name": "No Base",""", """{ "name": "By Hand", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }, { "name": "No Base","""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("""{ "name": "No Base",""", """{ "name": "By Hand", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }, { "name": "No Base","""));
 
         await RemoveAsync("Sample Total");
 
@@ -1344,7 +1344,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(new RecipeInfo($"  {longestName}  ", twentyBaseNames, [new RecipePartInfo(twentyPartNames, "add", null)]));
 
         Assert.Null(LastError);
-        TableStack saved = TableStacks.ReadFile(_stacksFile).Stacks.Last();
+        Recipe saved = Recipes.ReadFile(_recipesPath).Recipes.Last();
         Assert.Equal(longestName, saved.Name);
         Assert.Equal(twentyBaseNames, saved.Base);
         Assert.Equal(twentyPartNames, saved.Parts.Single().Tables);
@@ -1362,7 +1362,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal(["The name can be up to 100 characters long.", "Up to 20 tables can be combined with the first one.", "Each table can have up to 20 names to try."],
             _sent.OfType<RomErrorMessage>().Select(error => error.Text));
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -1386,10 +1386,10 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(SamplePlus(name));
 
         Assert.Null(LastError);
-        string json = File.ReadAllText(_stacksFile);
+        string json = File.ReadAllText(_recipesPath);
         Assert.Contains("Ölkühler +5% & <Warm> °C, Tuner's \\\"Own\\\"", json);
         Assert.DoesNotContain("\\u", json);
-        Assert.Equal(name, TableStacks.ReadFile(_stacksFile).Stacks.Last().Name);
+        Assert.Equal(name, Recipes.ReadFile(_recipesPath).Recipes.Last().Name);
     }
 
     // ---- The copies of a version 1 file ----
@@ -1397,18 +1397,18 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task ACopyGoesUnderTheFirstFreeName_EvenWithAGapInTheNumbers()
     {
-        File.WriteAllText(_stacksFile, Version1Recipes);
+        File.WriteAllText(_recipesPath, Version1Recipes);
         File.WriteAllText(BackupFile, "the first copy");
-        File.WriteAllText(_stacksFile + ".3.bak", "the third copy");
+        File.WriteAllText(_recipesPath + ".3.bak", "the third copy");
         await OpenRomAsync();
 
         await SaveAsync(SamplePlus());
 
         Assert.Null(LastError);
         Assert.Equal("the first copy", File.ReadAllText(BackupFile));
-        Assert.Equal(Version1Recipes, File.ReadAllText(_stacksFile + ".2.bak"));
-        Assert.Equal("the third copy", File.ReadAllText(_stacksFile + ".3.bak"));
-        Assert.False(File.Exists(_stacksFile + ".4.bak"));
+        Assert.Equal(Version1Recipes, File.ReadAllText(_recipesPath + ".2.bak"));
+        Assert.Equal("the third copy", File.ReadAllText(_recipesPath + ".3.bak"));
+        Assert.False(File.Exists(_recipesPath + ".4.bak"));
     }
 
     // ---- The status after removing ----
@@ -1419,7 +1419,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await OpenRomAsync();
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
         // Changed by hand since: Sample Total now needs a table this ROM hasn't got.
-        File.WriteAllText(_stacksFile, Recipes.Replace("""{ "tables": ["Sample Advance"], "way": "addTimes", "times": "IAM" }""", """{ "tables": ["Nope"], "way": "add" }"""));
+        File.WriteAllText(_recipesPath, RecipesJson.Replace("""{ "tables": ["Sample Advance"], "way": "addTimes", "times": "IAM" }""", """{ "tables": ["Nope"], "way": "add" }"""));
 
         await RemoveAsync("No Base");
 
@@ -1436,10 +1436,10 @@ public sealed class CombinedTableBuilderTests : IDisposable
     private async Task<LogLines> OpenSaveAndRemove_WithAFolderForTheRecipeFile(List<RomMessage> sent)
     {
         var log = new LogLines();
-        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, tableStacksFile: _stacksFile);
+        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, recipesPath: _recipesPath);
         session.Send += sent.Add;
-        File.Delete(_stacksFile);
-        Directory.CreateDirectory(_stacksFile);
+        File.Delete(_recipesPath);
+        Directory.CreateDirectory(_recipesPath);
 
         await session.RunAsync(new RomCommand("rom.open", File: _romPath));
         await session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus()));
@@ -1468,7 +1468,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         LogLines log = await OpenSaveAndRemove_WithAFolderForTheRecipeFile([]);
 
         Assert.NotEmpty(log.Lines);
-        Assert.All(log.Lines, line => Assert.DoesNotContain(_stacksFile, line));
+        Assert.All(log.Lines, line => Assert.DoesNotContain(_recipesPath, line));
     }
 
     [Fact]
@@ -1535,7 +1535,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task ACheckThatFails_IsLoggedAsAWarning()
     {
         var log = new LogLines();
-        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, tableStacksFile: _stacksFile);
+        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, recipesPath: _recipesPath);
 
         // No ROM is open, so it can't be checked.
         await session.RunAsync(new RomCommand("rom.checkCombined", Recipe: SamplePlus(), CheckId: "check 1"));
@@ -1637,7 +1637,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), RomNumber: romNumber, RequestId: "save 3"));
 
         Assert.Equal(new RomCombinedDoneMessage("save 3", "Another ROM was opened after this was sent, so it wasn't done."), LastDone);
-        Assert.Equal(Recipes, File.ReadAllText(_stacksFile));
+        Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
     }
 
     [Fact]
@@ -1691,7 +1691,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task SavingAndRemoving_WhenTheFileCantBeRead_SayWhy()
     {
         await OpenRomAsync();
-        File.WriteAllText(_stacksFile, "{ not json");
+        File.WriteAllText(_recipesPath, "{ not json");
 
         await _session.RunAsync(new RomCommand("rom.saveCombined", Recipe: SamplePlus(), RequestId: "save 5"));
         RomCombinedDoneMessage saveDone = LastDone;

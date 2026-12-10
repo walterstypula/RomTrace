@@ -24,7 +24,7 @@ internal static class CombinedTableBuilder
     /// <param name="oldName">the name of the combined table being changed, or null for a new one</param>
     /// <param name="recipes">every recipe there is, built-in and the user's own, to check the name against</param>
     /// <param name="combined">the combined table it makes on this ROM, whenever its tables can be lined up, even if something else is wrong; otherwise null</param>
-    public static List<string> Problems(RomImage rom, RecipeInfo recipe, string? oldName, IReadOnlyList<TableStack> recipes, out CombinedTable? combined)
+    public static List<string> Problems(RomImage rom, RecipeInfo recipe, string? oldName, IReadOnlyList<Recipe> recipes, out CombinedTable? combined)
     {
         combined = null;
         if (!HasTablesToCombine(rom))
@@ -44,7 +44,7 @@ internal static class CombinedTableBuilder
             return problems;
         }
 
-        combined = CombinedTable.Make(rom, ToStack(recipe), out string? reason);
+        combined = CombinedTable.Make(rom, ToRecipe(recipe), out string? reason);
         AddIfThere(problems, reason);
         return problems;
     }
@@ -73,7 +73,7 @@ internal static class CombinedTableBuilder
     /// <summary>
     /// What's wrong with the name, or null when nothing is.
     /// </summary>
-    private static string? NameProblem(RomImage rom, string name, string? oldName, IReadOnlyList<TableStack> recipes)
+    private static string? NameProblem(RomImage rom, string name, string? oldName, IReadOnlyList<Recipe> recipes)
     {
         if (WithoutHiddenCharacters(name).Trim().Length == 0)
         {
@@ -131,13 +131,13 @@ internal static class CombinedTableBuilder
     /// "Another combined table is called ..." when a recipe other than the one being changed has
     /// this name, or null. Keeping its own name, in other capitals or not, is fine.
     /// </summary>
-    private static string? NameTaken(string name, string? oldName, IReadOnlyList<TableStack> recipes)
+    private static string? NameTaken(string name, string? oldName, IReadOnlyList<Recipe> recipes)
     {
         if (oldName is not null && SameName(name, oldName))
         {
             return null;
         }
-        foreach (TableStack recipe in recipes)
+        foreach (Recipe recipe in recipes)
         {
             if (SameName(recipe.Name, name))
             {
@@ -181,7 +181,7 @@ internal static class CombinedTableBuilder
                 continue;
             }
             AddNamesToTryProblems(missing, partNames);
-            PartWay? way = TableStacks.WayCalled(part.Way);
+            PartWay? way = Recipes.WayCalled(part.Way);
             if (way is null)
             {
                 AddOnce(missing, "Pick how each table is used: add, add × a value, add as a percentage or multiply by.");
@@ -252,17 +252,17 @@ internal static class CombinedTableBuilder
     /// tables and ways (see <see cref="Problems"/>). Every name to try is kept, in its order, so
     /// it still works on a ROM whose definition calls a table by another of them.
     /// </summary>
-    public static TableStack ToStack(RecipeInfo recipe)
+    public static Recipe ToRecipe(RecipeInfo recipe)
     {
-        var parts = new List<TablePart>();
+        var parts = new List<RecipePart>();
         foreach (RecipePartInfo part in recipe.Parts)
         {
-            PartWay way = TableStacks.WayCalled(part.Way)
+            PartWay way = Recipes.WayCalled(part.Way)
                 ?? throw new ArgumentException($"There's no way of combining tables called \"{part.Way}\".");
             string? times = way == PartWay.AddTimes ? part.Times?.Trim() : null;
-            parts.Add(new TablePart(NamesIn(part.Tables), way, times));
+            parts.Add(new RecipePart(NamesIn(part.Tables), way, times));
         }
-        return new TableStack(NameOf(recipe), NamesIn(recipe.Base), parts);
+        return new Recipe(NameOf(recipe), NamesIn(recipe.Base), parts);
     }
 
     private static string NameOf(RecipeInfo recipe) => (recipe.Name ?? "").Trim();
@@ -287,9 +287,9 @@ internal static class CombinedTableBuilder
     /// <summary>
     /// The recipe of this name, ignoring capitals, or null.
     /// </summary>
-    public static TableStack? Find(IReadOnlyList<TableStack> recipes, string name)
+    public static Recipe? Find(IReadOnlyList<Recipe> recipes, string name)
     {
-        foreach (TableStack recipe in recipes)
+        foreach (Recipe recipe in recipes)
         {
             if (SameName(recipe.Name, name))
             {
@@ -388,46 +388,46 @@ internal static class CombinedTableBuilder
     /// </remarks>
     /// <param name="inFile">the user's own recipes, as read from the file just now</param>
     /// <param name="oldName">the name of the combined table that was changed, trimmed, or null for a new one</param>
-    public static List<TableStack> WithSaved(IReadOnlyList<TableStack> inFile, TableStack saved, string? oldName)
+    public static List<Recipe> WithSaved(IReadOnlyList<Recipe> inFile, Recipe saved, string? oldName)
     {
-        var stacks = new List<TableStack>(inFile);
+        var recipes = new List<Recipe>(inFile);
         if (oldName is null)
         {
-            stacks.Add(saved);
-            return stacks;
+            recipes.Add(saved);
+            return recipes;
         }
 
-        int place = FirstPlaceOf(stacks, oldName);
+        int place = FirstPlaceOf(recipes, oldName);
         bool builtInSavedUnderNewName = IsBuiltInName(oldName) && !SameName(saved.Name, oldName);
         if (place < 0 || builtInSavedUnderNewName)
         {
-            stacks.Add(saved);
-            return stacks;
+            recipes.Add(saved);
+            return recipes;
         }
 
         // A file edited by hand can have the name twice; the old one mustn't come back from there.
         // None before the first one's place is taken out, so that place is still there.
-        stacks.RemoveAll(stack => SameName(stack.Name, oldName));
-        stacks.Insert(place, saved);
-        return stacks;
+        recipes.RemoveAll(recipe => SameName(recipe.Name, oldName));
+        recipes.Insert(place, saved);
+        return recipes;
     }
 
     /// <summary>
     /// The user's own recipes without the one of this name (every one of the name, ignoring
     /// capitals).
     /// </summary>
-    public static List<TableStack> WithRemoved(IReadOnlyList<TableStack> inFile, string name)
+    public static List<Recipe> WithRemoved(IReadOnlyList<Recipe> inFile, string name)
     {
-        var stacks = new List<TableStack>(inFile);
-        stacks.RemoveAll(stack => SameName(stack.Name, name));
-        return stacks;
+        var recipes = new List<Recipe>(inFile);
+        recipes.RemoveAll(recipe => SameName(recipe.Name, name));
+        return recipes;
     }
 
-    private static int FirstPlaceOf(List<TableStack> stacks, string name)
+    private static int FirstPlaceOf(List<Recipe> recipes, string name)
     {
-        for (int i = 0; i < stacks.Count; i++)
+        for (int i = 0; i < recipes.Count; i++)
         {
-            if (SameName(stacks[i].Name, name))
+            if (SameName(recipes[i].Name, name))
             {
                 return i;
             }
@@ -437,7 +437,7 @@ internal static class CombinedTableBuilder
 
     public static bool IsBuiltInName(string name)
     {
-        foreach (TableStack builtIn in TableStacks.BuiltIn)
+        foreach (Recipe builtIn in Recipes.BuiltIn)
         {
             if (SameName(builtIn.Name, name))
             {

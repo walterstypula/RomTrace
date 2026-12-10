@@ -55,7 +55,7 @@ var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     fileDialogs,
     loggerFactory,
-    Path.Combine(AppSettings.ConfigFolder, TableStacks.FileName),
+    Path.Combine(AppSettings.ConfigFolder, Recipes.FileName),
     () => session.Settings.Knock);
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
