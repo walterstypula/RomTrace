@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace RomTrace.RomEditor.Tests;
 
 public sealed class TableResolverTests : IDisposable
@@ -362,5 +364,179 @@ public sealed class TableResolverTests : IDisposable
     public void ATableWithoutAToByteFormula_CantBeConvertedBack()
     {
         Assert.False(Table("Sample Read Only").Cells!.Scaling.CanConvertBack);
+    }
+
+    // A 2D table two values long at address 0, with an X axis at 8 called "Load".
+    private static DefinitionTable RowWithAnAxis(string name, string? problem = null, string? axisProblem = null) => new()
+    {
+        Type = "2D",
+        Name = name,
+        StorageAddress = "0",
+        SizeX = 2,
+        Problem = problem,
+        Tables = [new DefinitionTable { Type = "X Axis", Name = "Load", StorageAddress = "8", Problem = axisProblem }],
+    };
+
+    [Fact]
+    public void ATableWithAProblem_IsLeftOut_WithItsReason_AndTheOthersAreKept()
+    {
+        var rom = new DefinitionRom
+        {
+            Tables = [RowWithAnAxis("Broken", problem: "it has swapxy=\"true\", which RomTrace can't show yet."), RowWithAnAxis("Fine")],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom], fileLength: 16);
+
+        Assert.Equal(["Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal(["Broken: it has swapxy=\"true\", which RomTrace can't show yet."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void AnAxisWithAProblem_LeavesItsTableOut_NamingTheAxis()
+    {
+        var rom = new DefinitionRom { Tables = [RowWithAnAxis("Row", axisProblem: "line 9 of made.xml: elements=\"x\" isn't a whole number.")] };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Row: its axis \"Load\": line 9 of made.xml: elements=\"x\" isn't a whole number."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ASwitchWithAProblem_IsLeftOut_WithItsReason()
+    {
+        var rom = new DefinitionRom
+        {
+            Tables =
+            [
+                new DefinitionTable
+                {
+                    Type = "Switch",
+                    Name = "Made Switch",
+                    StorageAddress = "0",
+                    SizeY = 1,
+                    States = [new DefinitionState { Name = "on", Data = "01" }],
+                    Problem = "it has flipx=\"1\", which RomTrace can't show yet.",
+                },
+            ],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Made Switch: it has flipx=\"1\", which RomTrace can't show yet."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ABasesTableProblem_IsKept_WhenTheRomGivesOnlyAnAddress()
+    {
+        var baseRom = new DefinitionRom { Tables = [RowWithAnAxis("Row", problem: "a made-up problem.") with { StorageAddress = null }] };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables = [new DefinitionTable { Name = "Row", StorageAddress = "0" }],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom, baseRom], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Row: a made-up problem."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ABasesAxisProblem_IsKept_WhenTheRomGivesOnlyTheAxisAddress()
+    {
+        // The ROM's axis has no name of its own; the base's name is the one shown.
+        var baseRom = new DefinitionRom { Tables = [RowWithAnAxis("Row", axisProblem: "a made-up problem.") with { StorageAddress = null }] };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables =
+            [
+                new DefinitionTable
+                {
+                    Name = "Row",
+                    StorageAddress = "0",
+                    Tables = [new DefinitionTable { Type = "X Axis", StorageAddress = "8" }],
+                },
+            ],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom, baseRom], fileLength: 16);
+
+        Assert.Equal(["Row: its axis \"Load\": a made-up problem."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ARomsAxisProblem_OverACleanBaseAxis_LeavesTheTableOut()
+    {
+        var baseRom = new DefinitionRom { Tables = [RowWithAnAxis("Row") with { StorageAddress = null }] };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables =
+            [
+                new DefinitionTable
+                {
+                    Name = "Row",
+                    StorageAddress = "0",
+                    Tables = [new DefinitionTable { Type = "X Axis", StorageAddress = "8", Problem = "a made-up problem." }],
+                },
+            ],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom, baseRom], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Row: its axis \"Load\": a made-up problem."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ARomsTableProblem_IsKept_OverABaseWithout()
+    {
+        var baseRom = new DefinitionRom { Tables = [RowWithAnAxis("Row") with { StorageAddress = null }] };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables = [new DefinitionTable { Name = "Row", StorageAddress = "0", Problem = "a made-up problem." }],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom, baseRom], fileLength: 16);
+
+        Assert.Equal(["Row: a made-up problem."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void ABasesTableWithAProblem_ThatTheRomHasNoAddressFor_IsntListed()
+    {
+        // The ROM doesn't have the table, so what's wrong with it doesn't matter.
+        var baseRom = new DefinitionRom
+        {
+            Tables = [RowWithAnAxis("Not In This Rom", problem: "a made-up problem.") with { StorageAddress = null }, RowWithAnAxis("Row") with { StorageAddress = null }],
+        };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables = [new DefinitionTable { Name = "Row", StorageAddress = "0" }],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom, baseRom], fileLength: 16);
+
+        Assert.Empty(resolved.LeftOut);
+        Assert.Equal(["Row"], resolved.Tables.Select(table => table.Name));
+    }
+
+    [Fact]
+    public void AProblem_IsNeverWrittenToOrReadFromJson()
+    {
+        // Written without its reason, a table with a problem would open from the JSON as if
+        // nothing were wrong; and a JSON file never says a table has one.
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        string written = JsonSerializer.Serialize(new DefinitionTable { Name = "Row", Problem = "a made-up problem." }, options);
+        DefinitionTable? read = JsonSerializer.Deserialize<DefinitionTable>("""{ "name": "Row", "problem": "a made-up problem." }""", options);
+
+        Assert.DoesNotContain("\"problem\"", written);
+        Assert.Null(read!.Problem);
     }
 }

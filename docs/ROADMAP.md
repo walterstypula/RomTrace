@@ -337,7 +337,9 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
   be ignored, and the cells read against the wrong axes. The real-ROM checker's comparison with
   RomRaider's own saves is the guard; if RomRaider has a ROM-wide address shift (such as a
   `ramoffset` in `<romid>`, which `beforeram` on a table suggests), a ROM giving a non-zero one
-  must be refused whole, not table by table. Check the user's real files for it in step 5.
+  must be refused whole, not table by table. Step 5 refuses a ROM (or any base in its chain)
+  with a non-zero or unreadable `ramoffset`. Still to do, with the step 6 real-ROM run: count
+  how many of the user's real ROMs that refuses.
 
 *What to test.*
 - The same made-up ROM described in JSON, RomRaider and EcuFlash: the same `TableDefinition`s,

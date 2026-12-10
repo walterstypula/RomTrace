@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace RomTrace.RomEditor;
 
 // The parts of a definition that the ROM editor uses, whichever format of file it was read
@@ -58,6 +60,14 @@ public sealed record DefinitionTable
     public List<DefinitionTable>? Tables { get; init; }
     public List<string>? Data { get; init; }
     public List<DefinitionState>? States { get; init; }
+
+    // Why this table or axis can't be used, as a sentence starting in lower case, or null if
+    // nothing is wrong with it. Only a reader of another format sets it, for something in its
+    // file that couldn't be read or can't be shown. It's never read from or written to a
+    // definition JSON file: written there without its reason, the table would open from that
+    // file as if nothing were wrong.
+    [JsonIgnore]
+    public string? Problem { get; init; }
 }
 
 public sealed record DefinitionScaling

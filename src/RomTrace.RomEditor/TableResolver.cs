@@ -108,6 +108,10 @@ public static class TableResolver
         Tables = MergeAxes(under.Tables, over.Tables),
         Data = over.Data ?? under.Data,
         States = over.States ?? under.States,
+
+        // A problem anywhere in the chain is kept: a ROM's table that gives only an address
+        // still can't be read with a base's layout that couldn't be read.
+        Problem = over.Problem ?? under.Problem,
     };
 
     private static List<DefinitionTable>? MergeAxes(List<DefinitionTable>? under, List<DefinitionTable>? over)
@@ -157,6 +161,8 @@ public static class TableResolver
     /// </summary>
     private static TableDefinition Build(DefinitionTable table)
     {
+        ThrowIfItHasAProblem(table);
+
         string name = table.Name ?? throw new FormatException("it has no name.");
         string category = string.IsNullOrWhiteSpace(table.Category) ? "Other" : table.Category;
         int address = ParseHex(table.StorageAddress);
@@ -243,6 +249,31 @@ public static class TableResolver
         }
     }
 
+    /// <summary>
+    /// Throws <see cref="FormatException"/> with the reason if the definition's reader said the
+    /// table, or one of its axes, can't be used.
+    /// </summary>
+    private static void ThrowIfItHasAProblem(DefinitionTable table)
+    {
+        if (table.Problem is not null)
+        {
+            throw new FormatException(table.Problem);
+        }
+
+        // Every axis is checked, even one that isn't read from the ROM (a static axis, or one
+        // with no address): the definition can't be trusted there, so the table is left out
+        // rather than guessed at.
+        foreach (DefinitionTable axis in table.Tables ?? [])
+        {
+            if (axis.Problem is not null)
+            {
+                // An axis a ROM only gives an address for may have no name of its own.
+                string axisName = axis.Name ?? axis.Type ?? "(no name)";
+                throw new FormatException($"its axis \"{axisName}\": {axis.Problem}");
+            }
+        }
+    }
+
     private static Axis? BuildAxis(DefinitionTable? axis, int size)
     {
         if (axis is null)
@@ -253,7 +284,8 @@ public static class TableResolver
         string name = axis.Name ?? "";
 
         // A static axis has its labels in the definition, not numbers in the ROM. Only its
-        // units are used, so its formulas don't matter, even ones that can't be read.
+        // units are used, so its formulas don't matter, even ones that can't be read. (A
+        // problem its definition's reader found still leaves the table out, before this.)
         if (axis.Type?.StartsWith("Static", StringComparison.OrdinalIgnoreCase) == true)
         {
             string units = axis.Scalings?.FirstOrDefault()?.Units ?? "";

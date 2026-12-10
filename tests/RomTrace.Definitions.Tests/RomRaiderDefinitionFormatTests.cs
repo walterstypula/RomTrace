@@ -402,38 +402,220 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
     [Theory]
     [InlineData("sizex=\"three\"", "sizex=\"three\" isn't a whole number.")]
     [InlineData("elements=\"2.5\"", "elements=\"2.5\" isn't a whole number.")]
-    public void LoadChain_ASizeThatIsntAWholeNumber_SaysWhereItIs(string attribute, string problem)
+    public void LoadChain_ASizeThatIsntAWholeNumber_LeavesOnlyThatTableOut_SayingWhereItIs(string attribute, string problem)
     {
-        // A size read wrongly would put the cells over the wrong bytes, so it's never guessed at.
+        // A size read wrongly would put the cells over the wrong bytes, so it's never guessed
+        // at; but the rest of the ROM still opens.
         string file = WriteFile("badsize.xml", $"""
             <roms>
               <rom>
                 <romid><xmlid>MADE0001</xmlid></romid>
-                <table name="Made" {attribute} />
+                <table type="2D" name="Made" storageaddress="0" sizey="2" {attribute} />
+                <table type="2D" name="Made Fine" storageaddress="4" sizey="2" />
               </rom>
             </roms>
             """);
 
-        var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.Equal($"Couldn't read badsize.xml, line 4: {problem}", ex.Message);
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal([$"Made: line 4 of badsize.xml: {problem}"], resolved.LeftOut);
     }
 
     [Fact]
-    public void LoadChain_ALimitThatIsntANumber_SaysWhereItIs()
+    public void LoadChain_ALimitThatIsntANumber_LeavesOnlyThatTableOut_SayingWhereItIs()
     {
+        // Dropping the limit would let a value be set past it, so the table isn't shown.
         string file = WriteFile("badlimit.xml", """
             <roms>
               <rom>
                 <romid><xmlid>MADE0001</xmlid></romid>
-                <table name="Made">
+                <table type="2D" name="Made" storageaddress="0" sizey="2">
+                  <scaling units="made" max="lots" />
+                </table>
+                <table type="2D" name="Made Fine" storageaddress="4" sizey="2" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal(["Made: line 5 of badlimit.xml: max=\"lots\" isn't a number."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_ANumberThatCantBeReadInAnAxis_IsTheAxissProblem_AndLeavesItsTableOut()
+    {
+        string file = WriteFile("badaxis.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="3D" name="Made Grid" storageaddress="0" sizex="2" sizey="2">
+                  <table type="X Axis" name="Made Speed" storageaddress="10" elements="two" />
+                  <table type="Y Axis" name="Made Load" storageaddress="20">
+                    <scaling units="load" min="low" />
+                  </table>
+                </table>
+                <table type="2D" name="Made Fine" storageaddress="30" sizey="2" />
+              </rom>
+            </roms>
+            """);
+
+        IReadOnlyList<DefinitionRom> chain = _romRaider.LoadChain(file, "MADE0001", NoOtherFile);
+        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
+
+        // The table itself is fine; each axis has its own problem, and the first one is named.
+        DefinitionTable grid = chain[0].Tables[0];
+        Assert.Null(grid.Problem);
+        Assert.Equal("line 7 of badaxis.xml: min=\"low\" isn't a number.", grid.Tables![1].Problem);
+        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal(["Made Grid: its axis \"Made Speed\": line 5 of badaxis.xml: elements=\"two\" isn't a whole number."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_ATableWithSeveralProblems_KeepsTheFirst()
+    {
+        string file = WriteFile("several.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="3D" name="Made" storageaddress="0" sizex="a" sizey="b" swapxy="true">
+                  <scaling units="made" max="lots" />
+                </table>
+                <table type="3D" name="Made Too" storageaddress="0" sizex="a" sizey="b">
                   <scaling units="made" max="lots" />
                 </table>
               </rom>
             </roms>
             """);
 
+        List<DefinitionTable> tables = _romRaider.LoadChain(file, "MADE0001", NoOtherFile)[0].Tables;
+
+        // The table's own attributes come before its scalings; the layout before its sizes.
+        Assert.Equal("it has swapxy=\"true\", which RomTrace can't show yet.", tables[0].Problem);
+        Assert.Equal("line 7 of several.xml: sizex=\"a\" isn't a whole number.", tables[1].Problem);
+    }
+
+    [Theory]
+    [InlineData("swapxy=\"true\"", true)]
+    [InlineData("flipx=\"1\"", true)]
+    [InlineData("flipy=\" TRUE \"", true)]
+    [InlineData("inverted=\"yes\"", true)]
+    [InlineData("swapxy=\"\"", true)]
+    [InlineData("swapxy=\"false\"", false)]
+    [InlineData("flipx=\" False \"", false)]
+    [InlineData("userlevel=\"1\"", false)]
+    public void LoadChain_ALayoutRomTraceCantShow_LeavesTheTableOut_UnlessItsFalse(string attribute, bool leftOut)
+    {
+        // Anything but "false" might mean the layout is changed, so it's never taken as false.
+        string file = WriteFile("layout.xml", $"""
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="2D" name="Made" storageaddress="0" sizey="2" {attribute} />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        if (leftOut)
+        {
+            Assert.Empty(resolved.Tables);
+            Assert.Equal([$"Made: it has {attribute}, which RomTrace can't show yet."], resolved.LeftOut);
+        }
+        else
+        {
+            Assert.Empty(resolved.LeftOut);
+            Assert.Equal(["Made"], resolved.Tables.Select(table => table.Name));
+        }
+    }
+
+    [Fact]
+    public void LoadChain_ABasesProblem_IsKept_WhenTheRomGivesOnlyAnAddress()
+    {
+        // A ROM saying swapxy="false" can't clear its base's swapxy="true": that's the safe side.
+        string file = WriteFile("baseproblem.xml", """
+            <roms>
+              <rom base="MADEBASE">
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table name="Made" storageaddress="0" swapxy="false" />
+              </rom>
+              <rom>
+                <romid><xmlid>MADEBASE</xmlid></romid>
+                <table type="3D" name="Made" sizex="2" sizey="2" swapxy="true" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Made: it has swapxy=\"true\", which RomTrace can't show yet."], resolved.LeftOut);
+    }
+
+    // A ROM on a base, where either can give a ramoffset.
+    private string FileWithRamOffset(string romOffset, string baseOffset) => WriteFile("shifted.xml", $"""
+        <roms>
+          <rom base="MADEBASE">
+            <romid><xmlid>MADE0001</xmlid>{romOffset}</romid>
+            <table name="Made" storageaddress="0" />
+          </rom>
+          <rom>
+            <romid><xmlid>MADEBASE</xmlid>{baseOffset}</romid>
+            <table type="2D" name="Made" sizey="2" />
+          </rom>
+        </roms>
+        """);
+
+    [Theory]
+    [InlineData("1000")]
+    [InlineData("0x20000")]
+    [InlineData("lots")]
+    public void LoadChain_ARomThatMovesEveryAddress_IsRefused(string offset)
+    {
+        // Every table would be read from, and saved to, the wrong bytes.
+        string file = FileWithRamOffset($"<ramoffset>{offset}</ramoffset>", "");
+
         var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.Equal("Couldn't read badlimit.xml, line 5: max=\"lots\" isn't a number.", ex.Message);
+        Assert.Equal(
+            $"ROM MADE0001 in shifted.xml gives ramoffset \"{offset}\", which moves the address of every table. " +
+            "RomTrace can't read a ROM like that yet, so it isn't opened.",
+            ex.Message);
+    }
+
+    [Fact]
+    public void LoadChain_ABaseThatMovesEveryAddress_IsRefused_InAnyCapitals()
+    {
+        string file = FileWithRamOffset("", "<RamOffset>8000</RamOffset>");
+
+        var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
+        Assert.StartsWith("ROM MADEBASE in shifted.xml gives ramoffset \"8000\"", ex.Message);
+    }
+
+    [Fact]
+    public void LoadChain_ARamOffsetOfZero_OverABaseThatMovesEveryAddress_IsStillRefused()
+    {
+        // The ROM's zero can't be trusted to undo the base's offset, so the safe side is kept.
+        string file = FileWithRamOffset("<ramoffset>0</ramoffset>", "<ramoffset>8000</ramoffset>");
+
+        var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
+        Assert.StartsWith("ROM MADEBASE in shifted.xml gives ramoffset \"8000\"", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("<ramoffset>0</ramoffset>")]
+    [InlineData("<ramoffset> 0x0 </ramoffset>")]
+    [InlineData("<ramoffset>00</ramoffset>")]
+    public void LoadChain_ARamOffsetOfZero_MovesNothing_SoTheRomOpens(string ramOffset)
+    {
+        string file = FileWithRamOffset(ramOffset, ramOffset);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.LeftOut);
+        Assert.Equal(["Made"], resolved.Tables.Select(table => table.Name));
     }
 
     [Fact]
@@ -868,5 +1050,73 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         var image = new byte[1024];
         Encoding.ASCII.GetBytes(id).CopyTo(image, address);
         return image;
+    }
+
+    [Fact]
+    public void LoadChain_ASwitchWithALayoutAttribute_IsLeftOut_AndOtherSwitchesAreKept()
+    {
+        string file = WriteFile("switchlayout.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="Switch" name="Made Switch" storageaddress="0" sizey="1" flipx="1">
+                  <state name="on" data="01" />
+                </table>
+                <table type="Switch" name="Made Other Switch" storageaddress="4" sizey="1" flipx="false">
+                  <state name="on" data="01" />
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made Other Switch"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal(["Made Switch: it has flipx=\"1\", which RomTrace can't show yet."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_ARomWhoseEveryTableHasAProblem_GivesNoTables_AndOneReasonForEach()
+    {
+        string file = WriteFile("alltables.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="2D" name="Made A" storageaddress="0" sizey="two" />
+                <table type="2D" name="Made B" storageaddress="10" sizey="2" swapxy="true" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(2, resolved.LeftOut.Count);
+        Assert.StartsWith("Made A: ", resolved.LeftOut[0]);
+        Assert.StartsWith("Made B: ", resolved.LeftOut[1]);
+    }
+
+    [Fact]
+    public void LoadChain_ARamOffsetWithNothingInIt_IsRefused()
+    {
+        // It's there but can't be read as zero, so it can't be trusted to move nothing.
+        string file = FileWithRamOffset("<ramoffset />", "");
+
+        Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
+    }
+
+    [Fact]
+    public void LoadChain_AnotherRomsRamOffset_DoesntStopThisOne()
+    {
+        string file = WriteFile("otheroffset.xml", """
+            <roms>
+              <rom><romid><xmlid>MADEBAD</xmlid><ramoffset>8000</ramoffset></romid><table name="Made" /></rom>
+              <rom><romid><xmlid>MADE0001</xmlid></romid><table type="2D" name="Made" storageaddress="0" sizey="2" /></rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made"], resolved.Tables.Select(table => table.Name));
     }
 }

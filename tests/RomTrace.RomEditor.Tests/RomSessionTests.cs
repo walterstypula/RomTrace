@@ -1628,4 +1628,33 @@ public sealed class RomSessionTests : IDisposable
         Assert.Equal([0x100], differences);
         Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
     }
+
+    [Fact]
+    public async Task Open_ARomRaiderTableWithAProblem_IsCountedInTheStatus_AndTheLogSaysWhich()
+    {
+        // The only definition is a made-up RomRaider file where every table has trouble.
+        File.Delete(Path.Combine(_testRom.DefinitionFolder, "sample.json"));
+        File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "made.xml"), """
+            <roms>
+              <rom>
+                <romid><xmlid>TEST0001</xmlid><internalidaddress>10</internalidaddress><internalidstring>TEST0001</internalidstring></romid>
+                <table type="2D" name="Made Odd Size" storageaddress="0" sizey="two" />
+                <table type="2D" name="Made Swapped" storageaddress="20" sizey="2" swapxy="true" />
+              </rom>
+            </roms>
+            """);
+        var log = new LogLines();
+        var session = new RomSession(() => _testRom.DefinitionFolder, [new Definitions.Json.JsonDefinitionFormat(), new Definitions.RomRaider.RomRaiderDefinitionFormat()], _dialogs, log);
+        session.Send += _sent.Add;
+
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        // Every table is left out, but the ROM still opens.
+        Assert.Null(LastError);
+        Assert.Empty(LastState.Tables);
+        Assert.Contains(", 0 tables.", LastState.Status);
+        Assert.Contains(" 2 tables in the definition couldn't be used", LastState.Status);
+        Assert.Contains(log.Lines, line => line.Contains("Left out of test.bin: Made Odd Size: line 4 of made.xml: sizey=\"two\" isn't a whole number."));
+        Assert.Contains(log.Lines, line => line.Contains("Left out of test.bin: Made Swapped: it has swapxy=\"true\", which RomTrace can't show yet."));
+    }
 }

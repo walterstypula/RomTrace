@@ -162,6 +162,20 @@ public sealed class JsonDefinitionFormatTests : IDisposable
     }
 
     [Fact]
+    public void LoadChain_AProblemInTheFile_IsntRead()
+    {
+        // Only a reader of another format says a table can't be used; a JSON file never does.
+        string file = WriteFile("problem.json", """
+            { "roms": [ { "romId": { "xmlId": "MADE0001" }, "tables": [ { "name": "Made Table", "problem": "made up", "tables": [ { "type": "X Axis", "problem": "made up" } ] } ] } ] }
+            """);
+
+        DefinitionTable table = Assert.Single(Assert.Single(_json.LoadChain(file, "MADE0001", NoOtherFile)).Tables);
+
+        Assert.Null(table.Problem);
+        Assert.Null(Assert.Single(table.Tables!).Problem);
+    }
+
+    [Fact]
     public void LoadChain_ABaseInAnotherFile_IsReadFromTheFileItsGiven()
     {
         string romFile = WriteFile("rom.json", """{ "roms": [ { "base": "MADEMID", "romId": { "xmlId": "MADE0001" } } ] }""");

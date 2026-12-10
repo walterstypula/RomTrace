@@ -172,7 +172,11 @@ the JSON is used.
    which format, and which other files have the ROM too. A definition file that can't be read
    is passed over and named in the status (RomTrace's own log says why). A ROM's base is taken
    from the definition files nearest the ROM's own, so two sets of definitions (metric and US
-   units, say) in subfolders each use their own bases.
+   units, say) in subfolders each use their own bases. A table RomTrace can't use (a number in
+   its definition it can't read, or a swapped, flipped or inverted layout it can't show) is
+   left out, the status says how many (the log says which and why), and the rest of the ROM
+   opens. A RomRaider ROM whose definition moves every address (a `ramoffset` other than 0)
+   isn't opened.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units

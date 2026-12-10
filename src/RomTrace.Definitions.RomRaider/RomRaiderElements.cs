@@ -15,17 +15,30 @@ namespace RomTrace.Definitions.RomRaider;
 ///
 /// Anything left out of the XML is left null, never empty. A ROM's table that gives only an
 /// address then takes everything else from its base's table of the same name.
+///
+/// Something in a table that can't be read or shown doesn't stop the ROM opening: it's kept as
+/// the table's (or axis's) Problem, and that table is left out with the reason.
 /// </remarks>
 internal static class RomRaiderElements
 {
+    // Attributes that change how a table's cells are laid out against its axes, which the
+    // editor can't show. A table with any of them, set to anything but "false", is left out
+    // rather than shown against the wrong axes.
+    private static readonly string[] LayoutAttributes = ["swapxy", "flipx", "flipy", "inverted"];
+
     /// <summary>
     /// One &lt;rom&gt;, with its tables.
     /// </summary>
     /// <param name="file">the file it's in, for a message about a value that can't be read</param>
-    /// <exception cref="RomDefinitionException">a number the editor needs can't be read</exception>
+    /// <exception cref="RomDefinitionException">the ROM moves every table's address, which the editor can't do</exception>
     public static DefinitionRom ReadRom(XElement rom, string file)
     {
         XElement? romId = rom.Element("romid");
+        if (romId is not null)
+        {
+            RefuseShiftedAddresses(romId, file);
+        }
+
         var tables = new List<DefinitionTable>();
         foreach (XElement table in rom.Elements("table"))
         {
@@ -58,6 +71,44 @@ internal static class RomRaiderElements
         MemModel = ChildText(romId, "memmodel"),
         ChecksumModule = ChildText(romId, "checksummodule"),
     };
+
+    /// <summary>
+    /// A &lt;ramoffset&gt; in &lt;romid&gt; moves the address of every table in the ROM. The
+    /// editor reads each table at the address written, so with any offset but zero every
+    /// table would be read from, and saved to, the wrong bytes. The whole ROM is refused
+    /// instead, as no table of it can be trusted.
+    /// </summary>
+    /// <exception cref="RomDefinitionException">it gives an offset that isn't zero, or one that can't be read</exception>
+    private static void RefuseShiftedAddresses(XElement romId, string file)
+    {
+        // Matched ignoring capitals, so a file writing it differently is still refused.
+        foreach (XElement child in romId.Elements())
+        {
+            if (!string.Equals(child.Name.LocalName, "ramoffset", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text = child.Value.Trim();
+            if (IsHexZero(text))
+            {
+                continue;
+            }
+
+            string xmlId = ChildText(romId, "xmlid") ?? "(no ID)";
+            throw new RomDefinitionException(
+                $"ROM {xmlId} in {Path.GetFileName(file)} gives ramoffset \"{text}\", which moves the address of " +
+                "every table. RomTrace can't read a ROM like that yet, so it isn't opened.");
+        }
+    }
+
+    // True for a hex zero as definitions write it: "0", "00" or "0x0".
+    private static bool IsHexZero(string text)
+    {
+        string hex = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? text[2..] : text;
+        return long.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out long value)
+            && value == 0;
+    }
 
     /// <summary>
     /// &lt;table&gt;: a table, one of its axes (a table inside a table), or a switch.
@@ -93,6 +144,15 @@ internal static class RomRaiderElements
             });
         }
 
+        // If there's more than one problem, the one kept is the first one found: the table's
+        // own attributes, then its scalings.
+        var problem = new FirstProblem();
+        CheckLayout(table, problem);
+        int? sizeX = WholeNumber(table, "sizex", file, problem);
+        int? sizeY = WholeNumber(table, "sizey", file, problem);
+        int? elements = WholeNumber(table, "elements", file, problem);
+        List<DefinitionScaling> scalings = Scalings(table, file, problem);
+
         return new DefinitionTable
         {
             Type = table.Attribute("type")?.Value,
@@ -100,23 +160,25 @@ internal static class RomRaiderElements
             Category = table.Attribute("category")?.Value,
             StorageType = table.Attribute("storagetype")?.Value,
             Endian = table.Attribute("endian")?.Value,
-            SizeX = WholeNumber(table, "sizex", file),
-            SizeY = WholeNumber(table, "sizey", file),
-            Elements = WholeNumber(table, "elements", file),
+            SizeX = sizeX,
+            SizeY = sizeY,
+            Elements = elements,
             LogParam = table.Attribute("logparam")?.Value,
             StorageAddress = table.Attribute("storageaddress")?.Value,
-            Scalings = NullIfEmpty(Scalings(table, file)),
+            Scalings = NullIfEmpty(scalings),
             Description = ChildText(table, "description"),
             Tables = NullIfEmpty(axes),
             Data = NullIfEmpty(data),
             States = NullIfEmpty(states),
+            Problem = problem.Text,
         };
     }
 
     /// <summary>
     /// The table's &lt;scaling&gt;s, in file order. Usually there's one.
     /// </summary>
-    private static List<DefinitionScaling> Scalings(XElement table, string file)
+    /// <param name="problem">where a number that can't be read is noted, for the table the scalings are on</param>
+    private static List<DefinitionScaling> Scalings(XElement table, string file, FirstProblem problem)
     {
         var scalings = new List<DefinitionScaling>();
         foreach (XElement child in table.Elements())
@@ -130,13 +192,13 @@ internal static class RomRaiderElements
             // scaling, limits and all, so it's skipped.
             if (isScaling && child.HasAttributes)
             {
-                scalings.Add(ReadScaling(child, file));
+                scalings.Add(ReadScaling(child, file, problem));
             }
         }
         return scalings;
     }
 
-    private static DefinitionScaling ReadScaling(XElement scaling, string file) => new()
+    private static DefinitionScaling ReadScaling(XElement scaling, string file, FirstProblem problem) => new()
     {
         Units = scaling.Attribute("units")?.Value,
         Expression = scaling.Attribute("expression")?.Value,
@@ -144,19 +206,43 @@ internal static class RomRaiderElements
         Format = scaling.Attribute("format")?.Value,
         FineIncrement = NumberIfReadable(scaling, "fineincrement"),
         CoarseIncrement = NumberIfReadable(scaling, "coarseincrement"),
-        Min = Limit(scaling, "min", file),
-        Max = Limit(scaling, "max", file),
+        Min = Limit(scaling, "min", file, problem),
+        Max = Limit(scaling, "max", file, problem),
     };
+
+    /// <summary>
+    /// Notes a problem if the table has a layout attribute the editor can't show.
+    /// </summary>
+    /// <remarks>
+    /// Only "false" (any capitals, spaces at the ends ignored) is taken as off. Anything else,
+    /// like "1" or "yes", might mean on, so it's never taken as false.
+    /// </remarks>
+    private static void CheckLayout(XElement table, FirstProblem problem)
+    {
+        foreach (string name in LayoutAttributes)
+        {
+            string? text = table.Attribute(name)?.Value;
+            if (text is null)
+            {
+                continue;
+            }
+            if (string.Equals(text.Trim(), "false", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            problem.Note($"it has {name}=\"{text}\", which RomTrace can't show yet.");
+        }
+    }
 
     // The trimmed text of the first child element with this name, like <xmlid>MADE0001</xmlid>,
     // or null if there isn't one.
     private static string? ChildText(XElement parent, string name) => parent.Element(name)?.Value.Trim();
 
     /// <summary>
-    /// The attribute as a whole number, or null if the element doesn't have it.
+    /// The attribute as a whole number, or null if the element doesn't have it, or if it's
+    /// there but isn't a whole number. Then a problem is noted.
     /// </summary>
-    /// <exception cref="RomDefinitionException">it's there but isn't a whole number</exception>
-    private static int? WholeNumber(XElement element, string name, string file)
+    private static int? WholeNumber(XElement element, string name, string file, FirstProblem problem)
     {
         string? text = element.Attribute(name)?.Value;
         if (text is null)
@@ -169,16 +255,16 @@ internal static class RomRaiderElements
         }
 
         // A size read wrongly would put the table's cells over the wrong bytes, so it's never
-        // guessed at or passed over.
-        throw ValueProblem(element, $"{name}=\"{text}\" isn't a whole number.", file);
+        // guessed at or passed over: the table is left out.
+        problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a whole number."));
+        return null;
     }
 
     /// <summary>
     /// A scaling's min or max: the attribute as a number, like "0.5" or ".5", or null if the
-    /// element doesn't have it.
+    /// element doesn't have it, or if it's there but isn't a number. Then a problem is noted.
     /// </summary>
-    /// <exception cref="RomDefinitionException">it's there but isn't a number</exception>
-    private static double? Limit(XElement element, string name, string file)
+    private static double? Limit(XElement element, string name, string file, FirstProblem problem)
     {
         string? text = element.Attribute(name)?.Value;
         if (text is null)
@@ -191,8 +277,9 @@ internal static class RomRaiderElements
         }
 
         // Dropping a limit would let a value be set past it, so a limit that can't be read
-        // is never passed over.
-        throw ValueProblem(element, $"{name}=\"{text}\" isn't a number.", file);
+        // is never passed over: the table is left out.
+        problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number."));
+        return null;
     }
 
     /// <summary>
@@ -215,10 +302,12 @@ internal static class RomRaiderElements
     private static bool TryReadNumber(string text, out double value) =>
         double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
-    private static RomDefinitionException ValueProblem(XElement element, string problem, string file)
+    // A problem with where it is, like "line 12 of defs.xml: ...". Only the file's name is
+    // given, not its folder.
+    private static string AtLine(XElement element, string file, string problem)
     {
         int line = element is IXmlLineInfo lineInfo ? lineInfo.LineNumber : 0;
-        return new RomDefinitionException($"Couldn't read {Path.GetFileName(file)}, line {line}: {problem}");
+        return $"line {line} of {Path.GetFileName(file)}: {problem}";
     }
 
     private static List<T>? NullIfEmpty<T>(List<T> list) => list.Count > 0 ? list : null;
@@ -233,5 +322,19 @@ internal static class RomRaiderElements
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// The first reason found that a table or axis can't be used: the table's own attributes,
+    /// then its scalings. Later ones are dropped, as one reason is enough to leave it out.
+    /// </summary>
+    private sealed class FirstProblem
+    {
+        public string? Text { get; private set; }
+
+        public void Note(string problem)
+        {
+            Text ??= problem;
+        }
     }
 }
