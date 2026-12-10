@@ -156,23 +156,6 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
 
 ## Planned
 
-### Log files: never overwrite, always close
-
-From the auditor's check of the CSV logging.
-
-**What.** Two small risks in how a log file is created. (a) Between checking that a log file
-name is free and creating it, another program could create a file with that name, and
-`StreamWriter` would empty it. (b) If `CsvLogWriter`'s constructor fails after the file is
-open (for example, writing the header fails), the file stays open.
-
-**Done means.**
-- A log file is opened so that it can never replace a file that's there (`FileMode.CreateNew`);
-  if the name was taken in the meantime, the next number is tried. A test makes the name
-  appear between the check and the creation, and the other file is untouched.
-- If the constructor fails after the file is open, the file is closed, so it can be deleted or
-  opened at once. A test with a stream whose header write fails checks it's disposed.
-- Logging works as before otherwise: same names, messages and file contents.
-
 ### Try the file windows on a real Mac and a real Linux desktop
 
 **The problem.** The macOS and Linux Open, Save and folder windows were built and committed
@@ -202,6 +185,29 @@ from the one the user has.
    **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
 
 ## Done
+
+### Log files: never overwrite, always close
+
+Done 2026-12-10 (commit 3d6ec63). From the auditor's check of the CSV logging. Checked against
+the diff and tests: full suite 1236 passed, 1 skipped (the opt-in real-ROM one), no warnings;
+the auditor's two findings are fixed on Windows, Linux and macOS; senior review ready.
+
+**The problem.** Two small risks in how a log file is created. (a) Between checking that a log
+file name is free and creating it, another program could create a file with that name, and
+`StreamWriter` would empty it. (b) If `CsvLogWriter`'s constructor fails after the file is
+open (for example, writing the header fails), the file stays open.
+
+**Done means** (all checked against the code and tests).
+- A log file is opened with `FileMode.CreateNew`, so it can never replace a file that's there;
+  if the name was taken in the meantime, the next number is tried. A test makes the name
+  appear between the check and the creation, and the other file is untouched.
+- If the constructor fails after the file is open, the file is closed, so it can be deleted or
+  opened at once. A test with a stream whose header write fails checks it's disposed.
+- Logging works as before otherwise: same names, messages and file contents.
+
+**Beyond what was asked.** If setting up fails, the empty file is deleted, and if closing fails
+too, the first error is the one shown. After 10 names taken in a row, logging stops with a
+plain message instead of looping.
 
 ### Simplifications from a fresh architecture review
 
