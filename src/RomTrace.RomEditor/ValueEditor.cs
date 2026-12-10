@@ -6,16 +6,17 @@ namespace RomTrace.RomEditor;
 /// What an edit did.
 /// </summary>
 /// <param name="Changed">cells whose value changed</param>
-/// <param name="Clamped">cells set to the smallest or largest value they can hold, because the value wanted didn't fit</param>
+/// <param name="Clamped">cells set to the smallest or largest value they can hold, or the definition allows, because the value wanted didn't fit</param>
 /// <param name="LeftOut">pasted values that were past the table's edge</param>
 /// <param name="Unreachable">cells left as they were, because they're shown at their value times less than 0.1</param>
-public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0, int Unreachable = 0);
+/// <param name="NotKeptInsideLimits">cells left as they were, because no number the ROM can store there is inside the definition's min and max</param>
+public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0, int Unreachable = 0, int NotKeptInsideLimits = 0);
 
 /// <summary>
 /// The byte edits a change would make, one per value that changes, how many values didn't fit,
-/// and how many couldn't be reached at all.
+/// how many couldn't be reached at all, and how many couldn't be kept inside the limits.
 /// </summary>
-internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped, int Unreachable = 0);
+internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped, int Unreachable = 0, int NotKeptInsideLimits = 0);
 
 /// <summary>
 /// How a value is shown in a table made of several tables put together: value × Factor + Added.
@@ -36,7 +37,10 @@ public sealed record FactorAndAdded(double Factor, double Added)
 /// <remarks>
 /// A value is turned back into a stored number with the scaling's to_byte formula, then
 /// rounded to what the storage type holds. So the value that ends up in the table can differ a
-/// little from the one typed: it's the nearest one the ROM can store.
+/// little from the one typed: it's the nearest one the ROM can store. A value past the
+/// smallest or largest the definition allows is kept at that limit, the same way. A cell that
+/// is already past a limit (as the ROM came) can stay there: an edit can leave it as it is or
+/// move it back inwards, but never further out.
 ///
 /// Each change can be given <c>shownAs</c>: for each value, how it's shown in a table made of
 /// several tables put together, as value × Factor + Added. Then the change is to the values as
@@ -204,7 +208,8 @@ public static class ValueEditor
     {
         PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, shownAs);
         rom.Apply(planned.Edits);
-        return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
+        return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable,
+            NotKeptInsideLimits: planned.NotKeptInsideLimits);
     }
 
     /// <summary>
@@ -212,8 +217,12 @@ public static class ValueEditor
     /// without making them yet. A change to several parts of a table at once (its cells and its
     /// axes, say) plans each part, then applies all the edits together, as one step for Undo.
     /// </summary>
+    /// <param name="applyLimits">
+    /// false to leave out the definition's min and max, for copying values exactly from another
+    /// ROM: a copy must give the same bytes, even where they're past the limits
+    /// </param>
     internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
-        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null)
+        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null, bool applyLimits = true)
     {
         if (!values.Scaling.CanConvertBack)
         {
@@ -223,6 +232,7 @@ public static class ValueEditor
         var edits = new List<ByteEdit>();
         int clamped = 0;
         int unreachable = 0;
+        int notKeptInsideLimits = 0;
         foreach (int index in indexes.Distinct())
         {
             CheckIndex(values, index);
@@ -278,7 +288,21 @@ public static class ValueEditor
                 stored = values.Storage.Fit(next, out wasClamped);
             }
 
-            if (wasClamped)
+            bool wasPastLimits = false;
+            if (applyLimits)
+            {
+                double? insideLimits = KeepInsideLimits(values, stored, current, out wasPastLimits);
+                if (insideLimits is null)
+                {
+                    // Nothing the ROM can store here is inside the limits, so the cell is left
+                    // as it is rather than be given a value the definition doesn't allow.
+                    notKeptInsideLimits++;
+                    continue;
+                }
+                stored = insideLimits.Value;
+            }
+
+            if (wasClamped || wasPastLimits)
             {
                 clamped++;
             }
@@ -292,7 +316,127 @@ public static class ValueEditor
             }
         }
 
-        return new PlannedChange(edits, clamped, unreachable);
+        return new PlannedChange(edits, clamped, unreachable, notKeptInsideLimits);
+    }
+
+    /// <summary>
+    /// The stored number, moved if need be so its value is inside the smallest and largest
+    /// values allowed. Done after everything else, so stepping past a limit stops at it too.
+    /// Null if no stored number near the limit is inside them.
+    /// </summary>
+    /// <param name="current">the cell's value now, which is always allowed (see <see cref="WidenedToTakeIn"/>)</param>
+    /// <param name="moved">true if the value was past a limit and had to be moved</param>
+    private static double? KeepInsideLimits(StoredValues values, double stored, double current, out bool moved)
+    {
+        Scaling limits = WidenedToTakeIn(values.Scaling, current);
+        double value = limits.ToValue(stored);
+        if (!limits.IsPastLimits(value))
+        {
+            moved = false;
+            return stored;
+        }
+
+        moved = true;
+        double limit = LimitToKeepTo(limits, value, out string limitName);
+        double storedLimit = limits.ToStored(limit);
+        if (!double.IsFinite(storedLimit))
+        {
+            // The limit may be the cell's own value rather than the definition's, after
+            // widening, and then it's not the definition's limit to blame.
+            if (limit == values.Scaling.Min || limit == values.Scaling.Max)
+            {
+                throw new ArgumentException($"The definition's {limitName} can't be stored in this table, so nothing was changed.");
+            }
+            throw new ArgumentException("That value can't be stored in this table.");
+        }
+
+        double atLimit = values.Storage.Fit(storedLimit, out _);
+        if (!limits.IsPastLimits(limits.ToValue(atLimit)))
+        {
+            return atLimit;
+        }
+
+        // A float has no next stored number one step away.
+        if (values.Storage.IsFloat)
+        {
+            return null;
+        }
+
+        // Rounded to a whole stored number, the limit can land just past itself (a max of 10
+        // in steps of 0.35 rounds to 10.15). Then the stored number next to it, on the inside,
+        // is used.
+        foreach (double next in new[] { atLimit - 1, atLimit + 1 })
+        {
+            double fitted = values.Storage.Fit(next, out bool beyondStorage);
+            if (!beyondStorage && !limits.IsPastLimits(limits.ToValue(fitted)))
+            {
+                return fitted;
+            }
+        }
+
+        // The limits are closer together than one step, or past what the storage can hold, so
+        // no stored number here is inside them. As the cell's own value always counts as
+        // inside, in practice this only happens when that value isn't a number, or when the
+        // to_byte formula doesn't undo the expression.
+        return null;
+    }
+
+    /// <summary>
+    /// The scaling with its min and max widened, where need be, to take in the cell's value now.
+    /// </summary>
+    /// <remarks>
+    /// A ROM can come with values already past the definition's limits. Limits must never
+    /// change a value the user didn't ask to change, so such a cell can stay where it is (like
+    /// multiplying by 1), or move back towards the limits, but never further out.
+    /// </remarks>
+    private static Scaling WidenedToTakeIn(Scaling scaling, double current)
+    {
+        // A value that isn't a number gives nothing to widen them to.
+        if (!double.IsFinite(current))
+        {
+            return scaling;
+        }
+
+        double? min = scaling.Min;
+        double? max = scaling.Max;
+        if (min is double smallest && current < smallest)
+        {
+            min = current;
+        }
+        if (max is double largest && current > largest)
+        {
+            max = current;
+        }
+        return scaling with { Min = min, Max = max };
+    }
+
+    /// <summary>
+    /// The limit a value past the limits is moved to: the max if it's above it, the min if it's
+    /// below it.
+    /// </summary>
+    /// <param name="limitName">"min" or "max", to say which one in a message</param>
+    private static double LimitToKeepTo(Scaling limits, double value, out string limitName)
+    {
+        if (limits.IsAboveMax(value))
+        {
+            limitName = "max";
+            return limits.Max!.Value;
+        }
+        if (limits.IsBelowMin(value))
+        {
+            limitName = "min";
+            return limits.Min!.Value;
+        }
+
+        // A value that isn't a number is neither above nor below, so it goes to whichever
+        // limit there is, the max first.
+        if (limits.Max is double max)
+        {
+            limitName = "max";
+            return max;
+        }
+        limitName = "min";
+        return limits.Min!.Value;
     }
 
     private static void CheckIndex(StoredValues values, int index)

@@ -161,9 +161,10 @@ public sealed class RomSessionTests : IDisposable
         Assert.Null(LastError);
         Assert.Equal("16-bit", LastState.Rom!.EcuKind);
         Assert.Equal(SixteenBitChecksumText, LastState.Rom.Checksums);
-        // The details say what the flashing tool must do, so the status doesn't say it again.
-        Assert.EndsWith("Its definition has \"Checksum Fix\", but it isn't used on a 16-bit ECU.", LastState.Status);
-        Assert.DoesNotContain(SixteenBitChecksumText, LastState.Status);
+        // Said straight after what was opened: the table isn't used, and the flashing tool must
+        // fix the checksums. Said once only.
+        AssertSaidStraightAfterOpening($"Its definition has \"Checksum Fix\", but it isn't used on a 16-bit ECU. {SixteenBitChecksumText}");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(LastState.Status, "isn't used on a 16-bit ECU"));
         // Still in the list, shown read only.
         Assert.Contains(LastState.Tables, t => t.Name == "Checksum Fix");
 
@@ -171,8 +172,8 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: 1));
 
         Assert.Null(LastError);
-        Assert.StartsWith($"Saved tuned.bin. {SixteenBitChecksumText}", LastState.Status);
-        Assert.DoesNotContain("couldn't be fixed", LastState.Status);
+        Assert.StartsWith($"Saved tuned.bin, but its checksums were NOT fixed. {SixteenBitChecksumText}", LastState.Status);
+        Assert.DoesNotContain("Saved tuned.bin. ", LastState.Status);
         Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
     }
 
@@ -1337,9 +1338,192 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("copy.bin"), RomNumber: 1));
 
         Assert.Null(LastError);
-        Assert.StartsWith($"Saved copy.bin. {SixteenBitChecksumText}", LastState.Status);
-        Assert.DoesNotContain("couldn't be fixed", LastState.Status);
+        Assert.StartsWith($"Saved copy.bin, but its checksums were NOT fixed. {SixteenBitChecksumText}", LastState.Status);
+        Assert.DoesNotContain("Saved copy.bin. ", LastState.Status);
         Assert.Equal(TestRom.Bytes(), File.ReadAllBytes(RomPath("copy.bin")));
+    }
+
+    private const string NoChecksumTableText =
+        "This ROM's definition has no checksum table, so RomTrace didn't check or fix its checksums. Your flashing tool must fix them.";
+
+    [Fact]
+    public async Task A32BitRom_WithNoChecksumTable_SaysOnOpeningAndSaving_ThatTheFlashingToolMustFixThem()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        RemoveChecksumTableFromSample();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastError);
+        Assert.Equal(NoChecksumTableText, LastState.Rom!.Checksums);
+        Assert.Contains(NoChecksumTableText, LastState.Status);
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("copy.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal($"Saved copy.bin, but its checksums were NOT fixed. {NoChecksumTableText}", LastState.Status);
+        Assert.Equal(NoChecksumTableText, LastState.Rom!.Checksums);
+        // Nothing was guessed at: the bytes are just as they were.
+        Assert.Equal(TestRom.Bytes(), File.ReadAllBytes(RomPath("copy.bin")));
+    }
+
+    [Fact]
+    public async Task A32BitRom_WhoseDefinitionNamesAChecksumModule_SaysTheChecksumsAreLeftToTheFlashingTool()
+    {
+        // The module is on the base, as some definitions have it, so it's found along the chain.
+        _testRom.WriteDefinitions("sample.json", romMemModel: null, baseMemModel: "SH7058");
+        RemoveChecksumTableFromSample();
+        ReplaceInSample("\"memModel\": \"SH7058\"", "\"memModel\": \"SH7058\", \"checksumModule\": \"madeupsum\"");
+        const string leftToTheToolText =
+            "This ROM's definition leaves its checksums to the flashing tool (checksum module \"madeupsum\"), so RomTrace didn't check or fix them. Your flashing tool must fix them.";
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Null(LastError);
+        Assert.Equal(leftToTheToolText, LastState.Rom!.Checksums);
+        Assert.Contains(leftToTheToolText, LastState.Status);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "3", RomNumber: 1));
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("tuned.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal($"Saved tuned.bin, but its checksums were NOT fixed. {leftToTheToolText}", LastState.Status);
+    }
+
+    // The checksum sentence must be the first thing said after what was opened, so it's read.
+    private void AssertSaidStraightAfterOpening(string sentence)
+    {
+        Assert.Matches(@"^Opened test\.bin: [^.]*, \d+ tables\. " + System.Text.RegularExpressions.Regex.Escape(sentence), LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_WhenTheChecksumsWontBeFixed_SaysSoFirst()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        RemoveChecksumTableFromSample();
+        // Something else to say too, so the checksum sentence has to come before it.
+        _testRom.Write("test.bin", [.. TestRom.Bytes(), .. new byte[100]]);
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        AssertSaidStraightAfterOpening(NoChecksumTableText);
+        Assert.Contains("may not be the ROM the definition is for", LastState.Status);
+    }
+
+    [Fact]
+    public async Task Open_A16BitRom_WithNoChecksumTable_SaysFirstThatTheFlashingToolMustFixIt()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        RemoveChecksumTableFromSample();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        AssertSaidStraightAfterOpening(SixteenBitChecksumText);
+    }
+
+    private const string TurnedOffText = "Checksums are turned off in this ROM, so RomTrace leaves them as they are and doesn't fix them.";
+
+    // The test ROM with its first checksum entry covering nothing, which turns the checksums off.
+    private void WriteRomWithChecksumsTurnedOff()
+    {
+        byte[] bytes = TestRom.Bytes();
+        Array.Clear(bytes, 0x300, 8);
+        bytes[0x308] = 0x5A;
+        bytes[0x309] = 0xA5;
+        bytes[0x30A] = 0xA5;
+        bytes[0x30B] = 0x5A;
+        _testRom.Write("test.bin", bytes);
+    }
+
+    [Fact]
+    public async Task ARomWithItsChecksumsTurnedOff_SaysOnOpeningAndSaving_ThatTheyWerentFixed()
+    {
+        WriteRomWithChecksumsTurnedOff();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Equal(TurnedOffText, LastState.Rom!.Checksums);
+        AssertSaidStraightAfterOpening(TurnedOffText);
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("copy.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal($"Saved copy.bin, but its checksums were NOT fixed. {TurnedOffText}", LastState.Status);
+    }
+
+    [Fact]
+    public async Task Set_WhereNothingStorableIsInsideTheLimits_LeavesTheValue_AndSaysWhy()
+    {
+        // Limits past anything a float can hold, on a value that isn't a number now (so
+        // there's no value of its own to keep to).
+        ReplaceInSample("\"units\": \"ratio\"", "\"units\": \"ratio\", \"min\": 1e39, \"max\": 1e40");
+        byte[] bytes = TestRom.Bytes();
+        byte[] notANumber = [0x7F, 0xC0, 0x00, 0x00];
+        notANumber.CopyTo(bytes, 0x1E0);
+        _testRom.Write("test.bin", bytes);
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Scalar", Part: "cells", Indexes: [0], Value: "5", RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal("Nothing changed. 1 value couldn't be kept inside the definition's min and max, so it was left as it was.", LastState.Status);
+        Assert.False(LastState.Rom!.Unsaved);
+    }
+
+    [Fact]
+    public async Task Saving_WithTheChecksumsFixed_DoesntSayTheyWerentFixed()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("copy.bin"), RomNumber: 1));
+
+        Assert.Equal("Saved copy.bin. Checksums are good.", LastState.Status);
+        Assert.DoesNotContain("NOT fixed", LastState.Status);
+    }
+
+    [Fact]
+    public async Task A32BitRom_WithAChecksumTable_AndAChecksumModule_StillHasItsChecksumsChecked()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        ReplaceInSample("\"memModel\": \"SH7058\"", "\"memModel\": \"SH7058\", \"checksumModule\": \"madeupsum\"");
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Equal("Checksums are good.", LastState.Rom!.Checksums);
+        Assert.DoesNotContain("flashing tool", LastState.Status);
+    }
+
+    [Fact]
+    public async Task A32BitRom_WithNoChecksumTable_SavedAfterAnEdit_ChangesOnlyTheEditedByte()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        RemoveChecksumTableFromSample();
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "3", RomNumber: 1));
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("edited.bin"), RomNumber: 1));
+
+        Assert.Null(LastError);
+        byte[] before = TestRom.Bytes();
+        byte[] after = File.ReadAllBytes(RomPath("edited.bin"));
+        Assert.Equal(before.Length, after.Length);
+        int differing = 0;
+        for (int i = 0; i < before.Length; i++)
+        {
+            if (before[i] != after[i])
+            {
+                differing++;
+            }
+        }
+        Assert.Equal(1, differing);
+    }
+
+    // Changes text in the definitions written as sample.json, which must be there.
+    private void ReplaceInSample(string oldText, string newText)
+    {
+        string path = Path.Combine(_testRom.DefinitionFolder, "sample.json");
+        string json = File.ReadAllText(path);
+        Assert.Contains(oldText, json);
+        File.WriteAllText(path, json.Replace(oldText, newText));
     }
 
     // Takes the ROM's "Checksum Fix" out of the definitions written as sample.json.

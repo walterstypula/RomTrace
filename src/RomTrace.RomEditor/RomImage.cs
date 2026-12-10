@@ -20,13 +20,16 @@ public sealed class RomImage
     private readonly Stack<IReadOnlyList<ByteEdit>> _redo = new();
 
     /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
-    public RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind = EcuKind.Unknown)
+    /// <param name="checksumModule">the flashing tool's checksum code its definition names, like "subarudbw", or null</param>
+    public RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind = EcuKind.Unknown,
+        string? checksumModule = null)
     {
         FileName = fileName;
         _original = (byte[])bytes.Clone();
         _current = (byte[])bytes.Clone();
         Tables = tables;
         EcuKind = ecuKind;
+        ChecksumModule = checksumModule;
     }
 
     /// <summary>
@@ -37,6 +40,11 @@ public sealed class RomImage
     public IReadOnlyList<TableDefinition> Tables { get; }
 
     public EcuKind EcuKind { get; }
+
+    /// <summary>
+    /// The flashing tool's checksum code the definition names, like "subarudbw", or null.
+    /// </summary>
+    public string? ChecksumModule { get; }
 
     public bool CanUndo => _undo.Count > 0;
 
@@ -55,7 +63,7 @@ public sealed class RomImage
     /// this ROM. The copy counts today's bytes as "as opened", so it shows no unsaved changes:
     /// don't use it to tell whether this ROM has any.
     /// </summary>
-    public RomImage CopyAsItIsNow() => new(FileName, _current, Tables, EcuKind);
+    public RomImage CopyAsItIsNow() => new(FileName, _current, Tables, EcuKind, ChecksumModule);
 
     public double ReadStored(StoredValues values, int index) => values.Storage.Read(_current, values.AddressOf(index));
 
@@ -281,7 +289,17 @@ public sealed class RomImage
         {
             return NotForThisEcu;
         }
-        return SubaruChecksum.Check(bytes, ChecksumTables());
+        ChecksumReport report = SubaruChecksum.Check(bytes, ChecksumTables());
+
+        // Some definitions name the flashing tool's own checksum code instead of saying where
+        // the checksum table is. RomTrace never guesses where the table is, so the user is told
+        // the checksums are the flashing tool's job.
+        if (report.Status == ChecksumStatus.NoTable && ChecksumModule is not null)
+        {
+            return new ChecksumReport(ChecksumStatus.NoTable,
+                $"This ROM's definition leaves its checksums to the flashing tool (checksum module \"{ChecksumModule}\"), so RomTrace didn't check or fix them. Your flashing tool must fix them.");
+        }
+        return report;
     }
 
     /// <summary>

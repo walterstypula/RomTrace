@@ -358,16 +358,38 @@ public sealed partial class RomSession
         }
 
         _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
+        // Straight after the opening sentence, so it's read before anything else.
+        _status += ChecksumsNotChecked(_rom, checksums);
         if (resolved.LeftOut.Count > 0)
         {
             _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (RomTrace's own log says which, and why).";
         }
         _status += DefinitionUsed(found);
         _status += RomDefinitionFinder.UnreadableSentence(found.Unreadable);
-        _status += UnusedChecksumTable(_rom);
         _status += CheckedAs32Bit(_rom, checksums);
         _status += _opened.SizeWarning;
         _status += recipes.Problem;
+    }
+
+    /// <summary>
+    /// The checksum sentence, for the status, when RomTrace won't fix this ROM's checksums on
+    /// saving, or "". A saved ROM with wrong checksums can stop the car starting, so this is
+    /// said in the status on opening, not only in the ROM's details.
+    /// </summary>
+    private static string ChecksumsNotChecked(RomImage rom, ChecksumReport checksums)
+    {
+        if (checksums.Status == ChecksumStatus.NoTable || checksums.Status == ChecksumStatus.Off)
+        {
+            return " " + checksums.Text;
+        }
+
+        // On a 16-bit ECU whose definition lists a checksum table, the user is told first that
+        // the table isn't used, then that the flashing tool must fix the checksums.
+        if (checksums.Status == ChecksumStatus.NotForThisEcu)
+        {
+            return UnusedChecksumTable(rom) + " " + checksums.Text;
+        }
+        return "";
     }
 
     /// <summary>
@@ -412,7 +434,6 @@ public sealed partial class RomSession
         {
             if (table.IsChecksum)
             {
-                // The ROM's details already say the flashing tool must fix the checksum.
                 return $" Its definition has \"{table.Name}\", but it isn't used on a 16-bit ECU.";
             }
         }
@@ -463,7 +484,7 @@ public sealed partial class RomSession
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
         // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
         // and whether the checksums are checked and fixed.
-        return new LoadedRom(path, bytes.Length, new RomImage(file, bytes, resolved.Tables, found.EcuKind), found, resolved);
+        return new LoadedRom(path, bytes.Length, new RomImage(file, bytes, resolved.Tables, found.EcuKind, found.ChecksumModule), found, resolved);
     }
 
     /// <summary>
@@ -590,7 +611,7 @@ public sealed partial class RomSession
     {
         string inTable = changedTable is null ? "" : $" in {changedTable}";
         string text;
-        if (result.Changed == 0 && result.Unreachable > 0)
+        if (result.Changed == 0 && (result.Unreachable > 0 || result.NotKeptInsideLimits > 0))
         {
             // The sentence about the values that couldn't be changed says why.
             text = "Nothing changed.";
@@ -619,9 +640,17 @@ public sealed partial class RomSession
         {
             text += $" {result.Unreachable} values couldn't be changed: the parts multiply them by less than 0.1 there.";
         }
+        if (result.NotKeptInsideLimits == 1)
+        {
+            text += " 1 value couldn't be kept inside the definition's min and max, so it was left as it was.";
+        }
+        else if (result.NotKeptInsideLimits > 1)
+        {
+            text += $" {result.NotKeptInsideLimits} values couldn't be kept inside the definition's min and max, so they were left as they were.";
+        }
         if (result.Clamped > 0)
         {
-            text += $" {result.Clamped} went as far as the ROM can store, and no further.";
+            text += $" {result.Clamped} went as far as the ROM can store or the definition allows, and no further.";
         }
         if (result.LeftOut > 0)
         {
@@ -649,11 +678,18 @@ public sealed partial class RomSession
         ChecksumReport report = rom.SaveAs(path);
         _romPath = path;
         _checksums = report.Text;
-        _status = report.Status == ChecksumStatus.NoTable
-            ? $"Saved {name}, but its checksums couldn't be fixed: {report.Text}"
-            : $"Saved {name}. {report.Text}";
-        // Said again on saving: the file's checksums were just fixed, but it may still be the
-        // wrong ROM for this definition, and this is the file that would be flashed.
+        // A ROM flashed with wrong checksums can stop the car starting, so when they weren't
+        // fixed, the status leads with that, where it can't be missed.
+        if (report.Status == ChecksumStatus.Good)
+        {
+            _status = $"Saved {name}. {report.Text}";
+        }
+        else
+        {
+            _status = $"Saved {name}, but its checksums were NOT fixed. {report.Text}";
+        }
+        // Said again on saving: it may be the wrong ROM for this definition, and this is the
+        // file that would be flashed.
         _status += _opened?.SizeWarning;
         _logger.LogInformation("Saved {Path}. {Checksums}", path, report.Text);
     }

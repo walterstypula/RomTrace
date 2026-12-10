@@ -38,6 +38,26 @@ public sealed record FoundDefinition(
             return EcuKind.Unknown;
         }
     }
+
+    /// <summary>
+    /// The flashing tool's checksum code the definition names, like "subarudbw", from the ROM's
+    /// own ID, or failing that, the first base's that has one. Null if none does.
+    /// </summary>
+    public string? ChecksumModule
+    {
+        get
+        {
+            foreach (DefinitionRom rom in Chain)
+            {
+                string? checksumModule = rom.RomId?.ChecksumModule;
+                if (!string.IsNullOrWhiteSpace(checksumModule))
+                {
+                    return checksumModule.Trim();
+                }
+            }
+            return null;
+        }
+    }
 }
 
 /// <summary>

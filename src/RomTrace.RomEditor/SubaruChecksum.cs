@@ -39,7 +39,7 @@ public static class SubaruChecksum
     {
         if (checksumTables.Count == 0)
         {
-            return new ChecksumReport(ChecksumStatus.NoTable, "This ROM's definition has no checksum table, so its checksums can't be checked or fixed.");
+            return new ChecksumReport(ChecksumStatus.NoTable, "This ROM's definition has no checksum table, so RomTrace didn't check or fix its checksums. Your flashing tool must fix them.");
         }
 
         bool anyOn = false;
@@ -63,7 +63,7 @@ public static class SubaruChecksum
 
         return anyOn
             ? new ChecksumReport(ChecksumStatus.Good, "Checksums are good.")
-            : new ChecksumReport(ChecksumStatus.Off, "Checksums are turned off in this ROM.");
+            : new ChecksumReport(ChecksumStatus.Off, "Checksums are turned off in this ROM, so RomTrace leaves them as they are and doesn't fix them.");
     }
 
     /// <summary>

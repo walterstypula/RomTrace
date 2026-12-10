@@ -305,6 +305,7 @@ public static class TableResolver
         {
             CheckFormula(toByte);
         }
+        CheckLimits(scaling.Min, scaling.Max);
 
         return new Scaling(
             Units: scaling.Units ?? "",
@@ -312,7 +313,31 @@ public static class TableResolver
             ToByte: toByte,
             Format: string.IsNullOrWhiteSpace(scaling.Format) ? "0.###" : scaling.Format,
             FineIncrement: scaling.FineIncrement ?? 1,
-            CoarseIncrement: scaling.CoarseIncrement ?? 10);
+            CoarseIncrement: scaling.CoarseIncrement ?? 10,
+            Min: scaling.Min,
+            Max: scaling.Max);
+    }
+
+    // A min above the max leaves no value that could be set, and a limit that isn't a number (or
+    // is infinity) can't be kept to, so the definition must be wrong. The table is left out,
+    // with the reason, rather than guess which limit is meant.
+    private static void CheckLimits(double? min, double? max)
+    {
+        if (min is double minimum && !double.IsFinite(minimum))
+        {
+            throw new FormatException(string.Create(CultureInfo.InvariantCulture,
+                $"its scaling's min ({minimum}) isn't a number RomTrace can keep to."));
+        }
+        if (max is double maximum && !double.IsFinite(maximum))
+        {
+            throw new FormatException(string.Create(CultureInfo.InvariantCulture,
+                $"its scaling's max ({maximum}) isn't a number RomTrace can keep to."));
+        }
+        if (min is double smallest && max is double largest && smallest > largest)
+        {
+            throw new FormatException(string.Create(CultureInfo.InvariantCulture,
+                $"its scaling's min ({smallest}) is more than its max ({largest})."));
+        }
     }
 
     // Throws FormatException if the formula can't be worked out. The answer itself doesn't matter.

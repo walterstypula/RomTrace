@@ -403,4 +403,29 @@ public sealed class RomDefinitionFinderTests : IDisposable
 
         Assert.False(RomDefinitionFinder.IsThisRom(romId, new byte[1024]));
     }
+
+    // A found definition made of these ROMs, the ROM's own first, as the chain has them.
+    private static FoundDefinition FoundWithChain(params DefinitionRom[] chain) =>
+        new("made-up.json", chain, AlsoMatching: [], Format: "RomTrace JSON", Unreadable: []);
+
+    [Fact]
+    public void ChecksumModule_TheRomsOwn_WinsOverItsBases()
+    {
+        FoundDefinition found = FoundWithChain(
+            new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADE0001", ChecksumModule = " ownsum " } },
+            new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEBASE", ChecksumModule = "basesum" } });
+
+        Assert.Equal("ownsum", found.ChecksumModule);
+    }
+
+    [Fact]
+    public void ChecksumModule_WhenTheRomHasNone_IsTheFirstBasesThatHasOne()
+    {
+        FoundDefinition found = FoundWithChain(
+            new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADE0001", ChecksumModule = "  " } },
+            new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEMID" } },
+            new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEBASE", ChecksumModule = "basesum" } });
+
+        Assert.Equal("basesum", found.ChecksumModule);
+    }
 }

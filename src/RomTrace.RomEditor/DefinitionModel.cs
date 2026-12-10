@@ -32,6 +32,10 @@ public sealed record DefinitionRomId
     public string? Transmission { get; init; }
     public string? FileSize { get; init; }
     public string? MemModel { get; init; }  // the ECU's processor, like "SH7058"
+
+    // The name of the code that fixes this ROM's checksums in the flashing tool, like
+    // "subarudbw". Some definitions give this instead of saying where the checksum table is.
+    public string? ChecksumModule { get; init; }
 }
 
 /// <summary>
@@ -64,6 +68,11 @@ public sealed record DefinitionScaling
     public string? Format { get; init; }
     public double? FineIncrement { get; init; }
     public double? CoarseIncrement { get; init; }
+
+    // The smallest and largest value the definition allows, in the scaling's units. Either can
+    // be left out. Older definition files have neither, and are read as before.
+    public double? Min { get; init; }
+    public double? Max { get; init; }
 }
 
 public sealed record DefinitionState

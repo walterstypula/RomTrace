@@ -309,7 +309,7 @@ public sealed class CombinedCopySessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Sample Total", Part: "cells", Indexes: [5], CombinedNumber: CombinedNumber));
 
         Assert.Null(LastError);
-        Assert.Equal("From other.bin: Changed 1 value. Only Sample Timing was changed; the totals match at IAM 1. 1 went as far as the ROM can store, and no further.",
+        Assert.Equal("From other.bin: Changed 1 value. Only Sample Timing was changed; the totals match at IAM 1. 1 went as far as the ROM can store or the definition allows, and no further.",
             LastState.Status);
         Assert.Equal("117.5", (await CellsOfAsync("Sample Timing"))[5]);
     }

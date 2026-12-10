@@ -195,7 +195,9 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
      the table lists the keys.
 
    A value is stored as a whole number of steps, so it becomes the nearest one the ROM can
-   hold, and never goes beyond what it can store. Each number is drawn in a colour from blue
+   hold, and never goes beyond what it can store, or past the smallest or largest value the
+   definition allows when it gives them. A value the ROM already has past those is left as
+   it is until you move it, and never moved further out. Each number is drawn in a colour from blue
    (the table's lowest) to red (its highest), and each axis the same way. Changed values
    are bold, with a mark in the corner; hover over one to see what it was. Picked values are
    shown in plain text, on a coloured background. Each axis has its name and units above it, or
@@ -211,7 +213,10 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
    window. It suggests a name next to the ROM you opened. It never overwrites a file, so the
    one you opened stays as it was. After saving, Undo starts again from the saved file.
    Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum (the definition's
-   memModel says which kind it is), so your flashing tool must.
+   memModel says which kind it is), so your flashing tool must. Nor does it when a ROM's
+   definition doesn't say where the checksum table is (it never guesses): opening and saving
+   the ROM say so, and your flashing tool must fix them. Checksums turned off in the ROM
+   aren't fixed either, and opening and saving say that too.
    Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by
    RomTrace yet.
 
@@ -267,6 +272,9 @@ to copy cells:
 - **Exactly** copies each value to the same place, and a whole table takes the other axes too.
   Only for tables of the same size.
 
+Copied values are the other ROM's exactly, even past the smallest or largest value the
+definition allows.
+
 Tables in the **Combined** category, at the top of the list, are what the ECU really uses,
 worked out from a base table and other tables put together with it. Built in are Subaru's total
 timing, cruise and non-cruise: base timing + the knock correction advance × IAM. Each other
@@ -276,7 +284,8 @@ follows none, has the same name), and their units must match. Change a combined 
 like any other: the base table changes so the total is what you typed, and the other tables
 stay as they are. The status says which table changed, and the typed values it was worked out
 at. A cell where another table multiplies by less than 0.1 can't be changed that way, as it
-would take a huge base value; the status says how many. Tables stored in the same place in the
+would take a huge base value; the status says how many. A definition's smallest and largest
+values apply to each of its tables' own values, not to the total shown. Tables stored in the same place in the
 ROM can't be combined. Its axes are the base table's, changed there. It's compared with the
 other ROM's combined table of the same name, worked out at the same typed values. Copying its
 cells from the other ROM changes only this ROM's base table, so each total is theirs at the
@@ -662,7 +671,7 @@ and whether RomRaider rounded the typed value to another stored value.
 | `OpenTableTrace.cs`         | Follows the car across the open table, on the reader's thread.       |
 | `TableMessages.cs`          | Builds the message for the table being shown.                        |
 | `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |
-| `RomDefinitionFile.cs`      | A definition, from any format, as records.                           |
+| `DefinitionModel.cs`        | A definition, from any format, as records.                           |
 | `IRomDefinitionFormat.cs`   | What each format of definition file can do: say which files are its own, list their ROMs, read one. |
 | `DefinitionChain.cs`        | Follows a ROM's definition to the ones it's based on.                |
 | `RomDefinitionFinder.cs`    | Finds the definition whose ID is in the ROM, in any of the formats, and the ones it's based on. |

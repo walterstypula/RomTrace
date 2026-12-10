@@ -154,7 +154,9 @@ A shortened example, converted from the test file:
 
 **Scaling** (`<scaling>`): `name`, `units`, `expression` (stored number `x` to value),
 `toByte` (`to_byte`: value `x` back to the stored number), `format` (e.g. `"0.00"`), all
-strings; `fineIncrement` and `coarseIncrement`, numbers.
+strings; `fineIncrement` and `coarseIncrement`, numbers. A scaling may also have `min` and
+`max`, numbers: the smallest and largest value RomTrace lets a value be set to. This tool
+doesn't write them.
 
 ### Changes to the format
 

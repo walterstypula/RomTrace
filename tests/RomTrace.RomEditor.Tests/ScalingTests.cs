@@ -34,4 +34,41 @@ public class ScalingTests
         Assert.False(scaling.CanConvertBack);
         Assert.Throws<InvalidOperationException>(() => scaling.ToStored(1));
     }
+
+    [Theory]
+    [InlineData(-5.0, false)]
+    [InlineData(14.7, false)]
+    [InlineData(-5.1, true)]
+    [InlineData(14.8, true)]
+    public void IsPastLimits_GoesByMinAndMax(double value, bool past)
+    {
+        var scaling = new Scaling("AFR", "x", "x", "0.0", 0.1, 1, Min: -5, Max: 14.7);
+
+        Assert.Equal(past, scaling.IsPastLimits(value));
+    }
+
+    [Fact]
+    public void IsPastLimits_AValueAHairPastALimit_AsAFloatGivesIt_CountsAsAtTheLimit()
+    {
+        var scaling = new Scaling("AFR", "x", "x", "0.0", 0.1, 1, Max: 14.7);
+
+        Assert.False(scaling.IsPastLimits(14.7 + 1e-7));
+    }
+
+    [Fact]
+    public void IsPastLimits_WithNoLimits_IsNeverTrue()
+    {
+        var scaling = new Scaling("", "x", "x", "0", 1, 10);
+
+        Assert.False(scaling.IsPastLimits(double.MaxValue));
+        Assert.False(scaling.IsPastLimits(double.MinValue));
+    }
+
+    [Fact]
+    public void IsPastLimits_NotANumber_IsPastThem_WhenThereAreAny()
+    {
+        Assert.True(new Scaling("", "x", "x", "0", 1, 10, Max: 5).IsPastLimits(double.NaN));
+        Assert.True(new Scaling("", "x", "x", "0", 1, 10, Min: 5).IsPastLimits(double.NaN));
+        Assert.False(new Scaling("", "x", "x", "0", 1, 10).IsPastLimits(double.NaN));
+    }
 }

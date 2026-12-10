@@ -17,6 +17,9 @@ namespace RomTrace.RomEditor;
 /// </list>
 /// A combined table is copied by its totals: only its base table changes, so that each total
 /// is the other ROM's, with the other parts as they are and at the values typed in.
+///
+/// Copies don't keep to the definition's min and max: the user asked for the other ROM's
+/// values, so they're copied exactly, even where they're past those limits.
 /// </remarks>
 public static class TableCopier
 {
@@ -187,7 +190,7 @@ public static class TableCopier
             {
                 throw new InvalidOperationException("The tables are different sizes, so the values can't be copied one for one.");
             }
-            return ValueEditor.Plan(rom, myCells, indexes, (index, current) => theirValues[index], shownAs: shownAs);
+            return ValueEditor.Plan(rom, myCells, indexes, (index, current) => theirValues[index], shownAs: shownAs, applyLimits: false);
         }
 
         // Where each column and row of this table falls in the other one, counted in its cells.
@@ -195,7 +198,7 @@ public static class TableCopier
         List<double> rows = PlacesAlong(rom, mine.YAxis, mine.SizeY, otherRom, theirs.YAxis, theirs.SizeY);
         return ValueEditor.Plan(rom, myCells, indexes, (index, current) =>
             TableInterpolation.ValueAt(theirValues, theirs.SizeX, theirs.SizeY, columns[index % mine.SizeX], rows[index / mine.SizeX]),
-            shownAs: shownAs);
+            shownAs: shownAs, applyLimits: false);
     }
 
     private static PlannedChange PlanAxis(RomImage rom, Axis? mine, IReadOnlyList<int> indexes, RomImage otherRom, Axis? theirs)
@@ -210,7 +213,7 @@ public static class TableCopier
         }
 
         List<double> values = otherRom.ReadAllValues(theirValues);
-        return ValueEditor.Plan(rom, myValues, indexes, (index, current) => values[index]);
+        return ValueEditor.Plan(rom, myValues, indexes, (index, current) => values[index], applyLimits: false);
     }
 
     private static Axis? AxisOf(TableDefinition table, string part) => part switch

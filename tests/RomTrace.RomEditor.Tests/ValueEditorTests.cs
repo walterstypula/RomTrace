@@ -333,4 +333,241 @@ public sealed class ValueEditorTests : IDisposable
     {
         Assert.Throws<InvalidOperationException>(() => ValueEditor.SetSwitch(_rom, _rom.FindTable("Checksum Fix")!, "on"));
     }
+
+    // A made-up ROM with one row of two uint8 values, stored as first and second (10 unless
+    // given), with the scaling's formulas and limits given.
+    private static (RomImage Rom, StoredValues Values) RomWithLimits(string expression, string toByte, double? min, double? max,
+        byte first = 10, byte second = 10)
+    {
+        var definition = new DefinitionRom
+        {
+            Tables =
+            [
+                new DefinitionTable
+                {
+                    Type = "2D",
+                    Name = "Limited",
+                    StorageAddress = "0",
+                    SizeY = 2,
+                    Scalings = [new DefinitionScaling { Expression = expression, ToByte = toByte, FineIncrement = 1, CoarseIncrement = 5, Min = min, Max = max }],
+                },
+            ],
+        };
+        byte[] bytes = new byte[16];
+        bytes[0] = first;
+        bytes[1] = second;
+        var rom = new RomImage("limited.bin", bytes, TableResolver.Resolve([definition], bytes.Length).Tables);
+        return (rom, rom.FindTable("Limited")!.Cells!);
+    }
+
+    [Fact]
+    public void AValuePastTheDefinitionsMaxOrMin_IsKeptAtIt_AndCountedAsClamped()
+    {
+        // x*0.5 in a uint8 could go from 0 to 127.5; the definition allows only 2 to 10.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 2, max: 10);
+
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [0], 50));
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [1], 0));
+
+        Assert.Equal(10, rom.ReadValue(values, 0));
+        Assert.Equal(2, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void AValueInsideTheDefinitionsLimits_IsNotCountedAsClamped()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 2, max: 10);
+
+        Assert.Equal(new EditResult(Changed: 2), ValueEditor.Set(rom, values, [0, 1], 10));
+    }
+
+    [Fact]
+    public void AMaxBetweenTwoStoredSteps_IsNeverGonePast()
+    {
+        // In steps of 0.35, the nearest to 10 is 10.15 (stored 29), which is past the max, so
+        // the step below it, 9.8 (stored 28), is used.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.35", "x/0.35", min: null, max: 10);
+
+        EditResult result = ValueEditor.Set(rom, values, [0], 20);
+
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), result);
+        Assert.Equal(28, rom.ReadStored(values, 0));
+    }
+
+    [Fact]
+    public void Stepping_AValueAtTheMax_LeavesItThere()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 5);
+
+        EditResult result = ValueEditor.Step(rom, values, [0], steps: 1, coarse: false);
+
+        Assert.Equal(new EditResult(Changed: 0, Clamped: 1), result);
+        Assert.Equal(5, rom.ReadValue(values, 0));
+    }
+
+    [Fact]
+    public void MultiplyBy_AndAdd_PastTheLimits_AreKeptInside()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 2, max: 10);
+
+        Assert.Equal(2, ValueEditor.MultiplyBy(rom, values, [0, 1], 0.01).Clamped);
+        Assert.Equal(2, rom.ReadValue(values, 0));
+        Assert.Equal(2, ValueEditor.Add(rom, values, [0, 1], 100).Clamped);
+        Assert.Equal(10, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void AMinEqualToTheMax_HoldsEveryValueThere()
+    {
+        // Stored 8 shows as 4, so the cells start at the limit.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 4, max: 4, first: 8, second: 8);
+
+        ValueEditor.Set(rom, values, [0], 9);
+        ValueEditor.Set(rom, values, [1], 0);
+
+        Assert.Equal(4, rom.ReadValue(values, 0));
+        Assert.Equal(4, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void ACellWhoseValueIsntANumber_WithLimitsCloserThanOneStep_IsLeftAsItWas_AndCountedApart()
+    {
+        // No stored number gives a value between 10.2 and 10.3 in steps of 0.35 (10.15 and 10.5
+        // are either side). The formula makes stored 10 not a number, so the cell has no value
+        // of its own that could count as inside.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.35*(x-10)/(x-10)", "x/0.35", min: 10.2, max: 10.3);
+
+        EditResult result = ValueEditor.Set(rom, values, [0], 50);
+
+        Assert.Equal(new EditResult(Changed: 0, NotKeptInsideLimits: 1), result);
+        Assert.Equal(10, rom.ReadStored(values, 0));
+        Assert.False(rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void ValuesAlreadyPastTheLimits_AreLeftAlone_ByOpeningAndByEditsThatDontMoveThem()
+    {
+        // Stored 10 shows as 5, past the max of 3.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 3);
+
+        Assert.Equal(5, rom.ReadValue(values, 0));
+        Assert.False(rom.HasUnsavedChanges);
+
+        Assert.Equal(new EditResult(Changed: 0), ValueEditor.Add(rom, values, [0, 1], 0));
+        Assert.Equal(new EditResult(Changed: 0), ValueEditor.Paste(rom, values, width: 2, firstIndex: 0, [["5", "5"]]));
+        Assert.False(rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void MultiplyingBy1_ACellPastTheMax_LeavesItsBytesAsTheyWere()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 3);
+
+        EditResult result = ValueEditor.MultiplyBy(rom, values, [0, 1], 1);
+
+        Assert.Equal(new EditResult(Changed: 0), result);
+        Assert.Equal(10, rom.ReadStored(values, 0));
+        Assert.False(rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Stepping_ACellPastTheMax_CanMoveItBackInwards_ButNotFurtherOut()
+    {
+        // Stored 240 shows as 120, past the max of 100.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 100, first: 240, second: 240);
+
+        Assert.Equal(new EditResult(Changed: 1), ValueEditor.Step(rom, values, [0], steps: -1, coarse: false));
+        Assert.Equal(119, rom.ReadValue(values, 0));
+
+        Assert.Equal(new EditResult(Changed: 0, Clamped: 1), ValueEditor.Step(rom, values, [1], steps: 1, coarse: false));
+        Assert.Equal(120, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void TypingPastTheMax_StopsAtTheCellsOwnValue_IfItWasAlreadyPastIt_OrElseAtTheMax()
+    {
+        // The first shows as 120, past the max of 100; the second as 50, inside it.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 100, first: 240, second: 100);
+
+        EditResult result = ValueEditor.Set(rom, values, [0, 1], 150);
+
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 2), result);
+        Assert.Equal(120, rom.ReadValue(values, 0));
+        Assert.Equal(100, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void CopyingFromACompareRom_CopiesValuesPastTheLimits_Exactly()
+    {
+        // Mine shows 1 and 1; the other ROM has 10 (past the max of 3) and 2.
+        (RomImage rom, _) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 3, first: 2, second: 2);
+        (RomImage otherRom, _) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 3, first: 20, second: 4);
+        var other = new ComparedRom(otherRom, "other.bin", "MADE0001", "a made-up car");
+        TableDefinition mine = rom.FindTable("Limited")!;
+        TableDefinition theirs = otherRom.FindTable("Limited")!;
+
+        EditResult result = TableCopier.CopyTable(rom, mine, other, theirs, interpolate: false);
+
+        Assert.Equal(new EditResult(Changed: 2), result);
+        Assert.Equal(new byte[] { 20, 4 }, rom.ReadBytes(0, 2));
+
+        rom.Undo();
+        TableCopier.CopySelection(rom, mine, "cells", [0], other, theirs, interpolate: false);
+        Assert.Equal(new byte[] { 20, 2 }, rom.ReadBytes(0, 2));
+    }
+
+    [Fact]
+    public void Limits_OnAFloatTable_KeepItsValuesInside()
+    {
+        StorageType storage = StorageType.Parse("float", "big");
+        var values = new StoredValues(0, 2, storage, new Scaling("AFR", "x", "x", "0.00", 0.1, 1, Min: 10, Max: 14.7));
+        byte[] bytes = new byte[8];
+        storage.ToBytes(12).CopyTo(bytes, 0);
+        storage.ToBytes(12).CopyTo(bytes, 4);
+        var rom = new RomImage("floats.bin", bytes, []);
+
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [0], 20));
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [1], 3));
+
+        Assert.Equal(14.7, rom.ReadValue(values, 0), precision: 5);
+        Assert.Equal(10, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void Limits_OnAnAxis_KeepItsValuesInside()
+    {
+        // An axis of three uint8 values, 0 to 255, which the definition allows only 20 to 200.
+        var axisValues = new StoredValues(0, 3, StorageType.Parse("uint8", "big"), new Scaling("kph", "x", "x", "0", 1, 10, Min: 20, Max: 200));
+        var rom = new RomImage("axis.bin", [50, 100, 150, 0], []);
+
+        EditResult result = ValueEditor.Add(rom, axisValues, [0, 1, 2], 100);
+
+        Assert.Equal(new EditResult(Changed: 3, Clamped: 1), result);
+        Assert.Equal(new List<double> { 150, 200, 200 }, rom.ReadAllValues(axisValues));
+    }
+
+    [Fact]
+    public void ALimitThatCantBeStored_ChangesNothing_AndSaysItsTheDefinitionsLimit()
+    {
+        // The formula back to a stored number isn't a number at 10, the max.
+        (RomImage rom, StoredValues values) = RomWithLimits("x", "x+0/(x-10)", min: null, max: 10, first: 4, second: 4);
+
+        var ex = Assert.Throws<ArgumentException>(() => ValueEditor.Set(rom, values, [0], 50));
+
+        Assert.Equal("The definition's max can't be stored in this table, so nothing was changed.", ex.Message);
+        Assert.False(rom.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void Limits_WhereABiggerStoredNumberIsASmallerValue_StillKeepTheValueInside()
+    {
+        // value = 100 - stored, so the largest value has the smallest stored number.
+        (RomImage rom, StoredValues values) = RomWithLimits("100-x", "100-x", min: 80, max: 95);
+
+        ValueEditor.Set(rom, values, [0], 99);
+        ValueEditor.Set(rom, values, [1], 50);
+
+        Assert.Equal(95, rom.ReadValue(values, 0));
+        Assert.Equal(80, rom.ReadValue(values, 1));
+    }
 }

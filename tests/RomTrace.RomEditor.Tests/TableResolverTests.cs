@@ -213,6 +213,53 @@ public sealed class TableResolverTests : IDisposable
         Assert.Equal(["1st", "2nd"], axis.Labels);
     }
 
+    // A made-up ROM with one row of two values, whose scaling has these limits.
+    private static DefinitionRom RomWithScalingLimits(double? min, double? max) => new()
+    {
+        Tables =
+        [
+            new DefinitionTable
+            {
+                Type = "2D",
+                Name = "Limited",
+                StorageAddress = "0",
+                SizeY = 2,
+                Scalings = [new DefinitionScaling { Units = "kPa", Expression = "x", ToByte = "x", Min = min, Max = max }],
+            },
+        ],
+    };
+
+    [Fact]
+    public void AScalingsMinAndMax_GoWithTheTable()
+    {
+        ResolvedTables resolved = TableResolver.Resolve([RomWithScalingLimits(min: -5, max: 120)], fileLength: 16);
+
+        Scaling scaling = resolved.Tables.Single().Cells!.Scaling;
+        Assert.Equal(-5, scaling.Min);
+        Assert.Equal(120, scaling.Max);
+    }
+
+    [Fact]
+    public void AScalingWhoseMinIsMoreThanItsMax_LeavesTheTableOut()
+    {
+        ResolvedTables resolved = TableResolver.Resolve([RomWithScalingLimits(min: 10, max: 2)], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Limited: its scaling's min (10) is more than its max (2)."], resolved.LeftOut);
+    }
+
+    [Theory]
+    [InlineData(double.NaN, null, "Limited: its scaling's min (NaN) isn't a number RomTrace can keep to.")]
+    [InlineData(null, double.PositiveInfinity, "Limited: its scaling's max (Infinity) isn't a number RomTrace can keep to.")]
+    [InlineData(double.NegativeInfinity, 5.0, "Limited: its scaling's min (-Infinity) isn't a number RomTrace can keep to.")]
+    public void AScalingWhoseMinOrMaxIsntAFiniteNumber_LeavesTheTableOut(double? min, double? max, string why)
+    {
+        ResolvedTables resolved = TableResolver.Resolve([RomWithScalingLimits(min, max)], fileLength: 16);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal([why], resolved.LeftOut);
+    }
+
     [Fact]
     public void AnAxisWhoseElementsDontMatchTheTable_LeavesTheTableOut()
     {

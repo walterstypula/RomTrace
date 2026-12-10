@@ -196,4 +196,37 @@ public sealed class JsonDefinitionFormatTests : IDisposable
         var ex = Assert.Throws<RomDefinitionException>(() => _json.LoadChain(file, "MADE0001", NoOtherFile));
         Assert.StartsWith($"Couldn't read {file}", ex.Message);
     }
+
+    [Fact]
+    public void LoadChain_ReadsTheChecksumModule_AndAScalingsMinAndMax_InFormatVersion1()
+    {
+        // Both were added to version 1 without changing it, so an older file still reads.
+        string file = WriteFile("limits.json", """
+            { "formatVersion": 1, "roms": [ {
+              "romId": { "xmlId": "MADE0001", "checksumModule": "madeupsum" },
+              "tables": [ { "name": "Made Limit", "scalings": [ { "units": "kPa", "min": -5.5, "max": 120 } ] } ]
+            } ] }
+            """);
+
+        DefinitionRom rom = Assert.Single(_json.LoadChain(file, "MADE0001", NoOtherFile));
+
+        Assert.Equal("madeupsum", rom.RomId!.ChecksumModule);
+        DefinitionScaling scaling = Assert.Single(rom.Tables[0].Scalings!);
+        Assert.Equal(-5.5, scaling.Min);
+        Assert.Equal(120, scaling.Max);
+    }
+
+    [Fact]
+    public void LoadChain_AScalingWithoutMinOrMax_HasNeither()
+    {
+        string file = WriteFile("nolimits.json", """
+            { "roms": [ { "romId": { "xmlId": "MADE0001" }, "tables": [ { "name": "Made", "scalings": [ { "units": "kPa" } ] } ] } ] }
+            """);
+
+        DefinitionRom rom = Assert.Single(_json.LoadChain(file, "MADE0001", NoOtherFile));
+
+        Assert.Null(rom.RomId!.ChecksumModule);
+        Assert.Null(rom.Tables[0].Scalings![0].Min);
+        Assert.Null(rom.Tables[0].Scalings![0].Max);
+    }
 }

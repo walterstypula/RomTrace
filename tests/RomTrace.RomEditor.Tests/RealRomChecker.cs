@@ -377,7 +377,7 @@ public sealed class RealRomChecker
         {
             FoundDefinition found = _finder.Find(_definitionFolder, bytes);
             ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-            rom = new RomImage(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind);
+            rom = new RomImage(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind, found.ChecksumModule);
         }
         catch (RomDefinitionException)
         {
