@@ -1,0 +1,81 @@
+{
+  "formatVersion": 1,
+  "roms": [
+    {
+      "base": "SAMEBASE",
+      "romId": { "xmlId": "SAME0001", "internalIdAddress": "10", "internalIdString": "SAME0001", "memModel": "SH7058" },
+      "tables": [
+        {
+          "name": "Base Timing Primary Cruise",
+          "storageAddress": "0x100",
+          "tables": [
+            { "type": "X Axis", "storageAddress": "0x80" },
+            { "type": "Y Axis", "storageAddress": "0x90" }
+          ]
+        },
+        {
+          "name": "Knock Correction Advance Max Cruise",
+          "storageAddress": "0x120",
+          "tables": [
+            { "type": "X Axis", "storageAddress": "0xA0" },
+            { "type": "Y Axis", "storageAddress": "0xB0" }
+          ]
+        },
+        {
+          "name": "Same Limit",
+          "storageAddress": "0x200",
+          "tables": [{ "type": "Y Axis", "storageAddress": "0x210" }]
+        },
+        { "name": "Same Value", "storageAddress": "0x220" },
+        { "name": "Same Switch", "storageAddress": "0x240" }
+      ]
+    },
+    {
+      "romId": { "xmlId": "SAMEBASE", "memModel": "SH7058", "checksumModule": "samesum" },
+      "tables": [
+        {
+          "type": "3D", "name": "Base Timing Primary Cruise", "category": "Same Timing",
+          "storageType": "uint8", "endian": "big", "sizeX": 3, "sizeY": 2,
+          "scalings": [{ "units": "degrees", "expression": "x*0.5-10", "toByte": "(x+10)/0.5", "format": "0.0",
+                         "fineIncrement": 0.5, "coarseIncrement": 5, "min": -10, "max": 50 }],
+          "description": "Made-up timing.",
+          "tables": [
+            { "type": "X Axis", "name": "Engine Load", "storageType": "float", "endian": "big",
+              "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00", "fineIncrement": 0.01, "coarseIncrement": 0.1 }] },
+            { "type": "Y Axis", "name": "Engine Speed", "storageType": "uint16", "endian": "big",
+              "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "0", "fineIncrement": 50, "coarseIncrement": 500 }] }
+          ]
+        },
+        {
+          "type": "3D", "name": "Knock Correction Advance Max Cruise", "category": "Same Timing",
+          "storageType": "uint8", "endian": "big", "sizeX": 2, "sizeY": 2,
+          "scalings": [{ "units": "degrees", "expression": "x*0.25", "toByte": "x/0.25", "format": "0.00", "fineIncrement": 0.25, "coarseIncrement": 2.5 }],
+          "tables": [
+            { "type": "X Axis", "name": "Engine Load", "storageType": "float", "endian": "big",
+              "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00", "fineIncrement": 0.01, "coarseIncrement": 0.1 }] },
+            { "type": "Y Axis", "name": "Engine Speed", "storageType": "uint16", "endian": "big",
+              "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "0", "fineIncrement": 50, "coarseIncrement": 500 }] }
+          ]
+        },
+        {
+          "type": "2D", "name": "Same Limit", "category": "Same Limits",
+          "storageType": "int16", "endian": "little", "sizeY": 2,
+          "scalings": [{ "units": "kPa", "expression": "x/10", "toByte": "x*10", "format": "0.0", "fineIncrement": 0.1, "coarseIncrement": 1 }],
+          "tables": [
+            { "type": "Y Axis", "name": "Same Step", "storageType": "uint8", "endian": "big",
+              "scalings": [{ "units": "step", "expression": "x", "toByte": "x", "format": "0", "fineIncrement": 1, "coarseIncrement": 10 }] }
+          ]
+        },
+        {
+          "type": "2D", "name": "Same Value", "category": "Same Limits",
+          "storageType": "uint16", "endian": "big", "sizeY": 1,
+          "scalings": [{ "units": "count", "expression": "x", "toByte": "x", "format": "0", "fineIncrement": 1, "coarseIncrement": 10 }]
+        },
+        {
+          "type": "Switch", "name": "Same Switch", "category": "Same Switches", "sizeY": 2,
+          "states": [{ "name": "on", "data": "00 01" }, { "name": "off", "data": "00 00" }]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The made-up base the made-up ROM includes. Nothing here is real. -->
+<rom>
+  <romid>
+    <xmlid>SAMEBASE</xmlid>
+    <memmodel>SH7058</memmodel>
+    <checksummodule>samesum</checksummodule>
+  </romid>
+  <scaling name="SameTiming" units="degrees" toexpr="x*0.5-10" frexpr="(x+10)/0.5" format="%.1f" min="-10" max="50" inc="0.5" storagetype="uint8" endian="big" />
+  <scaling name="SameKnock" units="degrees" toexpr="x*0.25" frexpr="x/0.25" format="%.2f" inc="0.25" storagetype="uint8" endian="big" />
+  <scaling name="SameLoad" units="g/rev" toexpr="x" frexpr="x" format="%.2f" inc="0.01" storagetype="float" endian="big" />
+  <scaling name="SameSpeed" units="rpm" toexpr="x*2" frexpr="x/2" format="%d" inc="50" storagetype="uint16" endian="big" />
+  <scaling name="SameLimit" units="kPa" toexpr="x/10" frexpr="x*10" format="%.1f" inc="0.1" storagetype="int16" endian="little" />
+  <scaling name="SameStep" units="step" toexpr="x" frexpr="x" format="%d" inc="1" storagetype="uint8" endian="big" />
+  <scaling name="SameCount" units="count" toexpr="x" frexpr="x" format="%d" inc="1" storagetype="uint16" endian="big" />
+  <scaling name="SameOnOff" storagetype="bloblist">
+    <data name="on" value="0001" />
+    <data name="off" value="0000" />
+  </scaling>
+  <table name="Base Timing Primary Cruise" category="Same Timing" type="3D" scaling="SameTiming">
+    <description>Made-up timing.</description>
+    <table name="Engine Load" type="X Axis" elements="3" scaling="SameLoad" />
+    <table name="Engine Speed" type="Y Axis" elements="2" scaling="SameSpeed" />
+  </table>
+  <table name="Knock Correction Advance Max Cruise" category="Same Timing" type="3D" scaling="SameKnock">
+    <table name="Engine Load" type="X Axis" elements="2" scaling="SameLoad" />
+    <table name="Engine Speed" type="Y Axis" elements="2" scaling="SameSpeed" />
+  </table>
+  <table name="Same Limit" category="Same Limits" type="2D" scaling="SameLimit">
+    <table name="Same Step" type="Y Axis" elements="2" scaling="SameStep" />
+  </table>
+  <table name="Same Value" category="Same Limits" type="1D" scaling="SameCount" />
+  <table name="Same Switch" category="Same Switches" type="1D" scaling="SameOnOff" />
+</rom>

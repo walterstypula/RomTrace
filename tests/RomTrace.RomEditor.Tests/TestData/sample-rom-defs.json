@@ -103,7 +103,7 @@
         },
         { "type": "Switch", "name": "Sample Switch", "category": "Switches", "sizeY": 2,
           "states": [{ "name": "on", "data": "00 01" }, { "name": "off", "data": "00 00" }] },
-        { "type": "1D", "name": "Bad Table" },
+        { "type": "4D", "name": "Bad Table" },
         { "type": "2D", "name": "Bad Formula", "sizeY": 1,
           "scalings": [{ "units": "count", "expression": "x*y", "toByte": "x", "format": "0" }] },
         { "type": "2D", "name": "Sample Read Only", "sizeY": 1,

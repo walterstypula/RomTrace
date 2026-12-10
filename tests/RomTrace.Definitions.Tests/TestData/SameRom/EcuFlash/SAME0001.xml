@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up ROM, the same one as in the other two formats' folders. Nothing here is real. -->
+<rom>
+  <romid>
+    <xmlid>SAME0001</xmlid>
+    <internalidaddress>10</internalidaddress>
+    <internalidstring>SAME0001</internalidstring>
+    <memmodel>SH7058</memmodel>
+  </romid>
+  <include>SAMEBASE</include>
+  <table name="Base Timing Primary Cruise" address="100">
+    <table name="X" address="80" />
+    <table name="Y" address="90" />
+  </table>
+  <table name="Knock Correction Advance Max Cruise" address="120">
+    <table name="X" address="a0" />
+    <table name="Y" address="b0" />
+  </table>
+  <table name="Same Limit" address="200">
+    <table name="Y" address="210" />
+  </table>
+  <table name="Same Value" address="220" />
+  <table name="Same Switch" address="240" />
+</rom>

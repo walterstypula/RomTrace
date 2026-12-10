@@ -444,6 +444,222 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         Assert.Equal(["Made: line 5 of badlimit.xml: max=\"lots\" isn't a number."], resolved.LeftOut);
     }
 
+    [Theory]
+    [InlineData("1D")]
+    [InlineData(" 1d ")]
+    public void LoadChain_A1DTable_IsOneValue_WithItsScaling_AndAChangeSavesItsBytes(string type)
+    {
+        string file = WriteFile("onevalue.xml", $"""
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="{type}" name="Made Value" storageaddress="0x20" storagetype="uint16" endian="big">
+                  <scaling units="made" expression="x/10" to_byte="x*10" format="0.0" max="100" />
+                </table>
+              </rom>
+            </roms>
+            """);
+        byte[] image = new byte[1024];
+        image[0x21] = 150;
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+        var rom = new RomImage("made.bin", image, resolved.Tables);
+        TableDefinition table = Assert.Single(resolved.Tables);
+
+        Assert.Empty(resolved.LeftOut);
+        Assert.Equal(TableKind.Table2D, table.Kind);
+        Assert.Null(table.XAxis);
+        Assert.Equal(1, table.Cells!.Count);
+        Assert.Equal(("made", "x/10", 100.0), (table.Cells.Scaling.Units, table.Cells.Scaling.Expression, table.Cells.Scaling.Max));
+        Assert.Equal(15, rom.ReadValue(table.Cells, 0));
+
+        ValueEditor.Set(rom, table.Cells, [0], 30);
+        string saved = Path.Combine(_folder, "saved.bin");
+        rom.SaveAs(saved);
+
+        byte[] expected = (byte[])image.Clone();
+        expected[0x20] = 0x01;
+        expected[0x21] = 0x2C;
+        Assert.Equal(expected, File.ReadAllBytes(saved));
+    }
+
+    [Theory]
+    [InlineData("sizey=\"4\"", "")]
+    [InlineData("sizex=\"2\"", "")]
+    [InlineData("", "<table type=\"Y Axis\" name=\"Made Step\" storageaddress=\"0x40\" />")]
+    public void LoadChain_A1DTableWithMoreThanOneValue_IsLeftOut(string size, string axis)
+    {
+        // How its values would be laid out could only be guessed, and a wrong guess saves the
+        // wrong bytes, so it isn't shown; the rest of the ROM still opens.
+        string file = WriteFile("manyvalues.xml", $"""
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made" storageaddress="0" {size}>{axis}</table>
+                <table type="1D" name="Made Fine" storageaddress="8" sizey="1" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal([OneValueProblem("Made")], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_ARomGivingItsBases1DTableASize_IsLeftOut()
+    {
+        // Neither table says it has more than one value on its own: only the two merged do.
+        string file = WriteFile("sized1d.xml", """
+            <roms>
+              <rom base="MADEBASE">
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table name="Made Value" storageaddress="0x30" sizey="4" />
+              </rom>
+              <rom>
+                <romid><xmlid>MADEBASE</xmlid></romid>
+                <table type="1D" name="Made Value" storageaddress="0x20" storagetype="uint8">
+                  <scaling units="made" expression="x" to_byte="x" />
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal([OneValueProblem("Made Value")], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_ARomMakingItsBases3DTableA1DTable_IsLeftOut()
+    {
+        // The merged table keeps the base's sizes and axes, so it isn't one value.
+        string file = WriteFile("made1d.xml", """
+            <roms>
+              <rom base="MADEBASE">
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made Grid" storageaddress="0x30" />
+              </rom>
+              <rom>
+                <romid><xmlid>MADEBASE</xmlid></romid>
+                <table type="3D" name="Made Grid" storageaddress="0x20" storagetype="uint8" sizex="2" sizey="2">
+                  <scaling units="made" expression="x" to_byte="x" />
+                  <table type="X Axis" name="Made Load" storageaddress="0x40" storagetype="uint8">
+                    <scaling units="load" expression="x" to_byte="x" />
+                  </table>
+                  <table type="Y Axis" name="Made Speed" storageaddress="0x50" storagetype="uint8">
+                    <scaling units="rpm" expression="x" to_byte="x" />
+                  </table>
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal([OneValueProblem("Made Grid")], resolved.LeftOut);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" sizey=\"1\"")]
+    public void LoadChain_ARomMakingItsBasesSwitchA1DTable_IsLeftOut(string size)
+    {
+        // Opened as one value, the switch's bytes would be shown and changed as a raw number.
+        string file = WriteFile("switch1d.xml", $"""
+            <roms>
+              <rom base="MADEBASE">
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made Switch" storageaddress="0x30" />
+              </rom>
+              <rom>
+                <romid><xmlid>MADEBASE</xmlid></romid>
+                <table type="Switch" name="Made Switch" storageaddress="0x20"{size}>
+                  <state name="on" data="01" />
+                  <state name="off" data="00" />
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal([OneValueProblem("Made Switch")], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_A1DTableWithASizeOfZero_IsLeftOut_AsASizeThatDoesntMakeSense()
+    {
+        string file = WriteFile("zero1d.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made" storageaddress="0" sizey="0" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Made: a size of 0 doesn't make sense."], resolved.LeftOut);
+    }
+
+    private static string OneValueProblem(string tableName) =>
+        $"{tableName}: it's a 1D table with more than one value, an axis or switch states, which RomTrace can't show yet.";
+
+    [Fact]
+    public void LoadChain_ARomsA1DTable_OverridesItsBasesA1DTable_ByName()
+    {
+        string file = WriteFile("override1d.xml", """
+            <roms>
+              <rom base="MADEBASE">
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made Value" storageaddress="0x30" />
+              </rom>
+              <rom>
+                <romid><xmlid>MADEBASE</xmlid></romid>
+                <table type="1D" name="Made Value" storageaddress="0x20" storagetype="uint8">
+                  <scaling units="made" expression="x" to_byte="x" />
+                </table>
+              </rom>
+            </roms>
+            """);
+        byte[] image = new byte[1024];
+        image[0x20] = 1;
+        image[0x30] = 9;
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+        var rom = new RomImage("made.bin", image, resolved.Tables);
+        TableDefinition table = Assert.Single(resolved.Tables);
+
+        Assert.Empty(resolved.LeftOut);
+        Assert.Equal(9, rom.ReadValue(table.Cells!, 0));
+    }
+
+    [Fact]
+    public void LoadChain_A1DTableWithABlankSize_IsLeftOut_AsNotAWholeNumber()
+    {
+        string file = WriteFile("blanksize.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="1D" name="Made" storageaddress="0" sizey="" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Single(resolved.LeftOut);
+        Assert.Contains("sizey=\"\" isn't a whole number", resolved.LeftOut[0]);
+    }
+
     [Fact]
     public void LoadChain_ANumberThatCantBeReadInAnAxis_IsTheAxissProblem_AndLeavesItsTableOut()
     {

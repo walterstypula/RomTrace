@@ -135,7 +135,7 @@ A shortened example, converted from the test file:
 
 | JSON              | XML                       | Type            | Notes |
 |-------------------|---------------------------|-----------------|-------|
-| `type`            | `type`                    | string          | `3D`, `2D`, `X Axis`, `Y Axis`, `Static X Axis`, `Static Y Axis` or `Switch`. |
+| `type`            | `type`                    | string          | `3D`, `2D`, `1D` (one value), `X Axis`, `Y Axis`, `Static X Axis`, `Static Y Axis` or `Switch`. |
 | `name`, `category` | `name`, `category`       | string          | |
 | `storageType`     | `storagetype`             | string          | `float`, `uint8`, `uint16`, `int8`, `int16`... |
 | `endian`          | `endian`                  | string          | `big` or `little`. |

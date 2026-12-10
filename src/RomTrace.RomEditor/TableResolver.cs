@@ -213,6 +213,43 @@ public static class TableResolver
                 };
             }
 
+            case "1D":
+            {
+                // RomRaider writes a single value as a 1D table, shown here as a 2D table of one
+                // value. This is checked after merging, as a ROM can add sizes to its base's table
+                // or change its type: a 1D table that ends up with more values, an axis or switch
+                // states could only be shown by guessing, and a wrong guess would save the wrong
+                // bytes.
+                if (table.SizeX is not null)
+                {
+                    CheckSize(table.SizeX.Value);
+                }
+                if (table.SizeY is not null)
+                {
+                    CheckSize(table.SizeY.Value);
+                }
+                bool cantShow = (table.SizeX is not null && table.SizeX != 1)
+                    || (table.SizeY is not null && table.SizeY != 1)
+                    || table.Tables is { Count: > 0 }
+                    || table.States is { Count: > 0 };
+                if (cantShow)
+                {
+                    throw new FormatException(
+                        "it's a 1D table with more than one value, an axis or switch states, which RomTrace can't show yet.");
+                }
+                return new TableDefinition
+                {
+                    Name = name,
+                    Category = category,
+                    Kind = TableKind.Table2D,
+                    Description = table.Description ?? "",
+                    LogParam = table.LogParam,
+                    SizeX = 1,
+                    SizeY = 1,
+                    Cells = Values(table, address, 1),
+                };
+            }
+
             case "SWITCH":
             {
                 List<SwitchState> states = (table.States ?? [])

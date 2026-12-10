@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up ROM, the same one as in the other two formats' folders. Nothing here is real. -->
+<roms>
+  <rom base="SAMEBASE">
+    <romid>
+      <xmlid>SAME0001</xmlid>
+      <internalidaddress>10</internalidaddress>
+      <internalidstring>SAME0001</internalidstring>
+      <memmodel>SH7058</memmodel>
+    </romid>
+    <table name="Base Timing Primary Cruise" storageaddress="0x100">
+      <table type="X Axis" storageaddress="0x80" />
+      <table type="Y Axis" storageaddress="0x90" />
+    </table>
+    <table name="Knock Correction Advance Max Cruise" storageaddress="0x120">
+      <table type="X Axis" storageaddress="0xA0" />
+      <table type="Y Axis" storageaddress="0xB0" />
+    </table>
+    <table name="Same Limit" storageaddress="0x200">
+      <table type="Y Axis" storageaddress="0x210" />
+    </table>
+    <table name="Same Value" storageaddress="0x220" />
+    <table name="Same Switch" storageaddress="0x240" />
+  </rom>
+  <rom>
+    <romid>
+      <xmlid>SAMEBASE</xmlid>
+      <memmodel>SH7058</memmodel>
+      <checksummodule>samesum</checksummodule>
+    </romid>
+    <table type="3D" name="Base Timing Primary Cruise" category="Same Timing" storagetype="uint8" endian="big" sizex="3" sizey="2">
+      <scaling units="degrees" expression="x*0.5-10" to_byte="(x+10)/0.5" format="0.0" fineincrement="0.5" coarseincrement="5" min="-10" max="50" />
+      <description>Made-up timing.</description>
+      <table type="X Axis" name="Engine Load" storagetype="float" endian="big">
+        <scaling units="g/rev" expression="x" to_byte="x" format="0.00" fineincrement="0.01" coarseincrement="0.1" />
+      </table>
+      <table type="Y Axis" name="Engine Speed" storagetype="uint16" endian="big">
+        <scaling units="rpm" expression="x*2" to_byte="x/2" format="0" fineincrement="50" coarseincrement="500" />
+      </table>
+    </table>
+    <table type="3D" name="Knock Correction Advance Max Cruise" category="Same Timing" storagetype="uint8" endian="big" sizex="2" sizey="2">
+      <scaling units="degrees" expression="x*0.25" to_byte="x/0.25" format="0.00" fineincrement="0.25" coarseincrement="2.5" />
+      <table type="X Axis" name="Engine Load" storagetype="float" endian="big">
+        <scaling units="g/rev" expression="x" to_byte="x" format="0.00" fineincrement="0.01" coarseincrement="0.1" />
+      </table>
+      <table type="Y Axis" name="Engine Speed" storagetype="uint16" endian="big">
+        <scaling units="rpm" expression="x*2" to_byte="x/2" format="0" fineincrement="50" coarseincrement="500" />
+      </table>
+    </table>
+    <table type="2D" name="Same Limit" category="Same Limits" storagetype="int16" endian="little" sizey="2">
+      <scaling units="kPa" expression="x/10" to_byte="x*10" format="0.0" fineincrement="0.1" coarseincrement="1" />
+      <table type="Y Axis" name="Same Step" storagetype="uint8" endian="big">
+        <scaling units="step" expression="x" to_byte="x" format="0" fineincrement="1" coarseincrement="10" />
+      </table>
+    </table>
+    <table type="1D" name="Same Value" category="Same Limits" storagetype="uint16" endian="big">
+      <scaling units="count" expression="x" to_byte="x" format="0" fineincrement="1" coarseincrement="10" />
+    </table>
+    <table type="Switch" name="Same Switch" category="Same Switches" sizey="2">
+      <state name="on" data="00 01" />
+      <state name="off" data="00 00" />
+    </table>
+  </rom>
+</roms>

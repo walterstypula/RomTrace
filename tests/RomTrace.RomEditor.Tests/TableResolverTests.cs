@@ -37,7 +37,7 @@ public sealed class TableResolverTests : IDisposable
     {
         Assert.Equal(
             [
-                "Bad Table: RomTrace can't show a table of type \"1D\".",
+                "Bad Table: RomTrace can't show a table of type \"4D\".",
                 "Bad Formula: Expected a number at position 2 in \"x*y\".",
                 "Past The End: it would run past the end of the file.",
             ],
@@ -538,5 +538,41 @@ public sealed class TableResolverTests : IDisposable
 
         Assert.DoesNotContain("\"problem\"", written);
         Assert.Null(read!.Problem);
+    }
+
+    private static ResolvedTables ResolveJson(string tableJson)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        DefinitionRom rom = JsonSerializer.Deserialize<DefinitionRom>("{ \"tables\": [ " + tableJson + " ] }", options)!;
+        return TableResolver.Resolve([rom], fileLength: 16);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", \"sizeX\": 1")]
+    [InlineData(", \"sizeY\": 1")]
+    [InlineData(", \"sizeX\": 1, \"sizeY\": 1")]
+    public void AJson1DTable_WithNoSizeOrASizeOfOne_IsOneValue(string size)
+    {
+        ResolvedTables resolved = ResolveJson("{ \"type\": \"1D\", \"name\": \"Made One\", \"storageAddress\": \"4\", \"storageType\": \"uint8\"" + size + " }");
+
+        TableDefinition one = resolved.Tables.Single();
+        Assert.Empty(resolved.LeftOut);
+        Assert.Equal((1, 1), (one.SizeX, one.SizeY));
+        Assert.Equal(1, one.Cells!.Count);
+        Assert.Null(one.XAxis);
+        Assert.Null(one.YAxis);
+    }
+
+    [Theory]
+    [InlineData(", \"sizeX\": 2")]
+    [InlineData(", \"sizeY\": 4")]
+    [InlineData(", \"tables\": [ { \"type\": \"X Axis\", \"storageAddress\": \"8\", \"elements\": 1 } ]")]
+    public void AJson1DTable_WithMoreThanOneValue_OrAnAxis_IsLeftOut(string extra)
+    {
+        ResolvedTables resolved = ResolveJson("{ \"type\": \"1D\", \"name\": \"Made One\", \"storageAddress\": \"4\", \"storageType\": \"uint8\"" + extra + " }");
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Made One: it's a 1D table with more than one value, an axis or switch states, which RomTrace can't show yet."], resolved.LeftOut);
     }
 }

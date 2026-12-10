@@ -24,4 +24,9 @@
     <ProjectReference Include="..\..\src\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The same made-up ROM described in each format. Not real ECU data. -->
+    <None Update="TestData\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
