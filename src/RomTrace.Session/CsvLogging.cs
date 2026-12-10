@@ -32,10 +32,15 @@ internal sealed class CsvLogging
     }
 
     /// <summary>
-    /// For tests: how a log file is made. They swap it for one that fails.
+    /// For tests: how a log file is made. They swap it for one that fails. It returns null if a
+    /// file with that name is already there.
     /// </summary>
-    internal Func<string, IReadOnlyList<ILogParameter>, CsvLogWriter> CreateLogFile { get; set; } =
-        (path, parameters) => new CsvLogWriter(path, parameters);
+    internal Func<string, IReadOnlyList<ILogParameter>, CsvLogWriter?> CreateLogFile { get; set; } =
+        (path, parameters) => CsvLogWriter.CreateNew(path, parameters);
+
+    // How many times a free name can be taken by another program, just before the file is made,
+    // before giving up. It only happens if something else is writing files with the same names.
+    private const int MaxNamesTakenMeanwhile = 10;
 
     /// <summary>
     /// Whether a log file is open now.
@@ -66,8 +71,7 @@ internal sealed class CsvLogging
         // Making the file can be slow, so it's done outside the lock, so rows aren't held up.
         // Nothing else can open a file meanwhile, as Start and Stop never run at the same time.
         Directory.CreateDirectory(folder);
-        string path = NewFilePath(folder);
-        CsvLogWriter file = CreateLogFile(path, parameters);
+        (CsvLogWriter file, string path) = CreateNewFile(folder, parameters);
         lock (_lock)
         {
             _file = file;
@@ -130,22 +134,49 @@ internal sealed class CsvLogging
     }
 
     /// <summary>
-    /// The name for a new file: romtrace-(date and time).csv. Changing the ticks while logging
-    /// starts a new file, which can happen twice in a second. The second one gets "-2" on the
-    /// end, so it doesn't replace the first.
+    /// Makes a new file named romtrace-(date and time).csv, and returns it with its path. Changing
+    /// the ticks while logging starts a new file, which can happen twice in a second. The second
+    /// one gets "-2" on the end, and so on, so it never replaces a file that's there.
     /// </summary>
-    private static string NewFilePath(string folder)
+    private (CsvLogWriter File, string Path) CreateNewFile(string folder, IReadOnlyList<ILogParameter> parameters)
     {
         string stamp = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}";
-        string path = Path.Combine(folder, $"romtrace-{stamp}.csv");
-        int number = 2;
-        while (File.Exists(path))
+        int number = 1;
+        int namesTakenMeanwhile = 0;
+        while (true)
         {
-            path = Path.Combine(folder, $"romtrace-{stamp}-{number}.csv");
+            string path = FilePath(folder, stamp, number);
             number++;
+            if (File.Exists(path))
+            {
+                continue;
+            }
+
+            CsvLogWriter? file = CreateLogFile(path, parameters);
+            if (file is not null)
+            {
+                return (file, path);
+            }
+
+            // Another program made a file with this name after the check above. It's left alone,
+            // and the next number is tried.
+            namesTakenMeanwhile++;
+            if (namesTakenMeanwhile == MaxNamesTakenMeanwhile)
+            {
+                throw new IOException($"Couldn't start a new log file in {folder}: another program keeps making files with the same names.");
+            }
+        }
+    }
+
+    // The first file in a second has no number; the ones after it get "-2", "-3" and so on.
+    private static string FilePath(string folder, string stamp, int number)
+    {
+        if (number == 1)
+        {
+            return Path.Combine(folder, $"romtrace-{stamp}.csv");
         }
 
-        return path;
+        return Path.Combine(folder, $"romtrace-{stamp}-{number}.csv");
     }
 
     /// <summary>

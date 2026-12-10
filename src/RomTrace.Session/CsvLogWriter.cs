@@ -12,12 +12,68 @@ public sealed class CsvLogWriter : IDisposable
     private readonly IReadOnlyList<ILogParameter> _parameters;
     private TimeSpan? _firstRowElapsed;
 
-    public CsvLogWriter(string path, IReadOnlyList<ILogParameter> parameters)
-        // AutoFlush hands every line to the operating system straight away, so a crash loses
-        // nothing. A power cut can still lose the last moments, which the system hadn't yet
-        // put on the disk; reading the log skips a last line that was cut off.
-        : this(new StreamWriter(path) { AutoFlush = true }, parameters)
+    /// <summary>
+    /// Makes a new CSV file at <paramref name="path"/> and writes its header. Returns null if a
+    /// file with that name is already there: that file is left exactly as it was.
+    /// </summary>
+    public static CsvLogWriter? CreateNew(string path, IReadOnlyList<ILogParameter> parameters)
     {
+        FileStream stream;
+        try
+        {
+            // CreateNew fails if the file is there, rather than emptying it. Checking first isn't
+            // enough on its own: another program could make the file between the check and this.
+            stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            return null;
+        }
+
+        StreamWriter writer;
+        try
+        {
+            // The same text encoding as a StreamWriter opened by path: UTF-8, with no byte order mark.
+            // AutoFlush hands every line to the operating system straight away, so a crash loses
+            // nothing. A power cut can still lose the last moments, which the system hadn't yet
+            // put on the disk; reading the log skips a last line that was cut off.
+            writer = new StreamWriter(stream) { AutoFlush = true };
+        }
+        catch
+        {
+            // Nobody else has the file yet, so close it here, or it stays open (and locked).
+            stream.Dispose();
+            DeleteWithoutFailing(path);
+            throw;
+        }
+
+        try
+        {
+            return new CsvLogWriter(writer, parameters);
+        }
+        catch
+        {
+            // The constructor has already closed the file. It's empty, or holds part of a header.
+            DeleteWithoutFailing(path);
+            throw;
+        }
+    }
+
+    // Removes a file this writer has just made and couldn't set up, so no empty log is left behind.
+    // We made it a moment ago, so it's ours to delete. If deleting fails, the error that got us
+    // here matters more, so this one is ignored and an empty file is left.
+    private static void DeleteWithoutFailing(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>
@@ -28,17 +84,26 @@ public sealed class CsvLogWriter : IDisposable
         _parameters = parameters;
         _writer = writer;
 
-        var header = new List<string> { "Time", "Elapsed (ms)" };
-        header.AddRange(parameters.Select(p => Escape(p.DisplayName)));
         try
         {
+            var header = new List<string> { "Time", "Elapsed (ms)" };
+            header.AddRange(parameters.Select(p => Escape(p.DisplayName)));
             _writer.WriteLine(string.Join(",", header));
         }
         catch
         {
             // Nobody gets this CsvLogWriter to dispose, so close the file here, or it stays
             // open (and locked) until the garbage collector gets to it.
-            _writer.Dispose();
+            try
+            {
+                _writer.Dispose();
+            }
+            catch
+            {
+                // Closing can fail too, for the same reason the header did. The header's error is
+                // the one that says what went wrong, so it's the one passed on below.
+            }
+
             throw;
         }
     }

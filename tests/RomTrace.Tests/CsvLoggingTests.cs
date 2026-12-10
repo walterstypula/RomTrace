@@ -67,6 +67,63 @@ public sealed class CsvLoggingTests : IDisposable
     }
 
     [Fact]
+    public void Start_WhenAnotherProgramTakesTheNameJustBeforeTheFileIsMade_UsesTheNextNumber()
+    {
+        var triedPaths = new List<string>();
+        _logging.CreateLogFile = (path, parameters) =>
+        {
+            triedPaths.Add(path);
+            if (triedPaths.Count == 1)
+            {
+                // The name was free when it was checked, and is taken now.
+                File.WriteAllText(path, "keep me");
+            }
+
+            return CsvLogWriter.CreateNew(path, parameters);
+        };
+
+        string? path = _logging.Start(_logFolder, [TestSpeed]);
+
+        Assert.Equal(2, triedPaths.Count);
+        Assert.Equal(triedPaths[1], path);
+        Assert.Matches(@"^romtrace-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-2\.csv$", Path.GetFileName(path));
+        Assert.Equal("keep me", File.ReadAllText(triedPaths[0]));
+        Assert.True(_logging.IsOpen);
+    }
+
+    [Fact]
+    public void Start_WhenEveryNameKeepsGettingTaken_GivesUp_AndLeavesTheFilesAlone()
+    {
+        var triedPaths = new List<string>();
+        _logging.CreateLogFile = (path, parameters) =>
+        {
+            triedPaths.Add(path);
+            File.WriteAllText(path, "keep me");
+            return CsvLogWriter.CreateNew(path, parameters);
+        };
+
+        Assert.Throws<IOException>(() => _logging.Start(_logFolder, [TestSpeed]));
+
+        Assert.Equal(10, triedPaths.Count);
+        Assert.False(_logging.IsOpen);
+        foreach (string triedPath in triedPaths)
+        {
+            Assert.Equal("keep me", File.ReadAllText(triedPath));
+        }
+    }
+
+    [Fact]
+    public void Start_WhenTheHeaderCantBeWritten_ClosesTheFile_AndDeletesIt()
+    {
+        Assert.Throws<IOException>(() => _logging.Start(_logFolder, [new NameCantBeRead()]));
+
+        // On Windows an open file can't be deleted, so the file being gone shows it was closed
+        // as well. On other systems it shows only that it was deleted.
+        Assert.Empty(Directory.GetFiles(_logFolder));
+        Assert.False(_logging.IsOpen);
+    }
+
+    [Fact]
     public void Start_WhileAFileIsOpen_ReturnsNull_AndKeepsTheFirstFile()
     {
         string? first = _logging.Start(_logFolder, [TestSpeed]);
@@ -149,6 +206,17 @@ public sealed class CsvLoggingTests : IDisposable
         TestLoggerFactory.Entry entry = Assert.Single(_logs.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.Equal($"Couldn't close {path}", entry.Message);
+    }
+
+    /// <summary>
+    /// A parameter whose column name fails, so the header can't be written once the file is open.
+    /// </summary>
+    private sealed class NameCantBeRead : ILogParameter
+    {
+        public string Name => "Test Broken";
+        public string Units => "";
+        public string DisplayName => throw new IOException("The name couldn't be read.");
+        public string FormatValue(double value) => "";
     }
 
     /// <summary>
