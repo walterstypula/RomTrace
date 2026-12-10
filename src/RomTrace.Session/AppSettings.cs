@@ -60,8 +60,8 @@ public sealed class AppSettings
     public List<string> PluginFolders { get; set; } = [Path.Combine(ConfigFolder, "plugins")];
 
     /// <summary>
-    /// Where the ROM tab finds the ECU definitions (RomTrace JSON or RomRaider XML files) that
-    /// say where each table is in a ROM.
+    /// Where the ROM tab finds the ECU definitions (RomTrace JSON, RomRaider XML or EcuFlash XML
+    /// files) that say where each table is in a ROM.
     /// </summary>
     public string RomDefinitionFolder { get; set; } = Path.Combine(ConfigFolder, "ecu");
 

@@ -158,12 +158,13 @@ A dot on Compare or Replay says it's running. The arrow at the top folds the who
 give the table more room. The table's name and one row of tools are above the table, with **View** for what's drawn. The
 **i** button next to the table's name shows what the table is for, when its definition says.
 
-It needs the ECU definitions, which aren't included here. Put RomRaider's ECU definitions
-(`ecu_defs.xml` and the like, see [Credits](#credits)) in the ECU definitions folder
+It needs the ECU definitions, which aren't included here. Put RomRaider's or EcuFlash's ECU
+definitions (RomRaider's `ecu_defs.xml` and the like, or EcuFlash's folder of a file per ROM
+and the bases they include, see [Credits](#credits)) in the ECU definitions folder
 (`~\.romtrace\ecu` unless you change it in [Settings](#settings)): RomTrace reads them as they
 are. It also reads RomTrace JSON, made from them with the RomDefsXmlToJson tool
-([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)); when a ROM is in both,
-the JSON is used.
+([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)). When a ROM is in more
+than one format, the JSON is used first, then RomRaider's.
 
 1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
    Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
@@ -221,7 +222,9 @@ the JSON is used.
    Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum (the definition's
    memModel says which kind it is), so your flashing tool must. Nor does it when a ROM's
    definition doesn't say where the checksum table is (it never guesses): opening and saving
-   the ROM say so, and your flashing tool must fix them. Checksums turned off in the ROM
+   the ROM say so, and your flashing tool must fix them. EcuFlash's definitions never say,
+   as EcuFlash fixes the checksums itself: opening names the checksum module they give it.
+   Checksums turned off in the ROM
    aren't fixed either, and opening and saving say that too.
    Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by
    RomTrace yet.
@@ -454,7 +457,7 @@ defaults, and keeps a copy of the file as `settings.json.bad` so you can fix it 
 | Log folder              | `C:\Users\<you>\.romtrace`            | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.romtrace`            | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.romtrace\plugins`    | The plugins in all of them are loaded, when RomTrace starts. If two folders have a plugin with the same name, the earlier folder's is used. |
-| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as RomTrace JSON or RomRaider XML. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
+| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as RomTrace JSON, RomRaider XML or EcuFlash XML. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
 | Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
@@ -563,6 +566,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
 | `RomTrace.Definitions.Json` | Reads RomTrace's own JSON definition files. Uses RomEditor. |
 | `RomTrace.Definitions.RomRaider` | Reads RomRaider's XML definition files. Uses RomEditor. |
+| `RomTrace.Definitions.EcuFlash` | Reads EcuFlash's XML definition files. Uses RomEditor. |
 | `RomTrace.Definitions.Tests` | Tests for reading each format of definition file, with made-up files. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
@@ -572,7 +576,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings and the combined tables use too. |
@@ -590,7 +594,8 @@ there, both outside the repository (it refuses a folder inside it, so real ROMs 
 committed by accident):
 
 - `ROMTRACE_REAL_ROMS`: a folder of ROM files (`.bin` or `.hex`). Subfolders are looked in too.
-- `ROMTRACE_REAL_DEFS`: a folder of their ECU definitions, as RomTrace JSON or RomRaider XML.
+- `ROMTRACE_REAL_DEFS`: a folder of their ECU definitions, as RomTrace JSON, RomRaider XML or
+  EcuFlash XML.
 
 It never reads your settings or your `.romtrace` folder, and never changes anything in the two
 folders: what it saves goes in a temporary folder, which it deletes.
@@ -632,7 +637,10 @@ that the file is the same as RomRaider's byte for byte.
 
 A ROM with no definition, a 32-bit one whose checksums were wrong when opened, or a file too
 big to be a ROM is listed as skipped, with why. A ROM whose checksums are turned off, or whose
-definition has no checksum table, is checked like any other. The test fails if a change file
+definition has no checksum table, is checked like any other. A ROM's line names its tables
+whose min is the same as their max, and those with a value already outside their min and max,
+if any: a definition may not mean those as limits, while RomTrace keeps values inside them.
+The test fails if a change file
 can't be used or its original was skipped, or if nothing at all was checked. With no change
 file at all it can pass, but says that nothing was compared with RomRaider's. When the files
 differ, the message says how many bytes, the first few, and whether they're inside the table.
@@ -823,6 +831,15 @@ copied here.
 
 Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering
 that made the SSM protocol and these definitions public.
+
+### ECU definitions: EcuFlash
+
+The ROM editor also reads EcuFlash's ECU definitions (EcuFlash is
+[Tactrix](https://www.tactrix.com)'s flashing tool), straight from your folder. Only the file
+format is read (its element and attribute names), learned from how definition files are
+written; no code is copied from EcuFlash. No EcuFlash definitions or data are in this repo or
+ship with RomTrace: the tests use made-up XML written inline in
+`tests\RomTrace.Definitions.Tests\EcuFlashDefinitionFormatTests.cs`.
 
 ## Licence
 

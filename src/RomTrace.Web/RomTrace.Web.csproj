@@ -3,7 +3,8 @@
   <ItemGroup>
     <!-- The macOS file windows, kept in a project of their own so their code isn't mixed into this one. -->
     <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
-    <!-- The formats of ECU definition file: RomTrace's own JSON and RomRaider's XML. Each is a project of its own. -->
+    <!-- The formats of ECU definition file: RomTrace's own JSON, RomRaider's XML and EcuFlash's XML. Each is a project of its own. -->
+    <ProjectReference Include="..\RomTrace.Definitions.EcuFlash\RomTrace.Definitions.EcuFlash.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />
     <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />

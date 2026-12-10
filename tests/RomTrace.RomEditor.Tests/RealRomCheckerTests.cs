@@ -278,6 +278,96 @@ public sealed class RealRomCheckerTests : IDisposable
     }
 
     [Fact]
+    public async Task ARomWithAnEcuFlashDefinition_IsChecked()
+    {
+        // The made-up ROM's ID, as an EcuFlash file with no tables, in place of the JSON.
+        File.Delete(Path.Combine(_testRom.DefinitionFolder, "sample.json"));
+        File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "TEST0001.xml"), """
+            <rom>
+              <romid>
+                <xmlid>TEST0001</xmlid>
+                <internalidaddress>10</internalidaddress>
+                <internalidstring>TEST0001</internalidstring>
+                <memmodel>SH7058</memmodel>
+                <checksummodule>madesum</checksummodule>
+              </romid>
+            </rom>
+            """);
+        WriteRom("original.bin", TestRom.Bytes());
+
+        RealRomReport report = await CheckAsync();
+
+        Assert.Empty(report.Failures);
+        Assert.Empty(report.Skipped);
+        Assert.StartsWith("original.bin: it opened (32-bit, no checksum table in its definition)", Assert.Single(report.Checked));
+    }
+
+    // The made-up definitions, with these limits on the made-up scalar (3.25 in the ROM).
+    private void WriteScalarLimits(string min, string max)
+    {
+        string json = File.ReadAllText(TestRom.SampleDefinitionsPath);
+        const string scalarScaling = "\"coarseIncrement\": 1 }] }";
+        Assert.Contains(scalarScaling, json);
+        File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "sample.json"),
+            json.Replace(scalarScaling, $"\"coarseIncrement\": 1, \"min\": {min}, \"max\": {max} }}] }}"));
+    }
+
+    [Fact]
+    public async Task ATableWithAMinTheSameAsItsMax_IsNamed()
+    {
+        // As some definitions may write to mean "no limits". 3.25 is past them too.
+        WriteScalarLimits("0", "0");
+        WriteRom("original.bin", TestRom.Bytes());
+
+        RealRomReport report = await CheckAsync();
+
+        Assert.Empty(report.Failures);
+        Assert.EndsWith(
+            "the same byte for byte. 1 table has a min the same as its max: \"Sample Scalar\"; 1 table has a value outside its min and max: \"Sample Scalar\".",
+            Assert.Single(report.Checked));
+    }
+
+    [Theory]
+    [InlineData("0", "3")]
+    [InlineData("3.5", "10")]
+    public async Task ATableWithAValueOutsideItsLimits_IsNamed(string min, string max)
+    {
+        WriteScalarLimits(min, max);
+        WriteRom("original.bin", TestRom.Bytes());
+
+        RealRomReport report = await CheckAsync();
+
+        Assert.Empty(report.Failures);
+        Assert.EndsWith("the same byte for byte. 1 table has a value outside its min and max: \"Sample Scalar\".", Assert.Single(report.Checked));
+    }
+
+    [Theory]
+    [InlineData("3.25", "3.25", false)]
+    [InlineData("0", "3.25", true)]
+    [InlineData("3.25", "10", true)]
+    public async Task AValueRightAtALimit_IsInside(string min, string max, bool sayNothing)
+    {
+        WriteScalarLimits(min, max);
+        WriteRom("original.bin", TestRom.Bytes());
+
+        RealRomReport report = await CheckAsync();
+
+        string checkedLine = Assert.Single(report.Checked);
+        Assert.DoesNotContain("outside", checkedLine);
+        Assert.Equal(sayNothing, checkedLine.EndsWith("the same byte for byte.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TablesWithinTheirLimits_AreNotMentioned()
+    {
+        WriteRom("original.bin", TestRom.Bytes());
+
+        RealRomReport report = await CheckAsync();
+
+        Assert.EndsWith("saved unchanged it's the same byte for byte.", Assert.Single(report.Checked));
+    }
+
+    [Fact]
     public async Task AFileThatIsntTheSameAsRomRaiders_Fails_AndSaysWhereTheyDiffer()
     {
         WriteRom("original.bin", TestRom.Bytes());

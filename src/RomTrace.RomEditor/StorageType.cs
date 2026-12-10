@@ -76,7 +76,7 @@ public sealed class StorageType
         {
             null or "" or "big" => true,
             "little" => false,
-            _ => throw new FormatException($"endian=\"{endian}\" should be big or little."),
+            _ => throw new FormatException($"endian=\"{ShortenedForMessage(endian)}\" should be big or little."),
         };
 
         string name = string.IsNullOrWhiteSpace(storageType) ? "uint8" : storageType.Trim().ToLowerInvariant();
@@ -92,8 +92,22 @@ public sealed class StorageType
             // the editors these definitions were written for read every float as big endian. So
             // the floats' axes show their real values (like 800 to 7200 rpm) only when read that way.
             "float" => new StorageType(name, 4, isFloat: true, isSigned: true, bigEndian: true),
-            _ => throw new FormatException($"storagetype=\"{storageType}\" isn't a type RomTrace knows."),
+            _ => throw new FormatException($"storagetype=\"{ShortenedForMessage(storageType)}\" isn't a type RomTrace knows."),
         };
+    }
+
+    /// <summary>
+    /// Text from a definition, cut to its first 40 characters with "..." after if it's longer.
+    /// A definition can hold text of any length, and pages of it would hide what the message says.
+    /// </summary>
+    private static string ShortenedForMessage(string? text)
+    {
+        const int longest = 40;
+        if (text is null || text.Length <= longest)
+        {
+            return text ?? "";
+        }
+        return text[..longest] + "...";
     }
 
     /// <summary>

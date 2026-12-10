@@ -40,6 +40,26 @@ public class StorageTypeTests
         Assert.Throws<FormatException>(() => StorageType.Parse(type, endian));
     }
 
+    [Fact]
+    public void Parse_ALongUnknownType_IsCutShortInTheMessage()
+    {
+        string longType = new string('t', 100);
+
+        var ex = Assert.Throws<FormatException>(() => StorageType.Parse(longType, null));
+
+        Assert.Equal($"storagetype=\"{new string('t', 40)}...\" isn't a type RomTrace knows.", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_ALongUnknownEndian_IsCutShortInTheMessage()
+    {
+        string longEndian = new string('e', 100);
+
+        var ex = Assert.Throws<FormatException>(() => StorageType.Parse("uint16", longEndian));
+
+        Assert.Equal($"endian=\"{new string('e', 40)}...\" should be big or little.", ex.Message);
+    }
+
     [Theory]
     [InlineData("uint8", 12.5, 13, false)]
     [InlineData("uint8", 300, 255, true)]

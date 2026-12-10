@@ -297,9 +297,19 @@ public sealed class RomImage
         if (report.Status == ChecksumStatus.NoTable && ChecksumModule is not null)
         {
             return new ChecksumReport(ChecksumStatus.NoTable,
-                $"This ROM's definition leaves its checksums to the flashing tool (checksum module \"{ChecksumModule}\"), so RomTrace didn't check or fix them. Your flashing tool must fix them.");
+                $"This ROM's definition leaves its checksums to the flashing tool (checksum module \"{ShortenedForMessage(ChecksumModule)}\"), so RomTrace didn't check or fix them. Your flashing tool must fix them.");
         }
         return report;
+    }
+
+    /// <summary>
+    /// Text from a definition, cut to its first 40 characters with "..." after if it's longer.
+    /// A definition can hold text of any length, and pages of it would hide what the message says.
+    /// </summary>
+    private static string ShortenedForMessage(string text)
+    {
+        const int longest = 40;
+        return text.Length <= longest ? text : text[..longest] + "...";
     }
 
     /// <summary>

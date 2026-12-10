@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using RomTrace.Definitions.EcuFlash;
 using RomTrace.Definitions.Json;
 using RomTrace.Definitions.RomRaider;
 
@@ -97,7 +98,8 @@ public sealed class RealRomChecker
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     // The formats of definition file the real ones may be in.
-    private static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats = [new JsonDefinitionFormat(), new RomRaiderDefinitionFormat()];
+    private static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats =
+        [new JsonDefinitionFormat(), new RomRaiderDefinitionFormat(), new EcuFlashDefinitionFormat()];
 
     private readonly string _romFolder;
     private readonly string _definitionFolder;
@@ -266,7 +268,106 @@ public sealed class RealRomChecker
         {
             throw new RealRomCheckFailure(problem);
         }
-        _report.Checked.Add($"{NameOf(romFile)}: it opened ({KindAndChecksums(lookup.Rom)}), and saved unchanged it's the same byte for byte.");
+        _report.Checked.Add($"{NameOf(romFile)}: it opened ({KindAndChecksums(lookup.Rom)}), and saved unchanged it's the same byte for byte."
+            + LimitsSentence(lookup.Rom));
+    }
+
+    /// <summary>
+    /// A sentence naming the tables whose min is the same as their max, and the tables with a
+    /// value outside their min and max, in the cells or an axis; or "" if there are none. It
+    /// starts with a space, to go after another sentence.
+    /// </summary>
+    /// <remarks>
+    /// Some definitions may write min="0" max="0" meaning "no limits", or limits the ROM's own
+    /// values are already past. Read as limits, each value of such a table would be pulled back
+    /// inside them when changed. This counts how many real tables are like that, so it can be
+    /// decided how such limits are read.
+    /// </remarks>
+    internal static string LimitsSentence(RomImage rom)
+    {
+        var equalLimits = new List<string>();
+        var valuesOutside = new List<string>();
+        foreach (TableDefinition table in rom.Tables)
+        {
+            List<StoredValues> parts = StoredParts(table);
+            string name = $"\"{table.Name}\"";
+            if (parts.Exists(HasEqualLimits))
+            {
+                equalLimits.Add(name);
+            }
+            if (parts.Exists(values => HasValueOutsideLimits(rom, values)))
+            {
+                valuesOutside.Add(name);
+            }
+        }
+
+        var clauses = new List<string>();
+        if (equalLimits.Count > 0)
+        {
+            string count = equalLimits.Count == 1 ? "1 table has" : $"{equalLimits.Count} tables have";
+            clauses.Add($"{count} a min the same as its max: {RomDefinitionFinder.NameSome(equalLimits)}");
+        }
+        if (valuesOutside.Count > 0)
+        {
+            string count = valuesOutside.Count == 1 ? "1 table has" : $"{valuesOutside.Count} tables have";
+            clauses.Add($"{count} a value outside its min and max: {RomDefinitionFinder.NameSome(valuesOutside)}");
+        }
+
+        if (clauses.Count == 0)
+        {
+            return "";
+        }
+        return " " + string.Join("; ", clauses) + ".";
+    }
+
+    // The table's cells and its axes' values, those it has.
+    private static List<StoredValues> StoredParts(TableDefinition table)
+    {
+        var parts = new List<StoredValues>();
+        if (table.Cells is not null)
+        {
+            parts.Add(table.Cells);
+        }
+        if (table.XAxis?.Values is not null)
+        {
+            parts.Add(table.XAxis.Values);
+        }
+        if (table.YAxis?.Values is not null)
+        {
+            parts.Add(table.YAxis.Values);
+        }
+        return parts;
+    }
+
+    private static bool HasEqualLimits(StoredValues values) =>
+        values.Scaling.Min is double min && values.Scaling.Max is double max && min == max;
+
+    // A value read through a formula can be a hair off the number it stands for, so a value
+    // only that far past a limit isn't counted as outside it.
+    private const double LimitTolerance = 1e-6;
+
+    private static bool HasValueOutsideLimits(RomImage rom, StoredValues values)
+    {
+        double? min = values.Scaling.Min;
+        double? max = values.Scaling.Max;
+        if (min is null && max is null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < values.Count; i++)
+        {
+            double value = rom.ReadValue(values, i);
+            if (min is double lowest && value < lowest - LimitTolerance)
+            {
+                return true;
+            }
+            if (max is double highest && value > highest + LimitTolerance)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
