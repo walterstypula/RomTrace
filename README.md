@@ -650,6 +650,8 @@ and whether RomRaider rounded the typed value to another stored value.
 | File                        | What it does                                                         |
 |-----------------------------|----------------------------------------------------------------------|
 | `RomSession.cs`             | What each ROM tab command does, without the UI. **Read this one first.** |
+| `RomSession.CombinedTables.cs` | The same class: combined tables' recipes, checking, saving and removing them, and the typed values. |
+| `RomSession.Compare.cs`     | The same class: opening a ROM to compare with, and copying from it.  |
 | `OpenTableTrace.cs`         | Follows the car across the open table, on the reader's thread.       |
 | `TableMessages.cs`          | Builds the message for the table being shown.                        |
 | `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |

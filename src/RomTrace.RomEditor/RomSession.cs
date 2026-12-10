@@ -19,8 +19,11 @@ namespace RomTrace.RomEditor;
 /// <see cref="ShowReplayedValues"/> and <see cref="UseReplayedLogs"/>), and go straight to
 /// <see cref="OpenTableTrace"/>, which has a lock of its own; each row is answered with a
 /// <see cref="RomTraceMessage"/>.
+///
+/// The class is in three files: this one has the state, the commands, opening, saving and
+/// changing values; the others have the combined tables, and comparing with another ROM.
 /// </remarks>
-public sealed class RomSession
+public sealed partial class RomSession
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<string> _definitionFolder;
@@ -318,18 +321,14 @@ public sealed class RomSession
     /// <param name="sentPath">The full path the page sent, or null to ask the user in the Open window.</param>
     private void Open(string? sentPath)
     {
-        string? path = PathFromUser(sentPath, "Pick a ROM in the Open window.",
-            dialogs => dialogs.PickRomToOpen(OpenRomFolder()));
-        if (path is null)
+        LoadedRom? loaded = ReadRomFromUser(sentPath, "Pick a ROM in the Open window.");
+        if (loaded is null)
         {
             return; // cancelled
         }
 
-        byte[] bytes = RomFiles.Read(path);
-        string file = Path.GetFileName(path);
-        // Finding the definition can take a second or two the first time, so show that it's busy.
-        ShowBusy($"Opening {file}...");
-        LoadedRom loaded = MakeLoadedRom(file, bytes);
+        string path = loaded.Path;
+        string file = loaded.Rom.FileName;
         FoundDefinition found = loaded.Found;
         ResolvedTables resolved = loaded.Resolved;
         // Worked out before anything is changed, so the old ROM's combined tables can never
@@ -340,7 +339,7 @@ public sealed class RomSession
         _romNumber++;
         _romPath = path;
         _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File,
-            RomFiles.SizeWarning(bytes.Length, found.RomId.FileSize));
+            RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize));
         ChecksumReport checksums = _rom.CheckChecksums();
         _checksums = checksums.Text;
         _openTable = null;
@@ -403,455 +402,39 @@ public sealed class RomSession
     }
 
     /// <summary>
-    /// The recipes as they are now, and what a ROM makes of each of them.
+    /// Gets the ROM file the user wants, reads it and finds its definition: how opening a ROM
+    /// and opening one to compare with both start. Null if they cancelled the Open window.
     /// </summary>
-    private WorkedOutRecipes WorkOutRecipes(RomImage rom)
+    /// <param name="sentPath">The full path the page sent, or null to ask the user in the Open window.</param>
+    /// <param name="waitingStatus">What the status says while the Open window is open.</param>
+    private LoadedRom? ReadRomFromUser(string? sentPath, string waitingStatus)
     {
-        // A mistake in the user's own recipes, of whatever kind, mustn't stop the ROM opening:
-        // the built-in ones are still shown, and the status says what's wrong.
-        List<TableStack> stacks;
-        string problem = "";
-        try
+        string? path = PathFromUser(sentPath, waitingStatus,
+            dialogs => dialogs.PickRomToOpen(OpenRomFolder()));
+        if (path is null)
         {
-            stacks = TableStacks.Load(_tableStacksFile);
-        }
-        catch (InvalidDataException ex)
-        {
-            // Its message names only the file, and says what's wrong in it.
-            _logger.LogWarning("Couldn't read {File}: {Problem}", TableStacks.FileName, ex.Message);
-            stacks = TableStacks.Load(null);
-            problem = $" Your own combined tables couldn't be read: {ex.Message}";
-        }
-        catch (Exception ex)
-        {
-            // Any other failure's own message, and the exception itself, would name the folder,
-            // which holds the user's name, so only what kind of failure it was is kept.
-            _logger.LogWarning("Couldn't read {File}: {Failure}", TableStacks.FileName, ex.GetType().Name);
-            stacks = TableStacks.Load(null);
-            problem = $" Your own combined tables couldn't be read from {TableStacks.FileName}.";
+            return null; // cancelled
         }
 
-        List<CombinedTable> combined = CombinedTable.FindAll(rom, stacks, out List<UnavailableCombinedTable> unavailable);
-        foreach (UnavailableCombinedTable recipe in unavailable)
-        {
-            _logger.LogInformation("Combined table {Name} can't be worked out on {File}: {Reason}", recipe.Recipe.Name, rom.FileName, recipe.Reason);
-        }
-        return new WorkedOutRecipes(stacks, combined, unavailable, OtherRecipes(rom, stacks), problem);
-    }
-
-    /// <summary>
-    /// The recipes whose base table the ROM hasn't got, each with why. They're not in the table
-    /// list, only in the builder's.
-    /// </summary>
-    private static List<OtherRecipeInfo> OtherRecipes(RomImage rom, List<TableStack> stacks)
-    {
-        var others = new List<OtherRecipeInfo>();
-        foreach (TableStack stack in stacks)
-        {
-            string? reason = CombinedTable.WhyTheBaseIsMissing(rom, stack);
-            if (reason is not null)
-            {
-                others.Add(new OtherRecipeInfo(stack.Name, CombinedTableText.Recipe(stack), TableStacks.KindName(stack.Kind), reason));
-            }
-        }
-        return others;
-    }
-
-    /// <summary>
-    /// Keeps the recipes worked out for the open ROM. A change typed against the ones before
-    /// is refused from now on.
-    /// </summary>
-    private void UseRecipes(WorkedOutRecipes recipes)
-    {
-        // The ROM being compared with works its combined tables out from the same recipes, so
-        // they're matched by name. First, and it only swaps in its new lists at the end, so if it
-        // fails, both ROMs keep the lists they had.
-        _compare?.WorkOutCombinedTables(recipes.Recipes);
-        _recipes = recipes.Recipes;
-        _combined = recipes.Combined;
-        _unavailable = recipes.Unavailable;
-        _otherRecipes = recipes.Others;
-        _combinedNumber++;
-    }
-
-    /// <summary>
-    /// Reads the recipes again and works out the open ROM's combined tables with them, as it's
-    /// done when the recipes change. If the combined table being shown can't be worked out any
-    /// more, it's closed, and the status says why.
-    /// </summary>
-    internal async Task ReadRecipesAgainAsync()
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            ReadRecipesAgain();
-        }
-        finally
-        {
-            try
-            {
-                SendState();
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-    }
-
-    // Only while holding _gate.
-    private void ReadRecipesAgain()
-    {
-        RomImage rom = OpenRom();
-        // Worked out before anything is changed, so if it fails, the old lists stay together.
-        WorkedOutRecipes recipes = WorkOutRecipes(rom);
-        UseRecipes(recipes);
-        FollowTheOpenTablesName();
-        _status = "The combined tables were worked out again." + recipes.Problem;
-        string? closed = CloseOpenTableIfItCantBeShown(rom);
-        if (closed is not null)
-        {
-            _status = closed;
-        }
-    }
-
-    /// <summary>
-    /// Checks a recipe being made in the builder against the open ROM, and answers with what it
-    /// would be. Changes nothing.
-    /// </summary>
-    /// <param name="oldName">the combined table being changed, or null for a new one</param>
-    /// <param name="checkId">sent back, so the page that asked knows the answer is its own</param>
-    private void CheckCombined(RecipeInfo? recipe, string? oldName, string? checkId)
-    {
-        RomCombinedCheckMessage answer;
-        try
-        {
-            answer = WorkOutCheck(Required(recipe, "recipe"), oldName, checkId);
-        }
-        catch (Exception ex)
-        {
-            // Only the page that asked is waiting for this, so it's told in its answer, not with
-            // a message and a status that every page would show.
-            _logger.LogWarning(ex, "Couldn't check a combined table");
-            answer = new RomCombinedCheckMessage(checkId, [ex.Message], [], [], null);
-        }
-        Post(answer);
-    }
-
-    private RomCombinedCheckMessage WorkOutCheck(RecipeInfo recipe, string? oldName, string? checkId)
-    {
-        RomImage rom = OpenRom();
-        List<string> problems = CombinedTableBuilder.Problems(rom, recipe, oldName, _recipes, out CombinedTable? combined);
-
-        List<CheckedPartInfo> parts = [];
-        List<TypedValueInfo> typed = [];
-        RomTableMessage? preview = null;
-        if (combined is not null)
-        {
-            parts = CombinedTableBuilder.PartsInWords(combined);
-            typed = CombinedTableText.TypedValues(combined, _typedValues, rom.EcuKind);
-            if (problems.Count == 0)
-            {
-                preview = ReadOnly(TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber));
-            }
-        }
-        return new RomCombinedCheckMessage(checkId, problems, parts, typed, preview);
-    }
-
-    // The preview is only to look at: a recipe not saved yet has nothing to change. With no
-    // combinedNumber, a change sent from it is refused.
-    private static RomTableMessage ReadOnly(RomTableMessage table) => table with
-    {
-        Editable = false,
-        CombinedNumber = null,
-        X = table.X is null ? null : table.X with { Editable = false },
-        Y = table.Y is null ? null : table.Y with { Editable = false },
-    };
-
-    /// <summary>
-    /// Saves a recipe made or changed in the builder to the user's file, then works the combined
-    /// tables out again and shows it.
-    /// </summary>
-    /// <param name="oldName">the combined table that was changed, or null for a new one</param>
-    private void SaveCombined(RecipeInfo recipe, string? oldName)
-    {
-        RomImage rom = OpenRom();
-        string path = _tableStacksFile ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
-        RecipesFile file = ReadRecipesFileToChange(path);
-
-        // Checked again against the file as it is now: another tab, or a hand edit, may have
-        // taken the name since the builder last checked.
-        List<string> problems = CombinedTableBuilder.Problems(rom, recipe, oldName, TableStacks.WithBuiltIn(file.Stacks), out _);
-        if (problems.Count > 0)
-        {
-            throw new InvalidOperationException(problems[0]);
-        }
-
-        TableStack saved = CombinedTableBuilder.ToStack(recipe);
-        TableStacks.Save(path, file, CombinedTableBuilder.WithSaved(file.Stacks, saved, oldName));
-        _logger.LogInformation("Saved the combined table {Name} in {File}", saved.Name, TableStacks.FileName);
-
-        WorkedOutRecipes recipes = WorkOutRecipes(rom);
-        UseRecipes(recipes);
-        _openTable = saved.Name;
-        _status = SavedText(saved.Name, oldName) + recipes.Problem;
-    }
-
-    // What the status says once a combined table is saved.
-    private string SavedText(string name, string? oldName)
-    {
-        if (FindCombined(name)?.Recipe.Kind == RecipeKind.ChangedBuiltIn)
-        {
-            return $"Saved your own copy of {name}. It's used instead of the built-in one.";
-        }
-        if (oldName is not null && !string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase)
-            && CombinedTableBuilder.IsBuiltInName(oldName))
-        {
-            return $"Saved {name}. {oldName} is still there as it was.";
-        }
-        return $"Saved {name}.";
-    }
-
-    /// <summary>
-    /// Removes the user's own combined table, or their copy of a built-in one, from their file,
-    /// then works the combined tables out again. The ROM isn't changed.
-    /// </summary>
-    private void RemoveCombined(string name)
-    {
-        string path = _tableStacksFile ?? throw new InvalidOperationException(CombinedTableBuilder.NoFolder);
-        RecipesFile file = ReadRecipesFileToChange(path);
-
-        TableStack recipe = CombinedTableBuilder.Find(TableStacks.WithBuiltIn(file.Stacks), name)
-            ?? throw new ArgumentException($"There's no combined table called \"{name}\".");
-        if (recipe.Kind == RecipeKind.BuiltIn)
-        {
-            throw new InvalidOperationException($"{recipe.Name} is built into RomTrace, so it can't be removed.");
-        }
-
-        TableStacks.Save(path, file, CombinedTableBuilder.WithRemoved(file.Stacks, recipe.Name));
-        _logger.LogInformation("Removed the combined table {Name} from {File}", recipe.Name, TableStacks.FileName);
-
-        _status = recipe.Kind == RecipeKind.ChangedBuiltIn
-            ? $"Removed your copy of {recipe.Name}, so the built-in one is back. The ROM wasn't changed."
-            : $"Removed {recipe.Name}. The ROM wasn't changed.";
-
-        // With no ROM open, the recipes are read again when one is.
-        if (_rom is not null)
-        {
-            WorkedOutRecipes recipes = WorkOutRecipes(_rom);
-            UseRecipes(recipes);
-            FollowTheOpenTablesName();
-            _status += recipes.Problem;
-            // The status says why the open table closed after what was removed: the built-in one
-            // that came back may not work out on this ROM, and is listed faded. Only the one just
-            // removed, simply gone, needs no more said.
-            string? openBefore = _openTable;
-            bool isTheOneRemoved = string.Equals(openBefore, recipe.Name, StringComparison.OrdinalIgnoreCase);
-            bool listedFadedNow = FindUnavailable(openBefore) is not null;
-            bool removedAndGone = isTheOneRemoved && !listedFadedNow;
-            string? closed = CloseOpenTableIfItCantBeShown(_rom);
-            if (closed is not null && !removedAndGone)
-            {
-                _status += " " + closed;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Takes the open combined table's name as it's written now. Recipes are found ignoring
-    /// capitals, so the one open can come back in other capitals (the built-in one, once the
-    /// user's copy is removed), and the page goes by the name exactly.
-    /// </summary>
-    private void FollowTheOpenTablesName()
-    {
-        _openTable = FindCombined(_openTable)?.Name ?? _openTable;
-    }
-
-    /// <summary>
-    /// Trimmed, or null when there's no name at all: spaces around a name don't count.
-    /// </summary>
-    private static string? TrimmedName(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-
-    /// <summary>
-    /// The user's recipes, read again just before changing them, so a change made by hand since
-    /// the ROM was opened isn't lost. A file that can't be read is never saved over.
-    /// </summary>
-    private RecipesFile ReadRecipesFileToChange(string path)
-    {
-        // The new messages don't carry the exceptions they come from, as those would put the
-        // folder, which holds the user's name, into the log.
-        try
-        {
-            return TableStacks.ReadFile(path);
-        }
-        catch (InvalidDataException ex)
-        {
-            // Its message names only the file.
-            throw new InvalidOperationException($"Your combined tables couldn't be read, so the file was left as it is: {ex.Message}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning("Couldn't read {File}: {Failure}", TableStacks.FileName, ex.GetType().Name);
-            throw new InvalidOperationException($"Your combined tables couldn't be read from {TableStacks.FileName}, so the file was left as it is.");
-        }
-    }
-
-    /// <summary>
-    /// Closes the open table if it was a combined table that can't be worked out any more, or
-    /// whose recipe has gone. Returns a sentence saying why, for the status, or null when it
-    /// stays open.
-    /// </summary>
-    private string? CloseOpenTableIfItCantBeShown(RomImage rom)
-    {
-        if (_openTable is null || FindCombined(_openTable) is not null || rom.FindTable(_openTable) is not null)
-        {
-            return null;
-        }
-
-        UnavailableCombinedTable? unavailable = FindUnavailable(_openTable);
-        string why = unavailable is null
-            ? $"{_openTable} was closed: there's no combined table called that any more."
-            : $"{_openTable} was closed, as it can't be worked out on this ROM any more. {unavailable.Reason}";
-        _openTable = null;
-        return why;
-    }
-
-    /// <summary>
-    /// Sets a value typed in above a combined table's grid.
-    /// </summary>
-    /// <param name="key">the box's key, as the table message gave it</param>
-    /// <param name="amount">on the open ROM's own scale: the IAM the way its ECU counts it</param>
-    private void SetTypedValue(string key, double amount)
-    {
-        RomImage rom = OpenRom();
-        TypedBox box = FindBox(key)
-            ?? throw new ArgumentException($"None of this ROM's combined tables has a value called \"{key}\".");
-
-        if (TypedValueKeys.IsIam(box.Key))
-        {
-            _typedValues[box.Key] = IamShare(rom.EcuKind, amount);
-            _status = $"Combined tables are worked out with an IAM of {TypedValueText.Number(amount)}.";
-        }
-        else
-        {
-            // NaN and infinity can't be worked out at, and would give a grid of nothing.
-            if (!double.IsFinite(amount))
-            {
-                throw new ArgumentException($"{box.Name} needs a number.");
-            }
-            _typedValues[box.Key] = amount;
-            _status = $"Combined tables are worked out with {TypedValueText.NameAndValue(box.Name, amount, box.Units)}.";
-            _status += PastTheEnds(rom, box, amount);
-        }
-        _combinedNumber++;
-    }
-
-    /// <summary>
-    /// The IAM as a share of the advance, from an amount on this kind of ECU's own scale.
-    /// </summary>
-    private static double IamShare(EcuKind kind, double amount)
-    {
-        double top = EcuKinds.IamTop(kind);
-        // NaN isn't a number at all, and would slip past the other two checks; infinity isn't
-        // an amount of advance either.
-        if (!double.IsFinite(amount) || amount < 0 || amount > top)
-        {
-            throw new ArgumentException(IamRange(kind));
-        }
-        return amount / top;
-    }
-
-    // What the IAM can be set to, for the message when a number outside it is typed.
-    private static string IamRange(EcuKind kind) => kind switch
-    {
-        EcuKind.SixteenBit => "The IAM goes from 0 to 16 on this ECU.",
-        EcuKind.ThirtyTwoBit => "The IAM goes from 0 to 1 on this ECU.",
-        _ => "The IAM goes from 0 to 1, as a share of the advance: 1 is all of it.",
-    };
-
-    /// <summary>
-    /// A sentence for the status when a typed value is past the end of an axis read at it, or
-    /// "". The value at the axis's end is used there, so the grid doesn't change past it.
-    /// </summary>
-    private string PastTheEnds(RomImage rom, TypedBox box, double amount)
-    {
-        var axes = new List<string>();
-        AddAxesPastTheirEnds(_combined, rom, box.Key, amount, axes);
-
-        // While comparing, the other ROM's combined tables are worked out at the same value, and
-        // its axes can end somewhere else, even for a box this ROM's tables need too.
-        if (_compare is not null)
-        {
-            AddAxesPastTheirEnds(_compare.CombinedTables, _compare.Rom, box.Key, amount, axes);
-        }
-
-        if (axes.Count == 0)
-        {
-            return "";
-        }
-        if (axes.Count == 1)
-        {
-            return $" That's past the end of {axes[0]}, so the value at its end is used.";
-        }
-        return $" That's past the end of {TypedValueText.List(axes)}, so the values at their ends are used.";
-    }
-
-    // Adds each axis of these combined tables, read on the ROM given, that the value is past the
-    // end of, unless it's listed already.
-    private static void AddAxesPastTheirEnds(IEnumerable<CombinedTable> tables, RomImage romWithAxes, string key, double amount, List<string> axes)
-    {
-        foreach (CombinedTable combined in tables)
-        {
-            foreach (string axis in combined.AxesPastTheirEnds(romWithAxes, key, amount))
-            {
-                // A part can be in several combined tables.
-                if (!axes.Contains(axis))
-                {
-                    axes.Add(axis);
-                }
-            }
-        }
-    }
-
-    // The box with this key, ignoring capitals: the open ROM's, or while comparing, one only the
-    // other ROM's combined tables need, as that's shown above the grid too.
-    private TypedBox? FindBox(string key)
-    {
-        TypedBox? box = FindOwnBox(key);
-        if (box is not null || _compare is null)
-        {
-            return box;
-        }
-        return FindBoxIn(_compare.CombinedTables, key);
-    }
-
-    // The open ROM's box with this key, ignoring capitals, from whichever combined table has it.
-    private TypedBox? FindOwnBox(string key) => FindBoxIn(_combined, key);
-
-    private static TypedBox? FindBoxIn(IEnumerable<CombinedTable> tables, string key)
-    {
-        foreach (CombinedTable combined in tables)
-        {
-            TypedBox? box = TypedBoxes.Find(combined.Boxes, key);
-            if (box is not null)
-            {
-                return box;
-            }
-        }
-        return null;
+        byte[] bytes = RomFiles.Read(path);
+        string file = Path.GetFileName(path);
+        // Finding the definition can take a second or two the first time, so show that it's busy.
+        ShowBusy($"Opening {file}...");
+        return MakeLoadedRom(path, file, bytes);
     }
 
     /// <summary>
     /// Finds a ROM's definition and tables, and makes the ROM from its bytes with them.
     /// </summary>
+    /// <param name="path">the ROM's full path</param>
     /// <param name="file">the ROM's file name</param>
-    private LoadedRom MakeLoadedRom(string file, byte[] bytes)
+    private LoadedRom MakeLoadedRom(string path, string file, byte[] bytes)
     {
         FoundDefinition found = _finder.Find(_definitionFolder(), bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
         // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
         // and whether the checksums are checked and fixed.
-        return new LoadedRom(new RomImage(file, bytes, resolved.Tables, found.EcuKind), found, resolved);
+        return new LoadedRom(path, bytes.Length, new RomImage(file, bytes, resolved.Tables, found.EcuKind), found, resolved);
     }
 
     /// <summary>
@@ -863,131 +446,6 @@ public sealed class RomSession
         _busy = true;
         _status = status;
         SendState();
-    }
-
-    /// <param name="sentPath">The full path the page sent, or null to ask the user in the Open window.</param>
-    private void OpenCompare(string? sentPath)
-    {
-        string? path = PathFromUser(sentPath, "Pick the ROM to compare with, in the Open window.",
-            dialogs => dialogs.PickRomToOpen(OpenRomFolder()));
-        if (path is null)
-        {
-            return; // cancelled
-        }
-
-        byte[] bytes = RomFiles.Read(path);
-        string file = Path.GetFileName(path);
-        // Finding the definition can take a second or two the first time, so show that it's busy.
-        ShowBusy($"Opening {file}...");
-        LoadedRom loaded = MakeLoadedRom(file, bytes);
-        DefinitionRomId romId = loaded.Found.RomId;
-        string car = RomFiles.Car(romId);
-        var compare = new ComparedRom(loaded.Rom, path, romId.XmlId ?? "", car);
-        compare.WorkOutCombinedTables(_recipes);
-        _compare = compare;
-        _compareNumber++;
-        _status = $"Comparing with {file}: {car}.";
-        _logger.LogInformation("Comparing with {File}: {XmlId} from {Definition}", loaded.Rom.FileName, romId.XmlId, loaded.Found.File);
-    }
-
-    private void CopyFromCompare(RomCommand command, bool wholeTable)
-    {
-        RomImage rom = OpenRom();
-        // A combined table isn't one of the ROM's own, so it's looked for first.
-        CombinedTable? combined = FindCombined(command.Table);
-        if (combined is not null)
-        {
-            CopyCombinedFromCompare(command, rom, combined, wholeTable);
-            return;
-        }
-
-        TableDefinition table = Table(command);
-        if (table.IsChecksum)
-        {
-            throw new InvalidOperationException(rom.WhyChecksumsArentEdited("They aren't copied."));
-        }
-
-        ComparedRom compare = CompareToCopyFrom(command);
-        string otherFile = compare.Rom.FileName;
-        TableDefinition theirs = compare.FindTable(table.Name)
-            ?? throw new ArgumentException($"{otherFile} has no table called \"{table.Name}\".");
-
-        EditResult result;
-        if (wholeTable)
-        {
-            result = TableCopier.CopyTable(rom, table, compare, theirs, command.Interpolate);
-        }
-        else
-        {
-            List<int> indexes = Required(command.Indexes, "indexes");
-            if (indexes.Count == 0)
-            {
-                throw new ArgumentException("Pick the cells to copy first.");
-            }
-            result = TableCopier.CopySelection(rom, table, Required(command.Part, "part"), indexes, compare, theirs, command.Interpolate);
-        }
-        _status = $"From {otherFile}: {Describe(result)}";
-    }
-
-    /// <summary>
-    /// The ROM being compared with, for a copy from it.
-    /// </summary>
-    private ComparedRom CompareToCopyFrom(RomCommand command)
-    {
-        ComparedRom compare = _compare ?? throw new InvalidOperationException("Open a ROM to compare with first.");
-        // The page decided how to copy by the ROM it was comparing with. If another ROM has
-        // been opened to compare with since (in another tab), that decision may not fit it.
-        if (command.CompareNumber is not null && command.CompareNumber != _compareNumber)
-        {
-            throw new InvalidOperationException("Another ROM was opened to compare with after this was sent, so nothing was copied.");
-        }
-        return compare;
-    }
-
-    /// <summary>
-    /// Copies a combined table's totals from the other ROM's, by changing only this ROM's base
-    /// table, so each total copied is theirs at the values typed in.
-    /// </summary>
-    private void CopyCombinedFromCompare(RomCommand command, RomImage rom, CombinedTable combined, bool wholeTable)
-    {
-        ComparedRom compare = CompareToCopyFrom(command);
-        // Its axes are the base table's, and copying them there is clearer than doing it here.
-        if (!wholeTable && command.Part != "cells")
-        {
-            throw new InvalidOperationException($"These axes are {combined.Base.Name}'s. Copy them there.");
-        }
-        // The totals are worked back through the parts and typed values as they are now. If
-        // they changed after it was sent, the user chose to copy other totals.
-        int combinedNumber = command.CombinedNumber ?? throw new ArgumentException("The command has no combinedNumber.");
-        if (combinedNumber != _combinedNumber)
-        {
-            throw new InvalidOperationException("A combined table's recipe or typed values changed after this was sent, so nothing was copied.");
-        }
-        CombinedTable theirs = compare.FindCombined(combined.Name)
-            ?? throw new InvalidOperationException(compare.WhyItCantWorkOut(combined.Name));
-
-        EditResult result;
-        if (wholeTable)
-        {
-            result = TableCopier.CopyCombinedTable(rom, combined, compare, theirs, _typedValues, command.Interpolate);
-        }
-        else
-        {
-            List<int> indexes = Required(command.Indexes, "indexes");
-            if (indexes.Count == 0)
-            {
-                throw new ArgumentException("Pick the cells to copy first.");
-            }
-            result = TableCopier.CopyCombinedSelection(rom, combined, indexes, compare, theirs, _typedValues, command.Interpolate);
-        }
-
-        // The other parts weren't copied, so the totals only match at the values shown. The
-        // sentence says so every time, with the values, as they include any box only theirs has.
-        List<TypedValueInfo> typed = CombinedTableText.TypedValues(combined, _typedValues, rom.EcuKind);
-        typed.AddRange(CombinedTableText.TheirOwnBoxes(combined, theirs, _typedValues, rom.EcuKind));
-        string totalsMatch = typed.Count == 0 ? "the totals match theirs" : $"the totals match at {CombinedTableText.ValuesInWords(typed)}";
-        string onlyTheBase = $"Only {combined.Base.Name} was changed; {totalsMatch}.";
-        _status = $"From {compare.Rom.FileName}: {Describe(result, afterChanged: onlyTheBase)}";
     }
 
     /// <summary>
@@ -1030,11 +488,7 @@ public sealed class RomSession
     /// </summary>
     private EditTarget TargetOf(RomCommand command, RomImage rom)
     {
-        List<int> indexes = Required(command.Indexes, "indexes");
-        if (indexes.Count == 0)
-        {
-            throw new ArgumentException("Pick the cells to change first.");
-        }
+        List<int> indexes = PickedIndexes(command, "change");
 
         CombinedTable? combined = FindCombined(command.Table);
         if (combined is not null)
@@ -1046,11 +500,7 @@ public sealed class RomSession
             }
             // The total typed is worked back through the parts and typed values as they are
             // now. If they changed after it was sent, it was typed against other totals.
-            int combinedNumber = command.CombinedNumber ?? throw new ArgumentException("The command has no combinedNumber.");
-            if (combinedNumber != _combinedNumber)
-            {
-                throw new InvalidOperationException("A combined table's recipe or typed values changed after this was sent, so nothing was changed.");
-            }
+            CheckCombinedNumber(command, "nothing was changed");
             return new EditTarget(combined.Base.Cells!, indexes, combined.ShownAs(rom, _typedValues));
         }
 
@@ -1300,6 +750,20 @@ public sealed class RomSession
     private static double Required(double? value, string name) =>
         value ?? throw new ArgumentException($"The command has no {name}.");
 
+    /// <summary>
+    /// The cells a command picked. Throws if it picked none, as there's nothing to do then.
+    /// </summary>
+    /// <param name="whatToDo">what would be done to them, for the message: "change" or "copy"</param>
+    private static List<int> PickedIndexes(RomCommand command, string whatToDo)
+    {
+        List<int> indexes = Required(command.Indexes, "indexes");
+        if (indexes.Count == 0)
+        {
+            throw new ArgumentException($"Pick the cells to {whatToDo} first.");
+        }
+        return indexes;
+    }
+
     private static double ParseNumber(string text) =>
         double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
             ? number
@@ -1493,7 +957,8 @@ public sealed class RomSession
     /// <summary>
     /// A ROM file just read, with what its definition says about it.
     /// </summary>
-    private sealed record LoadedRom(RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
+    // Path: the file's full path. FileSize: how many bytes the file has.
+    private sealed record LoadedRom(string Path, int FileSize, RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
     /// The recipes as read, and what a ROM makes of them: the combined tables it can show, the
