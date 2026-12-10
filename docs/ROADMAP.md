@@ -25,6 +25,98 @@ file formats, threads, and risks.
 
 ## In progress
 
+### Simplifications from a fresh architecture review
+
+Started 2026-12-10. Order: 1, 5, 2, 3, 4, 6. It no longer waits on "Check saving against
+real ROMs", which needs the user's ROMs.
+
+**The problem.** Some files have grown too big and one thing has three names, so a new
+developer struggles to follow the code. The architect's fresh review found six small
+simplifications, listed in the Design below.
+
+**Done means.**
+- Each of the six changes in the Design is made, one commit each.
+- No change in behaviour, messages (word for word) or file formats, including
+  `table-stacks.json`, which still reads and writes as before.
+- All tests pass with no build warnings; renames in the tests are the only test changes
+  (plus the one test for reading the old file format, if none exists).
+- On the page, typing a value in a combined table's box, Enter, Use, and tabbing past Use
+  still behave as before (tried with the simulator).
+- The README is still right, or updated if a name it uses changed.
+
+**Questions.**
+1. *Should the rename (item 2, recipes) be done?* Recommendation: yes.
+   **Answer:** Yes. Decided by the lead on the user's standing instruction not to be asked
+   questions.
+
+**Design.** A fresh review of `src/` for simplicity (2026-12-10). On the whole the code is in
+good shape: no dead code (every method and page function is used), no needless layers or
+interfaces, comments explain why and stay about their own code, and the page has no
+duplicated helpers. What a junior developer would struggle with is mostly a few files that
+have grown too big, and one confusing name. Each change below moves or renames code only,
+with no change in behaviour, messages or file formats; each is one developer pass and one
+commit, and the existing tests must pass unchanged (apart from renames). Most valuable first.
+Items 1 and 5 both change `RomSession.cs`, so they go one after the other.
+
+1. **Split `RomSession.cs` (1,500 lines) into three files by topic.** C#. As a `partial`
+   class: `RomSession.cs` keeps the state, `RunAsync`/`RunCommand`, open, save as, edits,
+   undo and sending; `RomSession.CombinedTables.cs` takes the recipes (`WorkOutRecipes` to
+   `CloseOpenTableIfItCantBeShown`), check/save/remove and typed values (`SetTypedValue` to
+   `FindBoxIn`); `RomSession.Compare.cs` takes `OpenCompare`, `CopyFromCompare`,
+   `CompareToCopyFrom` and `CopyCombinedFromCompare`. Simpler: each file is one subject a
+   junior can read end to end, while the state and the one lock stay in one place (pulling
+   them out into classes of their own would mean passing `_status`, `_openTable` and the
+   ROM around, which is harder to follow). Methods are moved, not changed. Risk: low.
+2. **Call recipes what they are.** C#. `TableStack` → `Recipe`, `TablePart` → `RecipePart`,
+   `TableStacks` → `Recipes`, and `stack`/`stacks` variables → `recipe`/`recipes`
+   (`RomTrace.RomEditor`, `Program.cs`, the tests). Today one thing has three names (stack,
+   recipe, combined table), and `RomSession` keeps `List<TableStack> _recipes`. The file
+   name `table-stacks.json` and its JSON fields (`stacks`, `advance`, ...) must **not**
+   change: the private records that read and write it (`StacksFile`, `StackInFile`,
+   `StacksFileToWrite`, ...) keep their names, and add a test first if none reads a file in
+   the old format with `advance`, so the rename can't break reading it. Risk: low (the
+   compiler finds every use).
+3. **Move CSV logging out of `LoggerSession.cs` (1,700 lines).** C#. A small class in
+   `RomTrace.Session` (e.g. `CsvLogging`) owns `_logLock`, the open `CsvLogWriter`, its path
+   and row count, the file naming (`romtrace-<stamp>[-n].csv`) and the `CreateLogFile` test
+   hook: `Start(folder, parameters)` returns the path, `Write(row)` returns the
+   `IOException` if one happened (and closes the file), `Stop()` says how many rows went
+   where and whether it closed cleanly. `LoggerSession` keeps `_logWanted`, the status
+   sentences, `SendError` and `LoggingFailedAsync`. Simpler: the one lock shared with the
+   reader's thread is then inside one short class, with nothing else touching it (today the
+   row count and path are also read outside the lock in `StopLogFile`, which only a careful
+   reader notices). Threads: `Write` runs on the reader's thread, `Start`/`Stop` under the
+   gate, exactly as now. Risk: medium (threads); `LoggerSessionTests`' logging tests must
+   pass unchanged apart from where the hook lives.
+4. **Split `CombinedTable.cs` (830 lines).** C#. Move the static finding and lining up
+   (`FindAll`, `Make`, `WhyTheBaseIsMissing`, `WhyTheNameIsTaken`, `LineUpParts` and the
+   checks after it, down to `AxisWords`) into a static class `CombinedTableFinder` in its own
+   file. `CombinedTable` keeps what a combined table is and how its values are worked out
+   (`ShownAs`, `Totals`, `NumbersAlong`, ...). Simpler: half the file is "can this recipe be
+   made on this ROM, and if not why", which has nothing to do with the instance below it.
+   Risk: low (a move; callers in `ComparedRom`, `CombinedTableBuilder`, `RomSession`,
+   `TypedValues.cs` and the tests change name only).
+5. **Small repeats in `RomSession`.** C#. (a) `Open` and `OpenCompare` start with the same
+   six lines (pick the path, read, show busy, find the definition): one method returning the
+   path and the `LoadedRom`, or null if cancelled. (b) The `combinedNumber` check is written
+   twice (`TargetOf`, `CopyCombinedFromCompare`) and "pick the cells first" three times: one
+   helper each, taking the end of the sentence ("nothing was changed"/"nothing was copied")
+   so every message stays word for word. (c) `ReadRecipesAgainAsync` is only called by
+   tests, but its comment reads as if RomTrace calls it when the recipes change: say "For
+   tests" as `LoggerSession`'s test hooks do. Risk: low.
+6. **Move a combined table's typed-value boxes out of `romTable.js` (880 lines).** Page.
+   `showTypedValues`, `makeTypedBoxes`, `describeRange`, `sendTypedValue`,
+   `putBackValueInUse` and their two variables go to `romTypedValues.js`, exporting one
+   function that takes the table message and the function that sends a change.
+   `romTable.js` is then only the grid: drawing, selecting and changing values. Name the
+   export apart from `romCombinedBuilder.js`'s own `showTypedValues` (a read-only list),
+   e.g. `showTypedValueBoxes`. Risk: low; try by hand with the simulator that typing an IAM,
+   Enter, Use, and tabbing past Use still behave as before.
+
+Left as they are, on purpose: `TableCopier.cs` (250 lines, already one job and plain),
+`romCombinedBuilder.js` (long, but in clear sections and only DOM building), `ComparedRom.cs`,
+`ClientHub.cs` and `Program.cs`.
+
 ### Check saving against real ROMs
 
 Started 2026-12-07. It comes before "Compare and copy combined tables": there are release
@@ -183,25 +275,6 @@ from the one the user has.
 1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
    you have) and one Linux desktop, Ubuntu with GNOME being the most common.
    **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
-
-### Simplifications from a fresh architecture review
-
-**The problem.** An architecture review suggested small simplifications to the code, to keep
-it easy to read. They were never made, and aren't written down in the repository or the
-commit history, so they can't be planned yet. After "Check saving against real ROMs", the
-architect does a fresh review for simplicity, and this entry is planned from that.
-
-**Done means.**
-- Each simplification is made with no change in behaviour, and all the tests pass.
-- (The list is filled in from the architect's fresh review.)
-
-**Questions.**
-1. *Do you still want the six simplifications, and what were they?* I couldn't find them in
-   the repository or in `git log`. Recommendation: if you have the review's list, add it here
-   and do them as one small change each, after "Check saving against real ROMs"; if not, ask
-   the architect for a fresh review of the code and plan from that.
-   **Answer:** Keep this entry as a placeholder. After the real-ROM check, the architect does
-   a fresh review for simplicity, and the plan comes from that.
 
 ## Done
 
