@@ -38,7 +38,7 @@ public sealed class CombinedTableShowingTests : IDisposable
         _testRom.Write("test.bin");
         _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
         File.WriteAllText(_recipesPath, RecipesJson);
-        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
+        _session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 

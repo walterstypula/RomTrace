@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using RomTrace.Definitions.Json;
 
 namespace RomTrace.RomEditor.Tests;
 
@@ -10,6 +11,9 @@ namespace RomTrace.RomEditor.Tests;
 public sealed class TestRom : IDisposable
 {
     public static readonly string SampleDefinitionsPath = Path.Combine(AppContext.BaseDirectory, "TestData", "sample-rom-defs.json");
+
+    // The formats of definition file the tests read.
+    public static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats = [new JsonDefinitionFormat()];
 
     public TestRom()
     {
@@ -162,7 +166,7 @@ public sealed class TestRom : IDisposable
     public RomImage Open(byte[]? bytes = null, EcuKind ecuKind = EcuKind.Unknown)
     {
         bytes ??= Bytes();
-        FoundDefinition found = new RomDefinitionFinder().Find(DefinitionFolder, bytes);
+        FoundDefinition found = new RomDefinitionFinder(TestRom.DefinitionFormats).Find(DefinitionFolder, bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
         return new RomImage("test.bin", bytes, resolved.Tables, ecuKind);
     }

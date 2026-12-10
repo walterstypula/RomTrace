@@ -3,6 +3,8 @@
   <ItemGroup>
     <!-- The macOS file windows, kept in a project of their own so their code isn't mixed into this one. -->
     <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
+    <!-- RomTrace's own JSON definition files. Each format of definition file is a project of its own. -->
+    <ProjectReference Include="..\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
     <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
     <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
     <ProjectReference Include="..\RomTrace.Session\RomTrace.Session.csproj" />

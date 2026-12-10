@@ -12,7 +12,7 @@ public sealed class RomSessionTests : IDisposable
     public RomSessionTests()
     {
         _testRom.Write("test.bin");
-        _session = new RomSession(() => _testRom.DefinitionFolder, _dialogs);
+        _session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, _dialogs);
         _session.Send += _sent.Add;
     }
 
@@ -41,7 +41,7 @@ public sealed class RomSessionTests : IDisposable
         Assert.Null(LastState.Rom);
         Assert.Empty(LastState.Tables);
 
-        var withoutWindows = new RomSession(() => _testRom.DefinitionFolder);
+        var withoutWindows = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats);
         var sent = new List<RomMessage>();
         withoutWindows.SendLastState(sent.Add);
         Assert.False(sent.OfType<RomStateMessage>().Last().CanPickFiles);
@@ -499,7 +499,7 @@ public sealed class RomSessionTests : IDisposable
     [Fact]
     public async Task Open_WithNoPath_WhereThereIsNoOpenWindow_SaysSo()
     {
-        var session = new RomSession(() => _testRom.DefinitionFolder);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
 
@@ -577,7 +577,7 @@ public sealed class RomSessionTests : IDisposable
     [Fact]
     public async Task PickFolder_WithoutTheWindow_StillAnswersThePage()
     {
-        var session = new RomSession(() => _testRom.DefinitionFolder);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
 
@@ -999,7 +999,7 @@ public sealed class RomSessionTests : IDisposable
     public async Task ALiveKnock_SaysWhenItWasHeard_AndAGapInTheRows_IsntTakenForAKnock()
     {
         var clock = new TestClock();
-        var session = new RomSession(() => _testRom.DefinitionFolder, clock: clock);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, clock: clock);
         session.Send += _sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
         await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
@@ -1022,7 +1022,7 @@ public sealed class RomSessionTests : IDisposable
     public async Task WhichValuesAreKnock_ComesFromTheSettings()
     {
         var settings = new KnockSettings { FallingValues = [], RisingValues = ["Test Count"], DetailValues = ["Coolant"] };
-        var session = new RomSession(() => _testRom.DefinitionFolder, knockSettings: () => settings);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, knockSettings: () => settings);
         session.Send += _sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
         await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
@@ -1042,7 +1042,7 @@ public sealed class RomSessionTests : IDisposable
     public async Task ChangedKnockSettings_AreUsedForTheLogsBeingReplayed()
     {
         var settings = new KnockSettings { FallingValues = [], RisingValues = [], DetailValues = [] };
-        var session = new RomSession(() => _testRom.DefinitionFolder, knockSettings: () => settings);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, knockSettings: () => settings);
         session.Send += _sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
         await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));

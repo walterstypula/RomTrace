@@ -1,16 +1,8 @@
 namespace RomTrace.RomEditor;
 
-// The parts of a definition JSON file that the ROM editor uses. Properties it doesn't use are
-// left out, and JSON reading skips them.
-
-/// <summary>
-/// One definition file: a list of ROMs.
-/// </summary>
-public sealed record DefinitionFile
-{
-    public int FormatVersion { get; init; }
-    public List<DefinitionRom> Roms { get; init; } = [];
-}
+// The parts of a definition that the ROM editor uses, whichever format of file it was read
+// from. Properties it doesn't use are left out, and reading skips them. A definition JSON file
+// has these same names, so a change to them changes what's read from users' files.
 
 /// <summary>
 /// One ROM, or a base that other ROMs build on. A ROM that builds on a base only has the

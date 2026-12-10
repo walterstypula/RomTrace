@@ -3,7 +3,7 @@ namespace RomTrace.RomEditor.Tests;
 public sealed class RomDefinitionFinderTests : IDisposable
 {
     private readonly TestRom _rom = new();
-    private readonly RomDefinitionFinder _finder = new();
+    private readonly RomDefinitionFinder _finder = new(TestRom.DefinitionFormats);
 
     public void Dispose() => _rom.Dispose();
 
@@ -86,6 +86,22 @@ public sealed class RomDefinitionFinderTests : IDisposable
         FoundDefinition found = _finder.Find(_rom.DefinitionFolder, TestRom.Bytes());
 
         Assert.Equal("sample.json", found.File);
+    }
+
+    [Fact]
+    public void Find_ABaseInANewerFormatFileFirst_IsPassedOver_ForOneThatCanBeRead()
+    {
+        // "a.json" comes before "b.json", and has the base too, but in a layout too new to read.
+        File.Delete(Path.Combine(_rom.DefinitionFolder, "sample.json"));
+        WriteDefinitions("rom.json", """
+            { "roms": [ { "base": "OTHERBASE", "romId": { "xmlId": "TEST0001", "internalIdAddress": "0x10", "internalIdString": "TEST0001" } } ] }
+            """);
+        WriteDefinitions("a.json", """{ "formatVersion": 2, "roms": [ { "romId": { "xmlId": "OTHERBASE" } } ] }""");
+        WriteDefinitions("b.json", """{ "roms": [ { "romId": { "xmlId": "OTHERBASE" } } ] }""");
+
+        FoundDefinition found = _finder.Find(_rom.DefinitionFolder, TestRom.Bytes());
+
+        Assert.Equal(["TEST0001", "OTHERBASE"], found.Chain.Select(rom => rom.RomId!.XmlId));
     }
 
     [Fact]

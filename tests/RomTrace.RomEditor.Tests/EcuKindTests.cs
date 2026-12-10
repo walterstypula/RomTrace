@@ -36,7 +36,7 @@ public sealed class EcuKindTests : IDisposable
         Assert.Null(EcuKinds.Name(EcuKind.Unknown));
     }
 
-    private EcuKind KindFound() => new RomDefinitionFinder().Find(_testRom.DefinitionFolder, TestRom.Bytes()).EcuKind;
+    private EcuKind KindFound() => new RomDefinitionFinder(TestRom.DefinitionFormats).Find(_testRom.DefinitionFolder, TestRom.Bytes()).EcuKind;
 
     [Fact]
     public void TheRomsOwnMemModel_Counts()

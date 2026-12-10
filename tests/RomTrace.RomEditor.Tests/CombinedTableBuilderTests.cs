@@ -38,7 +38,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         _romPath = _testRom.Write("test.bin");
         _recipesPath = Path.Combine(_testRom.Folder, Recipes.FileName);
         File.WriteAllText(_recipesPath, RecipesJson);
-        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
+        _session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -476,7 +476,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     [Fact]
     public async Task Saving_WithNoFileForRecipes_IsRefused()
     {
-        var session = new RomSession(() => _testRom.DefinitionFolder);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: _romPath));
@@ -1278,7 +1278,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task Saving_WhenTheFolderForRecipesIsntThereYet_MakesIt()
     {
         string recipesPath = Path.Combine(_testRom.Folder, "not made yet", Recipes.FileName);
-        var session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: recipesPath);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: _romPath));
@@ -1436,7 +1436,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     private async Task<LogLines> OpenSaveAndRemove_WithAFolderForTheRecipeFile(List<RomMessage> sent)
     {
         var log = new LogLines();
-        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, recipesPath: _recipesPath);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, loggerFactory: log, recipesPath: _recipesPath);
         session.Send += sent.Add;
         File.Delete(_recipesPath);
         Directory.CreateDirectory(_recipesPath);
@@ -1535,7 +1535,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public async Task ACheckThatFails_IsLoggedAsAWarning()
     {
         var log = new LogLines();
-        var session = new RomSession(() => _testRom.DefinitionFolder, loggerFactory: log, recipesPath: _recipesPath);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, loggerFactory: log, recipesPath: _recipesPath);
 
         // No ROM is open, so it can't be checked.
         await session.RunAsync(new RomCommand("rom.checkCombined", Recipe: SamplePlus(), CheckId: "check 1"));

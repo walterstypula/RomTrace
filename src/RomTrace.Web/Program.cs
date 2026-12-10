@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Connections;
 #if LINUX_FILE_WINDOWS
 using RomTrace.Dialogs.Linux;
 #endif
+using RomTrace.Definitions.Json;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
@@ -51,8 +52,12 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 // so a change in the Settings window counts straight away. The user's own combined tables, if
 // any, are in the configuration folder. Which values say the ECU heard knock are in the settings too.
 IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
+// The formats of ECU definition file that are read. When a ROM is in files of more than one,
+// the one earlier in the list is used.
+List<IRomDefinitionFormat> definitionFormats = [new JsonDefinitionFormat()];
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
+    definitionFormats,
     fileDialogs,
     loggerFactory,
     Path.Combine(AppSettings.ConfigFolder, Recipes.FileName),

@@ -30,7 +30,7 @@ public sealed partial class RomSession
     private readonly IFileDialogs? _dialogs;
     private readonly string? _recipesPath;
     private readonly ILogger _logger;
-    private readonly RomDefinitionFinder _finder = new();
+    private readonly RomDefinitionFinder _finder;
 
     private RomImage? _rom;                 // null until a ROM is opened
     private int _romNumber;                 // goes up by one each time a ROM is opened; 0 before the first
@@ -71,8 +71,12 @@ public sealed partial class RomSession
     private readonly OpenTableTrace _trace;
 
     /// <param name="definitionFolder">
-    /// Where the definition JSON files are. Asked again each time a ROM is opened, so a change
+    /// Where the definition files are. Asked again each time a ROM is opened, so a change
     /// in the settings counts straight away.
+    /// </param>
+    /// <param name="definitionFormats">
+    /// The formats of definition file that are read, the preferred one first: when a ROM is in
+    /// files of more than one format, the first format's file is used.
     /// </param>
     /// <param name="dialogs">
     /// The computer's windows for picking files, or null where there are none. Without them,
@@ -89,10 +93,12 @@ public sealed partial class RomSession
     /// the Subaru ones.
     /// </param>
     /// <param name="clock">the time now, for when each knock was heard; the computer's clock unless a test gives its own</param>
-    public RomSession(Func<string> definitionFolder, IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
+    public RomSession(Func<string> definitionFolder, IReadOnlyList<IRomDefinitionFormat> definitionFormats,
+        IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
         string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null)
     {
         _definitionFolder = definitionFolder;
+        _finder = new RomDefinitionFinder(definitionFormats);
         _dialogs = dialogs;
         _recipesPath = recipesPath;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();

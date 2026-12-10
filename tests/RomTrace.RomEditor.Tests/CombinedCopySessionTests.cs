@@ -23,7 +23,7 @@ public sealed class CombinedCopySessionTests : IDisposable
         File.WriteAllText(_recipesPath, """
             { "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] } ] }
             """);
-        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: _recipesPath);
+        _session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: _recipesPath);
         _session.Send += _sent.Add;
     }
 

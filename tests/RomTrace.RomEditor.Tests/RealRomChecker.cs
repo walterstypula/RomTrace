@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using RomTrace.Definitions.Json;
 
 namespace RomTrace.RomEditor.Tests;
 
@@ -94,12 +95,15 @@ public sealed class RealRomChecker
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    // The formats of definition file the real ones may be in.
+    private static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats = [new JsonDefinitionFormat()];
+
     private readonly string _romFolder;
     private readonly string _definitionFolder;
     private readonly string _saveFolder;
     private readonly RomSession _session;
     private readonly List<RomMessage> _sent = [];   // what the session said after the last command
-    private readonly RomDefinitionFinder _finder = new();
+    private readonly RomDefinitionFinder _finder = new(DefinitionFormats);
     private readonly Dictionary<string, RomLookup> _lookups = new(StringComparer.OrdinalIgnoreCase);
     private readonly RealRomReport _report;
     private int _romNumber;     // the session's number for the ROM it has open
@@ -113,7 +117,7 @@ public sealed class RealRomChecker
         _report = report;
         // With no file of the user's own combined tables, and no logger, the session reads and
         // writes nothing but the files it's told to.
-        _session = new RomSession(() => definitionFolder);
+        _session = new RomSession(() => definitionFolder, DefinitionFormats);
         _session.Send += _sent.Add;
     }
 

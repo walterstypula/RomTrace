@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using RomTrace.Definitions.Json;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
@@ -31,7 +32,7 @@ public sealed class ClientHubTests : IAsyncLifetime
         string settingsPath = Path.Combine(_folder, "settings.json");
         new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [] }.Save(settingsPath);
         _session = new LoggerSession(settingsPath);
-        var romSession = new RomSession(() => _folder, _dialogs);
+        var romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()], _dialogs);
 
         // The same setup as Program.cs, but in memory.
         WebApplicationBuilder builder = WebApplication.CreateBuilder();

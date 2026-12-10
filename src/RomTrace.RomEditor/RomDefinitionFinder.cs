@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace RomTrace.RomEditor;
 
@@ -40,25 +39,34 @@ public sealed record FoundDefinition(string File, IReadOnlyList<DefinitionRom> C
 public sealed class RomDefinitionException(string message) : Exception(message);
 
 /// <summary>
-/// Finds the definition for a ROM in a folder of definition JSON files.
+/// Finds the definition for a ROM in a folder of definition files, in any of the formats it's
+/// given.
 /// </summary>
 /// <remarks>
 /// A ROM is recognised by its ID: each definition says where in the .bin file to look, and
-/// what text should be there. When several files have the ROM, the first one wins: files in
-/// the folder itself come before files in subfolders, and otherwise they go in name order.
+/// what text should be there. When several files have the ROM, the format that comes first in
+/// the list wins, and within a format the first file: files in the folder itself come before
+/// files in subfolders, and otherwise they go in name order.
 ///
 /// Reading every file each time would be slow (there can be over a hundred megabytes of
-/// them), so it remembers each file's ROM IDs, and reads a file again only when it changes.
+/// them), so it remembers each file's format and ROM IDs, and reads a file again only when it
+/// changes.
 /// </remarks>
 public sealed class RomDefinitionFinder
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // The kinds of file that can hold definitions. Each format then says which are its own.
+    private static readonly string[] DefinitionFilePatterns = ["*.json", "*.xml"];
 
-    // The layout of definition files this code understands.
-    private const int SupportedFormatVersion = 1;
+    private readonly IReadOnlyList<IRomDefinitionFormat> _formats;
 
-    // For each file: when it last changed, its size, and its ROMs' IDs and bases.
+    // For each file: when it last changed, its size, its format and its ROMs' IDs.
     private readonly Dictionary<string, IndexedFile> _index = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="formats">the formats to read, the preferred one first</param>
+    public RomDefinitionFinder(IReadOnlyList<IRomDefinitionFormat> formats)
+    {
+        _formats = formats;
+    }
 
     public FoundDefinition Find(string folder, byte[] image)
     {
@@ -68,104 +76,144 @@ public sealed class RomDefinitionFinder
                 $"There's no definition folder {folder}. Convert your ECU definitions into it with the RomDefsXmlToJson tool, or pick another folder in Settings.");
         }
 
-        List<string> files = DefinitionFiles(folder);
+        ForgetFilesThatCouldntBeRead();
+        List<string> files = FilesWithAFormat(folder);
         if (files.Count == 0)
         {
             throw new RomDefinitionException(
                 $"There are no definition (.json) files in {folder}. Convert your ECU definitions into it with the RomDefsXmlToJson tool.");
         }
 
-        var matching = new List<(string File, string XmlId)>();
-        string? newerFileWithThisRom = null; // a file that has it, in a layout too new to read
-        foreach (string file in files)
-        {
-            foreach (IndexedRom rom in RomsIn(file))
-            {
-                if (IsThisRom(rom.RomId, image))
-                {
-                    // A file in a newer layout is passed over, so an older file that has this
-                    // ROM too can still be used.
-                    if (IsNewerFormat(file))
-                    {
-                        newerFileWithThisRom ??= file;
-                    }
-                    else
-                    {
-                        matching.Add((file, rom.RomId!.XmlId!));
-                    }
-                    break;
-                }
-            }
-        }
-
-        if (matching.Count == 0 && newerFileWithThisRom is not null)
-        {
-            ThrowIfNewerFormat(newerFileWithThisRom, Indexed(newerFileWithThisRom).FormatVersion);
-        }
+        List<MatchingRom> matching = MatchingRoms(files, image);
         if (matching.Count == 0)
         {
+            ThrowIfOnlyAnUnusableFileHasIt(files, image);
             throw new RomDefinitionException($"None of the definitions in {folder} has this ROM's ID.");
         }
 
-        (string chosenFile, string xmlId) = matching[0];
-        DefinitionFile definition = Load(chosenFile);
-        DefinitionRom rom0 = definition.Roms.First(r => SameId(r.RomId?.XmlId, xmlId));
-        List<DefinitionRom> chain = Chain(rom0, definition, files, folder);
+        MatchingRom chosen = matching[0];
+        IReadOnlyList<DefinitionRom> chain = chosen.Format.LoadChain(
+            chosen.File, chosen.XmlId, baseId => FileWithRom(files, chosen.Format, baseId));
 
-        return new FoundDefinition(
-            Path.GetRelativePath(folder, chosenFile),
-            chain,
-            matching.Skip(1).Select(m => Path.GetRelativePath(folder, m.File)).ToList());
-    }
-
-    /// <summary>
-    /// The ROM, then its base, then that one's base... A base is looked for in the same file
-    /// first, then in the other files.
-    /// </summary>
-    private List<DefinitionRom> Chain(DefinitionRom rom, DefinitionFile file, List<string> files, string folder)
-    {
-        var chain = new List<DefinitionRom> { rom };
-        DefinitionRom current = rom;
-        DefinitionFile currentFile = file;
-        while (!string.IsNullOrWhiteSpace(current.Base))
+        var alsoMatching = new List<string>();
+        for (int i = 1; i < matching.Count; i++)
         {
-            // Real chains are two or three long. Ten means a loop, like A builds on B builds on A.
-            if (chain.Count >= 10)
-            {
-                throw new RomDefinitionException($"{rom.RomId?.XmlId}'s bases go round in a loop.");
-            }
-
-            string baseId = current.Base;
-            DefinitionRom? baseRom = currentFile.Roms.FirstOrDefault(r => SameId(r.RomId?.XmlId, baseId));
-            if (baseRom is null)
-            {
-                string? otherFile = files.FirstOrDefault(f => RomsIn(f).Any(r => SameId(r.RomId?.XmlId, baseId)));
-                if (otherFile is null)
-                {
-                    throw new RomDefinitionException(
-                        $"{current.RomId?.XmlId} builds on {baseId}, which isn't in any definition file in {folder}.");
-                }
-                currentFile = Load(otherFile);
-                baseRom = currentFile.Roms.First(r => SameId(r.RomId?.XmlId, baseId));
-            }
-
-            chain.Add(baseRom);
-            current = baseRom;
+            alsoMatching.Add(Path.GetRelativePath(folder, matching[i].File));
         }
-        return chain;
+        return new FoundDefinition(Path.GetRelativePath(folder, chosen.File), chain, alsoMatching);
     }
 
     /// <summary>
-    /// Every .json file in the folder: the folder's own files first, then subfolders', each
-    /// in name order.
+    /// Every file that has this ROM and can be used, the preferred one first: by the order of
+    /// the formats, then by the order of the files.
     /// </summary>
-    private static List<string> DefinitionFiles(string folder)
+    private List<MatchingRom> MatchingRoms(List<string> files, byte[] image)
     {
-        List<string> files = Directory.GetFiles(folder, "*.json", SearchOption.AllDirectories).ToList();
-        return files
+        var matching = new List<MatchingRom>();
+        foreach (IRomDefinitionFormat format in _formats)
+        {
+            foreach (string file in files)
+            {
+                IndexedFile indexed = Indexed(file);
+                // A file with a problem is passed over, so another file that has this ROM too
+                // can still be used.
+                if (indexed.Format != format || indexed.Roms.Problem is not null)
+                {
+                    continue;
+                }
+
+                DefinitionRomId? romId = ThisRomIn(indexed.Roms, image);
+                if (romId is not null)
+                {
+                    matching.Add(new MatchingRom(file, format, romId.XmlId!));
+                }
+            }
+        }
+        return matching;
+    }
+
+    /// <summary>
+    /// When no file that can be used has the ROM, but one that can't be used has it, the
+    /// user is told what's wrong with that one, not just that there's nothing for the ROM.
+    /// </summary>
+    private void ThrowIfOnlyAnUnusableFileHasIt(List<string> files, byte[] image)
+    {
+        foreach (string file in files)
+        {
+            FileRoms roms = Indexed(file).Roms;
+            if (roms.Problem is not null && ThisRomIn(roms, image) is not null)
+            {
+                throw new RomDefinitionException($"{file}: {roms.Problem}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The first file of this format that has a ROM with this ID: for a base that isn't in the
+    /// file being read.
+    /// </summary>
+    private string? FileWithRom(List<string> files, IRomDefinitionFormat format, string xmlId)
+    {
+        foreach (string file in files)
+        {
+            IndexedFile indexed = Indexed(file);
+            // A file with a problem (like one in a newer layout) is passed over, so a base in a
+            // file that can be used is found instead.
+            if (indexed.Format != format || indexed.Roms.Problem is not null)
+            {
+                continue;
+            }
+            foreach (DefinitionRomId romId in indexed.Roms.RomIds)
+            {
+                if (DefinitionChain.SameId(romId.XmlId, xmlId))
+                {
+                    return file;
+                }
+            }
+        }
+        return null;
+    }
+
+    // The ID in the list that's this ROM's, or null if none is.
+    private static DefinitionRomId? ThisRomIn(FileRoms roms, byte[] image)
+    {
+        foreach (DefinitionRomId romId in roms.RomIds)
+        {
+            if (IsThisRom(romId, image))
+            {
+                return romId;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Every definition file in the folder that one of the formats can read: the folder's own
+    /// files first, then subfolders', each in name order. Files no format reads, like a logger
+    /// XML file, are left out.
+    /// </summary>
+    private List<string> FilesWithAFormat(string folder)
+    {
+        var files = new List<string>();
+        foreach (string pattern in DefinitionFilePatterns)
+        {
+            files.AddRange(Directory.GetFiles(folder, pattern, SearchOption.AllDirectories));
+        }
+
+        List<string> ordered = files
             .OrderBy(file => Path.GetRelativePath(folder, file).Count(c => c == Path.DirectorySeparatorChar))
             .ThenBy(file => file, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        var withAFormat = new List<string>();
+        foreach (string file in ordered)
+        {
+            if (Indexed(file).Format is not null)
+            {
+                withAFormat.Add(file);
+            }
+        }
+        return withAFormat;
     }
 
     /// <summary>
@@ -192,12 +240,7 @@ public sealed class RomDefinitionFinder
         return address + id.Length <= image.Length && image.AsSpan(address, id.Length).SequenceEqual(id);
     }
 
-    private List<IndexedRom> RomsIn(string file) => Indexed(file).Roms;
-
-    // True if the file uses a newer layout than this code reads.
-    private bool IsNewerFormat(string file) => Indexed(file).FormatVersion > SupportedFormatVersion;
-
-    // What the file says about itself, read once and kept until the file changes.
+    // What the file's format says about it, read once and kept until the file changes.
     private IndexedFile Indexed(string file)
     {
         var info = new FileInfo(file);
@@ -206,66 +249,51 @@ public sealed class RomDefinitionFinder
             return indexed;
         }
 
-        List<IndexedRom> roms;
-        int formatVersion;
-        try
-        {
-            using FileStream stream = File.OpenRead(file);
-            IndexFile? read = JsonSerializer.Deserialize<IndexFile>(stream, JsonOptions);
-            roms = read?.Roms ?? [];
-            formatVersion = read?.FormatVersion ?? 0;
-        }
-        catch (JsonException)
-        {
-            // A broken file is skipped, the same as a file without this ROM. If it's the one
-            // that was wanted, "no definition has this ROM's ID" says where to look.
-            roms = [];
-            formatVersion = 0;
-        }
-
-        indexed = new IndexedFile(info.LastWriteTimeUtc, info.Length, roms, formatVersion);
+        IRomDefinitionFormat? format = FormatOf(file);
+        FileRoms roms = format is null ? new FileRoms([], null) : format.ReadRomIds(file);
+        indexed = new IndexedFile(info.LastWriteTimeUtc, info.Length, format, roms);
         _index[file] = indexed;
         return indexed;
     }
 
-    private static DefinitionFile Load(string file)
+    /// <summary>
+    /// Forgets the files that couldn't be read at all (no IDs, and a problem), so they're read
+    /// again. Such a file may only have been locked for a moment, by a backup or an editor
+    /// saving it, and its time and size needn't change when that's over. They're kept during
+    /// one search, so a file isn't read several times over in it.
+    /// </summary>
+    private void ForgetFilesThatCouldntBeRead()
     {
-        try
+        var unreadable = new List<string>();
+        foreach (KeyValuePair<string, IndexedFile> entry in _index)
         {
-            DefinitionFile definitions;
-            using (FileStream stream = File.OpenRead(file))
+            FileRoms roms = entry.Value.Roms;
+            if (roms.RomIds.Count == 0 && roms.Problem is not null)
             {
-                definitions = JsonSerializer.Deserialize<DefinitionFile>(stream, JsonOptions)
-                    ?? throw new RomDefinitionException($"{file} is empty.");
+                unreadable.Add(entry.Key);
             }
-
-            ThrowIfNewerFormat(file, definitions.FormatVersion);
-            return definitions;
         }
-        catch (JsonException ex)
+        foreach (string file in unreadable)
         {
-            throw new RomDefinitionException($"Couldn't read {file}: {ex.Message}");
+            _index.Remove(file);
         }
     }
 
-    // A newer layout could mean something different by the same names (where a table is, how
-    // it's stored), and edits would land in the wrong place in a ROM that gets flashed. So it's
-    // refused. A file with no version (0) is from before versions were written.
-    private static void ThrowIfNewerFormat(string file, int formatVersion)
+    // The first format in the list that says the file is its own, or null if none does.
+    private IRomDefinitionFormat? FormatOf(string file)
     {
-        if (formatVersion > SupportedFormatVersion)
+        foreach (IRomDefinitionFormat format in _formats)
         {
-            throw new RomDefinitionException(
-                $"{file} uses format version {formatVersion}, but this RomTrace reads version {SupportedFormatVersion}. Update RomTrace, or convert the definitions with the matching tool.");
+            if (format.IsThisFormat(file))
+            {
+                return format;
+            }
         }
+        return null;
     }
 
-    private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private sealed record MatchingRom(string File, IRomDefinitionFormat Format, string XmlId);
 
-    // Just enough of a definition file to recognise its ROMs. Reading only this skips the tables.
-    private sealed record IndexFile(List<IndexedRom>? Roms, int FormatVersion);
-
-    private sealed record IndexedRom(DefinitionRomId? RomId);
-
-    private sealed record IndexedFile(DateTime LastWrite, long Length, List<IndexedRom> Roms, int FormatVersion);
+    // Format is null for a file no format reads.
+    private sealed record IndexedFile(DateTime LastWrite, long Length, IRomDefinitionFormat? Format, FileRoms Roms);
 }

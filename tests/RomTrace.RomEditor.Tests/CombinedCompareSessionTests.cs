@@ -24,7 +24,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
               { "name": "Plus", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Scalar", "Sample Row"], "way": "add" } ] }
             ] }
             """);
-        _session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
+        _session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: recipesPath);
         _session.Send += _sent.Add;
     }
 
@@ -380,7 +380,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
         File.WriteAllText(recipesPath, """
             { "stacks": [ { "name": "Nope Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Nope"], "way": "add" } ] } ] }
             """);
-        var session = new RomSession(() => _testRom.DefinitionFolder, recipesPath: recipesPath);
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: recipesPath);
         var sent = new List<RomMessage>();
         session.Send += sent.Add;
         await session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));

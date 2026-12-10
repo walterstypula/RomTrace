@@ -9,7 +9,7 @@ public sealed class TableResolverTests : IDisposable
     public TableResolverTests()
     {
         byte[] bytes = TestRom.Bytes();
-        FoundDefinition found = new RomDefinitionFinder().Find(_testRom.DefinitionFolder, bytes);
+        FoundDefinition found = new RomDefinitionFinder(TestRom.DefinitionFormats).Find(_testRom.DefinitionFolder, bytes);
         _resolved = TableResolver.Resolve(found.Chain, bytes.Length);
         _rom = new RomImage("test.bin", bytes, _resolved.Tables);
     }
