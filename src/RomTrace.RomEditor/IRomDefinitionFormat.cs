@@ -15,7 +15,9 @@ public interface IRomDefinitionFormat
 
     /// <summary>
     /// True if the file is in this format. It looks only at the name and the very start of
-    /// the file, as it's asked of every file in the definitions folder.
+    /// the file, as it's asked of every file in the definitions folder. A format may say true
+    /// for a file with its ending whose start it can't read, so that the file is named to the
+    /// user as one that couldn't be read rather than passed over without a word.
     /// </summary>
     bool IsThisFormat(string file);
 

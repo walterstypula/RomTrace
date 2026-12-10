@@ -35,7 +35,7 @@ public sealed class JsonDefinitionFormat : IRomDefinitionFormat
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             // A broken file is skipped, the same as a file without the ROM wanted.
-            return new FileRoms([], ex.Message);
+            return new FileRoms([], DefinitionFileProblem.Describe(ex));
         }
 
         var romIds = new List<DefinitionRomId>();
@@ -58,7 +58,7 @@ public sealed class JsonDefinitionFormat : IRomDefinitionFormat
     {
         List<DefinitionRom?> currentFileRoms = LoadRoms(file);
         DefinitionRom rom = RomIn(currentFileRoms, xmlId)
-            ?? throw new RomDefinitionException($"{file} has no ROM {xmlId}.");
+            ?? throw new RomDefinitionException($"{Path.GetFileName(file)} has no ROM {xmlId}.");
 
         // A base is looked for first in the file of the ROM that builds on it, then in the file
         // fileWithRom gives. currentFileRoms moves along with the chain, so each base is first
@@ -108,16 +108,16 @@ public sealed class JsonDefinitionFormat : IRomDefinitionFormat
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            throw new RomDefinitionException($"Couldn't read {file}: {ex.Message}");
+            throw new RomDefinitionException($"Couldn't read {Path.GetFileName(file)}: {DefinitionFileProblem.Describe(ex)}");
         }
 
         if (definitions is null)
         {
-            throw new RomDefinitionException($"{file} is empty.");
+            throw new RomDefinitionException($"{Path.GetFileName(file)} is empty.");
         }
         if (definitions.Roms is null)
         {
-            throw new RomDefinitionException($"Couldn't read {file}: it has no list of ROMs.");
+            throw new RomDefinitionException($"Couldn't read {Path.GetFileName(file)}: it has no list of ROMs.");
         }
 
         // A newer layout could mean something different by the same names (where a table
@@ -126,7 +126,7 @@ public sealed class JsonDefinitionFormat : IRomDefinitionFormat
         // were written.
         if (definitions.FormatVersion > SupportedFormatVersion)
         {
-            throw new RomDefinitionException($"{file}: {NewerFormatProblem(definitions.FormatVersion)}");
+            throw new RomDefinitionException($"{Path.GetFileName(file)}: {NewerFormatProblem(definitions.FormatVersion)}");
         }
         return definitions.Roms;
     }

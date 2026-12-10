@@ -34,7 +34,7 @@ public static class RealRomFolders
         if (string.IsNullOrWhiteSpace(romFolder) || string.IsNullOrWhiteSpace(definitionFolder))
         {
             return $"Off unless switched on. To run it, set {RomsVariable} to a folder of real ROMs and {DefinitionsVariable} to a folder of "
-                + "their ECU definitions as JSON, both outside the repository. The README says what goes in the ROM folder.";
+                + "their ECU definitions as RomTrace JSON or RomRaider XML, both outside the repository. The README says what goes in the ROM folder.";
         }
         if (!Directory.Exists(romFolder))
         {

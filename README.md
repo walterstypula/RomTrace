@@ -158,10 +158,12 @@ A dot on Compare or Replay says it's running. The arrow at the top folds the who
 give the table more room. The table's name and one row of tools are above the table, with **View** for what's drawn. The
 **i** button next to the table's name shows what the table is for, when its definition says.
 
-It needs the ECU definitions, which aren't included here. Convert RomRaider's ECU definitions
-(see [Credits](#credits)) to JSON with the RomDefsXmlToJson tool
-([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)), into the ECU
-definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settings)).
+It needs the ECU definitions, which aren't included here. Put RomRaider's ECU definitions
+(`ecu_defs.xml` and the like, see [Credits](#credits)) in the ECU definitions folder
+(`~\.romtrace\ecu` unless you change it in [Settings](#settings)): RomTrace reads them as they
+are. It also reads RomTrace JSON, made from them with the RomDefsXmlToJson tool
+([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)); when a ROM is in both,
+the JSON is used.
 
 1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
    Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
@@ -448,7 +450,7 @@ defaults, and keeps a copy of the file as `settings.json.bad` so you can fix it 
 | Log folder              | `C:\Users\<you>\.romtrace`            | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.romtrace`            | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.romtrace\plugins`    | The plugins in all of them are loaded, when RomTrace starts. If two folders have a plugin with the same name, the earlier folder's is used. |
-| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as JSON. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
+| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as RomTrace JSON or RomRaider XML. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
 | Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
@@ -556,6 +558,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
 | `RomTrace.Definitions.Json` | Reads RomTrace's own JSON definition files. Uses RomEditor. |
+| `RomTrace.Definitions.RomRaider` | Reads RomRaider's XML definition files. Uses RomEditor. |
 | `RomTrace.Definitions.Tests` | Tests for reading each format of definition file, with made-up files. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
@@ -565,7 +568,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings and the combined tables use too. |
@@ -583,7 +586,7 @@ there, both outside the repository (it refuses a folder inside it, so real ROMs 
 committed by accident):
 
 - `ROMTRACE_REAL_ROMS`: a folder of ROM files (`.bin` or `.hex`). Subfolders are looked in too.
-- `ROMTRACE_REAL_DEFS`: a folder of their ECU definitions, converted to JSON.
+- `ROMTRACE_REAL_DEFS`: a folder of their ECU definitions, as RomTrace JSON or RomRaider XML.
 
 It never reads your settings or your `.romtrace` folder, and never changes anything in the two
 folders: what it saves goes in a temporary folder, which it deletes.
@@ -805,10 +808,13 @@ None of that data is in this repo. You convert the definitions to `logger.json` 
 the LoggerXmlToJson tool, and the tests use `tests\RomTrace.Tests\TestData\sample-logger.json`, a
 tiny hand-written file in the same format.
 
-The ROM editor uses RomRaider's ECU definitions (`ecu_defs.xml` and the like) the same way:
-you convert them with the RomDefsXmlToJson tool, and the tests use a made-up ROM and
-`tests\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json`. How the checksums work, and
-how the definitions are read, was checked against RomRaider's source; none of its code is
+The ROM editor uses RomRaider's ECU definitions (`ecu_defs.xml` and the like): it reads them
+straight from your folder, or you convert them with the RomDefsXmlToJson tool. Only the file
+format is read from RomRaider (its element and attribute names); none of RomRaider's data
+ships with RomTrace. The tests use a made-up ROM,
+`tests\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json`, and made-up XML written inline
+in `tests\RomTrace.Definitions.Tests\RomRaiderDefinitionFormatTests.cs`. How the checksums work,
+and how the definitions are read, was checked against RomRaider's source; none of its code is
 copied here.
 
 Thanks to both projects, and to the RomRaider community, for the years of reverse-engineering

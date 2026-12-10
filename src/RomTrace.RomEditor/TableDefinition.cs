@@ -22,9 +22,15 @@ public sealed record StoredValues(int Address, int Count, StorageType Storage, S
     public int AddressOf(int index) => Address + index * Storage.Size;
 
     /// <summary>
-    /// Just past the last byte.
+    /// How many bytes the numbers take.
     /// </summary>
-    public int End => Address + Count * Storage.Size;
+    public int ByteCount => Count * Storage.Size;
+
+    /// <summary>
+    /// Just past the last byte. It's a long, so a definition's address near the top of the
+    /// int range can't wrap round to a small number and look as if it's inside the file.
+    /// </summary>
+    public long End => (long)Address + ByteCount;
 }
 
 /// <summary>

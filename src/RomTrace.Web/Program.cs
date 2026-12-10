@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Connections;
 using RomTrace.Dialogs.Linux;
 #endif
 using RomTrace.Definitions.Json;
+using RomTrace.Definitions.RomRaider;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
@@ -54,7 +55,7 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
 // The formats of ECU definition file that are read. When a ROM is in files of more than one,
 // the one earlier in the list is used.
-List<IRomDefinitionFormat> definitionFormats = [new JsonDefinitionFormat()];
+List<IRomDefinitionFormat> definitionFormats = [new JsonDefinitionFormat(), new RomRaiderDefinitionFormat()];
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     definitionFormats,

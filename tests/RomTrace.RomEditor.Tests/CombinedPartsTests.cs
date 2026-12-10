@@ -566,7 +566,7 @@ public sealed class CombinedPartsTests
             Category = "Made Up",
             Kind = TableKind.Table2D,
             SizeX = 1,
-            Cells = baseCells with { Address = baseCells.End, Count = 1 },
+            Cells = baseCells with { Address = baseCells.Address + baseCells.ByteCount, Count = 1 },
         });
         RomImage rom = builder.Build();
 

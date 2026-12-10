@@ -55,7 +55,7 @@ internal sealed class FloatRomBuilder
         {
             BinaryPrimitives.WriteSingleBigEndian(_bytes.AsSpan(stored.AddressOf(i)), (float)values[i]);
         }
-        _next = stored.End;
+        _next = stored.Address + stored.ByteCount;
         return stored;
     }
 }

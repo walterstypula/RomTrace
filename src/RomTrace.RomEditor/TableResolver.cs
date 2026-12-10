@@ -346,10 +346,11 @@ public static class TableResolver
         ExpressionEvaluator.Evaluate(formula, 1);
     }
 
-    // Just past the table's last byte, cells, axes or switch.
-    private static int EndOf(TableDefinition table)
+    // Just past the table's last byte, cells, axes or switch. It's a long, so an address near
+    // the top of the int range can't wrap round and pass as inside the file.
+    private static long EndOf(TableDefinition table)
     {
-        int end = table.SwitchAddress + table.SwitchSize;
+        long end = (long)table.SwitchAddress + table.SwitchSize;
         foreach (StoredValues? values in new[] { table.Cells, table.XAxis?.Values, table.YAxis?.Values })
         {
             if (values is not null)

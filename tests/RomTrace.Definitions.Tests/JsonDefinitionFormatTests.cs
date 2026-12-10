@@ -119,7 +119,7 @@ public sealed class JsonDefinitionFormatTests : IDisposable
         string file = WriteFile("noroms.json", """{ "roms": null }""");
 
         var ex = Assert.Throws<RomDefinitionException>(() => _json.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.StartsWith($"Couldn't read {file}", ex.Message);
+        Assert.StartsWith($"Couldn't read {Path.GetFileName(file)}: ", ex.Message);
     }
 
     [Fact]
@@ -129,7 +129,19 @@ public sealed class JsonDefinitionFormatTests : IDisposable
         string file = Path.Combine(_folder, "gone.json");
 
         var ex = Assert.Throws<RomDefinitionException>(() => _json.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.StartsWith($"Couldn't read {file}", ex.Message);
+        Assert.Equal("Couldn't read gone.json: it isn't there any more.", ex.Message);
+    }
+
+    [Fact]
+    public void ALockedFile_SaysSo_WithoutItsFolder()
+    {
+        // The message .NET gives holds the file's full path, and with it the user's name.
+        string file = WriteFile("locked.json", """{ "roms": [ { "romId": { "xmlId": "MADE0001" } } ] }""");
+        using var writer = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        Assert.Equal("it's in use by another program or can't be opened.", _json.ReadRomIds(file).Problem);
+        var ex = Assert.Throws<RomDefinitionException>(() => _json.LoadChain(file, "MADE0001", NoOtherFile));
+        Assert.Equal("Couldn't read locked.json: it's in use by another program or can't be opened.", ex.Message);
     }
 
     [Fact]
@@ -194,7 +206,7 @@ public sealed class JsonDefinitionFormatTests : IDisposable
         string file = WriteFile("broken.json", "{ not json");
 
         var ex = Assert.Throws<RomDefinitionException>(() => _json.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.StartsWith($"Couldn't read {file}", ex.Message);
+        Assert.StartsWith($"Couldn't read {Path.GetFileName(file)}: ", ex.Message);
     }
 
     [Fact]

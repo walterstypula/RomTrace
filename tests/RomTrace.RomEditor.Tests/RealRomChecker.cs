@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using RomTrace.Definitions.Json;
+using RomTrace.Definitions.RomRaider;
 
 namespace RomTrace.RomEditor.Tests;
 
@@ -96,7 +97,7 @@ public sealed class RealRomChecker
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     // The formats of definition file the real ones may be in.
-    private static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats = [new JsonDefinitionFormat()];
+    private static readonly IReadOnlyList<IRomDefinitionFormat> DefinitionFormats = [new JsonDefinitionFormat(), new RomRaiderDefinitionFormat()];
 
     private readonly string _romFolder;
     private readonly string _definitionFolder;
@@ -764,7 +765,7 @@ public sealed class RealRomChecker
     /// <summary>
     /// A run of bytes in the file. End is just past the last one.
     /// </summary>
-    internal sealed record ByteRange(int Start, int End);
+    internal sealed record ByteRange(int Start, long End);
 
     /// <summary>
     /// A ROM file as read, with what its definition says. Rom is null, and WhySkipped says why,

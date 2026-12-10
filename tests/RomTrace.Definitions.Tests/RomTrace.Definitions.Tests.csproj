@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />
   </ItemGroup>
 
 </Project>

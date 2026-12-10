@@ -173,6 +173,45 @@ at XML too.
   no base, only the tables that have an address, and the chain's first `memModel` and
   `checksumModule` copied into its ROM ID. Used by **Save as JSON...**.
 
+*Tables a reader can't use* (build step 5). Today a reader can only stop the whole chain
+(`RomDefinitionException`), so one unreadable number in one RomRaider table stops the ROM
+opening. A reader needs to say "leave this table out, because ..." and let the rest open.
+- **Field:** `DefinitionTable.Problem` (`string?`), in `DefinitionModel.cs`: why the table (or
+  axis) can't be used, written like the other left-out reasons, a sentence starting in lower
+  case ("line 812 of ecu_defs.xml: sizex=\"1O\" isn't a whole number.", "it has swapxy=\"true\", which RomTrace
+  can't show yet."). Only format readers set it.
+- **Not in JSON:** `[JsonIgnore]` on it (`System.Text.Json.Serialization`, already used in this
+  project), so a JSON file's `"problem"` is never read and **Save as JSON...** never writes one.
+  Its comment says it's never read from or written to a file, as the file's header says the JSON
+  uses these names. JSON definitions never have a `Problem`.
+- **Merging:** `Merge` gets `Problem = over.Problem ?? under.Problem`. So a problem anywhere in
+  the chain sticks: a ROM table giving only an address over a base table with a problem keeps
+  it, and a ROM can't clear a base's problem (there is no "no problem" value; see Risks).
+  Axes go through the same `Merge` in `MergeAxes`, so an axis's problem is kept the same way.
+- **Resolver:** in `Resolve`, after the "no address, not in this ROM" skip (so a base's
+  unusable tables that this ROM doesn't have aren't listed), the first thing `Build` does is
+  throw `FormatException(table.Problem)` if there is one, then the same for each axis in
+  `table.Tables` ("its axis \"Engine Speed\": " + the problem). The existing catch turns it into
+  a `LeftOut` entry, "Name: problem", so it reaches the "how many and why" message with no other
+  change. A switch's problem is handled the same.
+- **RomRaider switches to it** (`RomRaiderElements`):
+  - `WholeNumber` and `Limit` no longer throw: a value that can't be read is left null and
+    the table's `Problem` is set (the first one found, written as "line N of file.xml: ..."
+    with the file's name only, starting in lower case). The two tests that expect an unreadable
+    size or limit to stop the whole chain change to expect only that table left out. An unreadable number in an axis or a scaling sets the
+    `Problem` of the axis it's in (a scaling's goes on its table or axis). `ReadRom` then only
+    throws for a file that can't be read at all.
+  - Layout attributes the editor doesn't support: `swapxy`, `flipx`, `flipy` and `inverted`, a
+    fixed list in the reader. Present with any value but "false" (trimmed, any capitals) sets
+    the `Problem`, so "1" or "yes" is left out, never taken as false. "false", or the
+    attribute missing, changes nothing. Other attributes are still skipped as now.
+- **EcuFlash (step 6)** uses the same field for `swapxy`/`flipx`/`flipy`, a scaling named twice
+  in one file with different contents, and numbers it can't read.
+- **Save as JSON (step 8):** `Fold` leaves out every table whose `Problem`, or an axis's, is set,
+  and the status says how many. JSON can't carry the reason, so written without it the table
+  would open from the JSON as if nothing were wrong (a swapped table against the wrong axes, a
+  limit that couldn't be read gone).
+
 *Finding the ROM* (`RomDefinitionFinder`, format-neutral):
 1. List `*.json` and `*.xml` under the folder (today's order: the folder's own files, then
    subfolders, by name), with `EnumerationOptions { RecurseSubdirectories = true,
@@ -208,7 +247,7 @@ at XML too.
   times it), `min`/`max`, and the printf `format` ("%.2f") becomes .NET's ("0.00"). The
   scaling's `storagetype` and `endian` go on the table. A name defined twice in one file with
   different contents (real bases do this for some bloblists) leaves the tables using it out,
-  with that reason, rather than guess which one EcuFlash means.
+  with that reason as their `Problem`, rather than guess which one EcuFlash means.
 - `type="1D"` is a one-value `2D`; with a `bloblist` scaling it's a `Switch`, its `<data
   name value>` becoming states (the hex run "41F00000" written as "41 F0 00 00").
 - A table's size comes from its axes' `elements`, in whichever file gives them (a ROM's `X`
@@ -218,7 +257,8 @@ at XML too.
   `X Axis` (or `Y Axis`) and **no name**, so the base's axis name ("Engine Speed") is kept for
   showing and for lining up combined tables.
 - `address` or `storageaddress` (both are in real files). An attribute that changes the
-  layout and isn't supported (`swapxy`, `flipx`, `flipy`) leaves the table out, with why.
+  layout and isn't supported (`swapxy`, `flipx`, `flipy`) leaves the table out, with why (its
+  `Problem`, set as in RomRaider: any value but "false").
 - No `logparam` in EcuFlash: see question B below.
 
 *The 16-bit rule and checksums* get their facts from the model, whatever the format:
@@ -244,7 +284,7 @@ which `CombinedTableFinder` already falls back on.
   commands, under the session's one-at-a-time lock. No path comes from the page.
 - `RomSession` folds the open ROM's chain (`TableResolver.Fold`), and the JSON project's
   `JsonDefinitionFormat.Write(DefinitionRom)` makes the text (`formatVersion` 1, one ROM, no
-  base). `RomSession` gets the writer as a constructor argument (`Func<DefinitionRom, string>`,
+  base; tables with a `Problem` left out, as above). `RomSession` gets the writer as a constructor argument (`Func<DefinitionRom, string>`,
   passed `json.Write` in `Program.cs`), so `RomTrace.RomEditor` still doesn't reference the
   JSON project.
 - The file is `<definitions folder>/<xmlId>.json`. The ID is trimmed, and must be only
@@ -281,6 +321,23 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
 - Paths: relative paths are shown with the system's separator; the index keeps its
   ignore-case keys (two files differing only in capitals on Linux would share one entry:
   harmless, it's re-read when the other changes).
+- A RomRaider file holding only a base, as a root `<rom>` with no `base` attribute, is taken
+  by the EcuFlash reader (the rule in *Finding the ROM*, step 2). RomRaider ROMs built on it
+  then say their base isn't in any definition file of the same format. Known choice for now:
+  real RomRaider sets are one `<roms>` file. If the user's real definitions have such files,
+  the message should say the base was found in an EcuFlash-looking file, or the formats need a
+  better way to tell the two apart.
+- `min="0" max="0"`, and `min == max` in general, may be a placeholder meaning "no limits" in
+  real files; read as limits, every value would be clamped to one number. Check it against the
+  user's real definitions with the opt-in real-ROM checker in the EcuFlash step (step 6),
+  before deciding whether such a pair is read as no limits.
+- A table's `Problem` can't be cleared by a ROM: a base with `swapxy="true"` and a ROM's table
+  saying `swapxy="false"` stays left out. The safe side; change it only if real files need it.
+- The layout attributes are a fixed list. One RomRaider or EcuFlash has that isn't on it would
+  be ignored, and the cells read against the wrong axes. The real-ROM checker's comparison with
+  RomRaider's own saves is the guard; if RomRaider has a ROM-wide address shift (such as a
+  `ramoffset` in `<romid>`, which `beforeram` on a table suggests), a ROM giving a non-zero one
+  must be refused whole, not table by table. Check the user's real files for it in step 5.
 
 *What to test.*
 - The same made-up ROM described in JSON, RomRaider and EcuFlash: the same `TableDefinition`s,
@@ -297,6 +354,12 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
   the folder is ignored; an unreadable subfolder doesn't stop the search.
 - Save as JSON never overwrites, refuses an odd ID, and leaves no temporary file behind.
 - Limits: a value above an EcuFlash `max` is kept at the max and counted as clamped.
+- Table problems: an unreadable `sizex` (or `min`) in one RomRaider table, or in one axis,
+  leaves just that table out, named with the line, and the ROM opens; `swapxy="true"`,
+  `flipx="1"` and `inverted="yes"` are left out, `swapxy="false"` isn't; a problem on a base's
+  table survives a ROM table giving only an address; a base table with a problem that the ROM
+  gives no address for isn't listed; a JSON file with `"problem"` in a table reads it as null;
+  Save as JSON leaves problem tables out and says how many.
 
 *Build steps* (back end first; each one commit):
 1. Interface, `FileRoms`, `DefinitionChain.Walk` and the format-neutral finder in
@@ -307,13 +370,19 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
 3. Model additions: `ChecksumModule`, scaling `Min`/`Max` (and JSON `min`/`max`), clamping in
    `ValueEditor`, the "left to the flashing tool" checksum sentence.
 4. `RomTrace.Definitions.RomRaider` and its tests; added to Web's list after JSON.
-5. `RomTrace.Definitions.EcuFlash` and its tests; added last.
-6. Cross-format tests, and any recipe names the real EcuFlash definitions need.
-7. Save as JSON back end: `TableResolver.Fold`, `JsonDefinitionFormat.Write`, the new
-   `SafeFile` method, `rom.saveDefinitionAsJson`, `definitionFormat` in `OpenRomInfo`.
-8. Page: the **Save as JSON...** button, the definition's format beside its file, the Settings
+5. Table problems: `DefinitionTable.Problem` (`[JsonIgnore]`), merged in `Merge`, turned into
+   `LeftOut` by `TableResolver`; the RomRaider reader sets it for unreadable numbers and the
+   layout attributes, instead of stopping the ROM. Tests in `RomTrace.RomEditor.Tests` (merge,
+   resolver, JSON ignores it) and `RomTrace.Definitions.Tests` (RomRaider).
+6. `RomTrace.Definitions.EcuFlash` and its tests; added last. Includes the `min == max` check
+   on the user's real definitions.
+7. Cross-format tests, and any recipe names the real EcuFlash definitions need.
+8. Save as JSON back end: `TableResolver.Fold` (leaving out tables with a `Problem`),
+   `JsonDefinitionFormat.Write`, the new `SafeFile` method, `rom.saveDefinitionAsJson`,
+   `definitionFormat` in `OpenRomInfo`.
+9. Page: the **Save as JSON...** button, the definition's format beside its file, the Settings
    label. README (formats read, how to convert, the project table).
-9. Only if the user says yes to question B: following the car by axis name.
+10. Only if the user says yes to question B: following the car by axis name.
 
 *Questions for the user* (the lead asks; the product manager adjusts "Done means"):
 - **A. EcuFlash checksums.** Most EcuFlash definitions of 32-bit ROMs don't say where the

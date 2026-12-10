@@ -213,6 +213,43 @@ public sealed class TableResolverTests : IDisposable
         Assert.Equal(["1st", "2nd"], axis.Labels);
     }
 
+    [Fact]
+    public void ATableAtAnAddressNearTheTopOfTheIntRange_IsLeftOut_RatherThanWrappingRound()
+    {
+        // Worked out as an int, the end of each would wrap round to a negative number and
+        // look as if it were inside the file.
+        var rom = new DefinitionRom
+        {
+            Tables =
+            [
+                new DefinitionTable
+                {
+                    Type = "2D",
+                    Name = "Far Row",
+                    StorageAddress = "0x7FFFFFF0",
+                    StorageType = "uint16",
+                    SizeY = 16,
+                    Scalings = [new DefinitionScaling { Units = "made", Expression = "x", ToByte = "x" }],
+                },
+                new DefinitionTable
+                {
+                    Type = "Switch",
+                    Name = "Far Switch",
+                    StorageAddress = "0x7FFFFFFE",
+                    SizeY = 4,
+                    States = [new DefinitionState { Name = "on", Data = "01 02 03 04" }],
+                },
+            ],
+        };
+
+        ResolvedTables resolved = TableResolver.Resolve([rom], fileLength: 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(
+            ["Far Row: it would run past the end of the file.", "Far Switch: it would run past the end of the file."],
+            resolved.LeftOut);
+    }
+
     // A made-up ROM with one row of two values, whose scaling has these limits.
     private static DefinitionRom RomWithScalingLimits(double? min, double? max) => new()
     {

@@ -375,8 +375,8 @@ public sealed class ComparedRom
         // then the bytes are the same, which is much quicker to check than reading every value.
         if (StoredAlike(mine, theirs))
         {
-            byte[] myBytes = open.ReadBytes(mine.Address, mine.End - mine.Address);
-            byte[] theirBytes = Rom.ReadBytes(theirs.Address, theirs.End - theirs.Address);
+            byte[] myBytes = open.ReadBytes(mine.Address, mine.ByteCount);
+            byte[] theirBytes = Rom.ReadBytes(theirs.Address, theirs.ByteCount);
             if (myBytes.AsSpan().SequenceEqual(theirBytes))
             {
                 return true;

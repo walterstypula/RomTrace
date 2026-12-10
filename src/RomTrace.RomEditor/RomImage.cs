@@ -123,7 +123,7 @@ public sealed class RomImage
 
         foreach (StoredValues? values in new[] { table.Cells, table.XAxis?.Values, table.YAxis?.Values })
         {
-            if (values is not null && IsChanged(values.Address, values.End - values.Address))
+            if (values is not null && IsChanged(values.Address, values.ByteCount))
             {
                 return true;
             }
