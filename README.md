@@ -643,6 +643,7 @@ and whether RomRaider rounded the typed value to another stored value.
 | `LoggerSession.cs`          | Everything the app does (connect, tick, read, log), without the UI. |
 | `UiMessages.cs`             | The commands the page sends, and the messages it gets back.          |
 | `AppSettings.cs`            | The settings: where logger.json, plugins, ECU definitions and log files are, the knock values, and the colour theme. |
+| `CsvLogging.cs`             | The open log file: starting and naming it, the rows written, closing it. |
 | `CsvLogWriter.cs`           | Writes the CSV file while logging is on.                             |
 
 ## Where to look in RomTrace.RomEditor

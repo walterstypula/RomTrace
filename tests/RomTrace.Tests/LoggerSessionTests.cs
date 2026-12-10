@@ -393,7 +393,7 @@ public sealed class LoggerSessionTests : IDisposable
     public async Task LogFileWriteFails_StopsLogging_AndReadingCarriesOn()
     {
         using LoggerSession session = CreateSession();
-        session.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterThreeLines(), parameters);
+        session.CsvLogging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterThreeLines(), parameters);
         await StartReadingAsync(session);
 
         await session.RunAsync(new Command("setLogging", On: true));
@@ -413,7 +413,7 @@ public sealed class LoggerSessionTests : IDisposable
     {
         var logs = new TestLoggerFactory();
         using LoggerSession session = CreateSession(logs);
-        session.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterThreeLines(), parameters);
+        session.CsvLogging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterThreeLines(), parameters);
         await StartReadingAsync(session);
 
         await session.RunAsync(new Command("setLogging", On: true));
@@ -429,7 +429,7 @@ public sealed class LoggerSessionTests : IDisposable
     public async Task LogFileThatCantBeClosed_SaysItMayBeMissingRows()
     {
         using LoggerSession session = CreateSession();
-        session.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsWhenClosed(), parameters);
+        session.CsvLogging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsWhenClosed(), parameters);
         await StartReadingAsync(session);
         await session.RunAsync(new Command("setLogging", On: true));
         await WaitForRowsAsync(3);

@@ -22,12 +22,11 @@ namespace RomTrace.Session;
 ///
 /// Threading: commands run one at a time (_gate), so the fields they use need no other lock.
 /// The exception is the log file: the reader's thread writes rows to it while commands switch
-/// logging on and off, so it has a lock of its own (_logLock).
+/// logging on and off, so _csvLogging has a lock of its own inside it.
 /// </remarks>
 public sealed class LoggerSession : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Lock _logLock = new();
     private readonly string _settingsPath;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _logger;
@@ -55,9 +54,7 @@ public sealed class LoggerSession : IDisposable
     private int _rowCount;
 
     private bool _logWanted;                        // "Log to CSV file" is ticked
-    private CsvLogWriter? _logFile;                 // null unless logging to a file; use only inside _logLock
-    private string _logFilePath = "";
-    private int _loggedRowCount;
+    private readonly CsvLogging _csvLogging;        // the open log file, if any; the reader's thread writes rows, commands start and stop it
 
     /// <summary>
     /// Loads the settings from <paramref name="settingsPath"/>, and the device plugins from the
@@ -71,6 +68,7 @@ public sealed class LoggerSession : IDisposable
         _settingsPath = settingsPath;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = _loggerFactory.CreateLogger<LoggerSession>();
+        _csvLogging = new CsvLogging(_logger);
 
         try
         {
@@ -232,10 +230,9 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
-    /// For tests: how a log file is made. They swap it for one that fails.
+    /// For tests: the log file's handling. They swap how a log file is made for one that fails.
     /// </summary>
-    internal Func<string, IReadOnlyList<ILogParameter>, CsvLogWriter> CreateLogFile { get; set; } =
-        (path, parameters) => new CsvLogWriter(path, parameters);
+    internal CsvLogging CsvLogging => _csvLogging;
 
     /// <summary>
     /// For tests: what a Simulator cable connects to, given that cable's drive. They swap it for one
@@ -901,31 +898,11 @@ public sealed class LoggerSession : IDisposable
             numbers[i] = double.IsFinite(row.Values[i]) ? row.Values[i] : null;
         }
 
-        IOException? writeError = null;
-        string failedPath = "";
-        lock (_logLock)
+        // A failed write has closed the file. The live values below carry on regardless.
+        FailedWrite? failedWrite = _csvLogging.Write(row);
+        if (failedWrite is not null)
         {
-            if (_logFile is not null)
-            {
-                try
-                {
-                    _logFile.Write(row);
-                    _loggedRowCount++;
-                }
-                catch (IOException ex)
-                {
-                    // The disk is full, or the USB drive was pulled out. Stop logging, but
-                    // keep the live values coming.
-                    writeError = ex;
-                    failedPath = _logFilePath;
-                    CloseLogFile();
-                }
-            }
-        }
-
-        if (writeError is not null)
-        {
-            _ = LoggingFailedAsync(failedPath, writeError);
+            _ = LoggingFailedAsync(failedWrite.Path, failedWrite.Error);
         }
 
         _rowCount++;
@@ -979,13 +956,7 @@ public sealed class LoggerSession : IDisposable
         {
             // While this waited for the gate, a command may have started a new log file (another
             // tab ticking "Log to CSV file", say). Then logging is on again, so leave it ticked.
-            bool loggingAgain;
-            lock (_logLock)
-            {
-                loggingAgain = _logFile is not null;
-            }
-
-            if (!loggingAgain)
+            if (!_csvLogging.IsOpen)
             {
                 _logWanted = false;
                 _status = $"Logging stopped: couldn't write to {failedPath}";
@@ -1030,36 +1001,11 @@ public sealed class LoggerSession : IDisposable
     /// </summary>
     private string? StartLogFile()
     {
-        lock (_logLock)
-        {
-            if (_logFile is not null)
-            {
-                return null; // already logging (another tab ticked the box too)
-            }
-        }
-
         string logFolder = AppSettings.ExpandPath(_settings.LogFolder);
+        string? path;
         try
         {
-            Directory.CreateDirectory(logFolder);
-            // Changing the ticks while logging starts a new file, which can happen twice in a
-            // second. The second one gets "-2" on the end, so it doesn't replace the first.
-            string stamp = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}";
-            string path = Path.Combine(logFolder, $"romtrace-{stamp}.csv");
-            int number = 2;
-            while (File.Exists(path))
-            {
-                path = Path.Combine(logFolder, $"romtrace-{stamp}-{number}.csv");
-                number++;
-            }
-
-            CsvLogWriter logFile = CreateLogFile(path, _shownParameters);
-            lock (_logLock)
-            {
-                _logFile = logFile;
-                _logFilePath = path;
-                _loggedRowCount = 0;
-            }
+            path = _csvLogging.Start(logFolder, _shownParameters);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -1069,8 +1015,13 @@ public sealed class LoggerSession : IDisposable
             return null;
         }
 
-        _logger.LogInformation("Logging to {Path}", _logFilePath);
-        return $"Logging to {_logFilePath}.";
+        if (path is null)
+        {
+            return null; // already logging (another tab ticked the box too)
+        }
+
+        _logger.LogInformation("Logging to {Path}", path);
+        return $"Logging to {path}.";
     }
 
     /// <summary>
@@ -1079,48 +1030,20 @@ public sealed class LoggerSession : IDisposable
     /// </summary>
     private string? StopLogFile()
     {
-        bool closed;
-        lock (_logLock)
+        StoppedLog? stopped = _csvLogging.Stop();
+        if (stopped is null)
         {
-            if (_logFile is null)
-            {
-                return null;
-            }
-
-            closed = CloseLogFile();
+            return null;
         }
 
-        if (closed)
+        if (stopped.ClosedCleanly)
         {
-            _logger.LogInformation("Saved {Rows} rows to {Path}", _loggedRowCount, _logFilePath);
-            return $"Saved {_loggedRowCount} rows to {_logFilePath}.";
+            _logger.LogInformation("Saved {Rows} rows to {Path}", stopped.Rows, stopped.Path);
+            return $"Saved {stopped.Rows} rows to {stopped.Path}.";
         }
 
-        _logger.LogError("Couldn't finish writing {Path}", _logFilePath);
-        return $"Couldn't finish writing {_logFilePath}. It may be missing its last rows.";
-    }
-
-    /// <summary>
-    /// Closes the log file, even if the last write to it fails. Returns false if that happened.
-    /// Call it inside _logLock.
-    /// </summary>
-    private bool CloseLogFile()
-    {
-        try
-        {
-            _logFile?.Dispose();
-            return true;
-        }
-        catch (IOException ex)
-        {
-            // The caller tells the user. This keeps the reason, for the application log.
-            _logger.LogWarning(ex, "Couldn't close {Path}", _logFilePath);
-            return false;
-        }
-        finally
-        {
-            _logFile = null;
-        }
+        _logger.LogError("Couldn't finish writing {Path}", stopped.Path);
+        return $"Couldn't finish writing {stopped.Path}. It may be missing its last rows.";
     }
 
     private void SaveSettings(AppSettings? settings)

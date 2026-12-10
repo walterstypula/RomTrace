@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Lets the tests reach the few members marked internal for them, like LoggerSession.CreateLogFile. -->
+    <!-- Lets the tests reach the few members marked internal for them, like CsvLogging.CreateLogFile. -->
     <InternalsVisibleTo Include="RomTrace.Tests" />
   </ItemGroup>
 
