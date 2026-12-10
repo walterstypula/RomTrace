@@ -49,6 +49,14 @@ public sealed class RomImage
 
     public TableDefinition? FindTable(string name) => Tables.FirstOrDefault(t => t.Name == name);
 
+    /// <summary>
+    /// A copy with the bytes as they are now, the same tables and kind, and nothing to undo. For
+    /// working out what a change would give before making it: changing the copy never changes
+    /// this ROM. The copy counts today's bytes as "as opened", so it shows no unsaved changes:
+    /// don't use it to tell whether this ROM has any.
+    /// </summary>
+    public RomImage CopyAsItIsNow() => new(FileName, _current, Tables, EcuKind);
+
     public double ReadStored(StoredValues values, int index) => values.Storage.Read(_current, values.AddressOf(index));
 
     public double ReadValue(StoredValues values, int index) => values.Scaling.ToValue(ReadStored(values, index));

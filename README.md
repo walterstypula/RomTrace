@@ -274,9 +274,15 @@ stay as they are. The status says which table changed, and the typed values it w
 at. A cell where another table multiplies by less than 0.1 can't be changed that way, as it
 would take a huge base value; the status says how many. Tables stored in the same place in the
 ROM can't be combined. Its axes are the base table's, changed there. It's compared with the
-other ROM's combined table of the same name, worked out at the same typed values, but can't be
-copied from it. A cell is marked changed when its total differs from the file's,
-so a change to any of its tables, or to the base table's axes, marks it.
+other ROM's combined table of the same name, worked out at the same typed values. Copying its
+cells from the other ROM changes only this ROM's base table, so each total is theirs at the
+typed values shown; the other tables stay as they are, so at other values the totals can
+differ, and the status says so. With **Exactly**, the whole table also takes the other base
+table's axes, and a part that shares an axis with the base table changes with it. Its axes
+can't be copied on their own here: copy them in the base table. A combined table the other
+ROM can't work out can't be copied from. A cell is marked changed when its total
+differs from the file's, so a change to any of its tables, or to the base table's axes, marks
+it.
 
 Some values are typed in, in boxes above the grid, and the line under them says what the table
 is shown at, like "Shown at IAM 16 and Coolant 90 C.":

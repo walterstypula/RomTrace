@@ -50,11 +50,9 @@ export function showCompare(table) {
   const compare = table.compare;
   $("compareInfo").textContent = describe(table, compare);
   $("compareInfo").title = $("compareInfo").textContent; // a long one is cut short
-  // A combined table can't be copied from the other ROM yet, so it has no copy buttons.
-  const combined = table.combined === true;
-  const canCopy = Boolean(compare) && table.editable && !combined;
-  $("copySelection").hidden = table.kind === "Switch" || combined;
-  $("copyTable").hidden = combined;
+  // A combined table the other ROM can't work out has no compare, so there's nothing to copy.
+  const canCopy = Boolean(compare) && table.editable;
+  $("copySelection").hidden = table.kind === "Switch";
   $("copySelection").disabled = !canCopy;
   $("copyTable").disabled = !canCopy;
   drawOtherTable(table, table.kind === "Switch" ? null : compare);
@@ -179,8 +177,9 @@ function openValue(table, part, index) {
 
 // When the axes differ, a value copied to the same column and row no longer goes with the same
 // engine speed or load, so the user picks how to copy. Resolves to "interpolate", "exactly" or
-// "cancel". Exactly is only offered when the tables are the same size.
-export function askHowToCopy(compare, wholeTable) {
+// "cancel". Exactly is only offered when the tables are the same size. combined is true for a
+// combined table, whose axes are its base table's, so that's where copied axes go.
+export function askHowToCopy(compare, wholeTable, combined) {
   const dialog = $("copyDialog");
   $("copyExactly").hidden = !compare.sameShape;
   let text;
@@ -188,7 +187,13 @@ export function askHowToCopy(compare, wholeTable) {
     text = `The table in ${compare.file} is a different size. Its values can be worked out at this table's own axis values, which are kept.`;
   } else {
     text = `The table's axes in ${compare.file} aren't the same as this one's. Onto this table's axes works out each value at this table's own axis values, which are kept. Exactly copies each value to the same place`;
-    text += wholeTable ? ", and takes the other table's axes too." : ".";
+    if (!wholeTable) {
+      text += ".";
+    } else if (combined) {
+      text += ", and puts the other table's axes into this ROM's base table.";
+    } else {
+      text += ", and takes the other table's axes too.";
+    }
   }
   $("copyDialogText").textContent = text;
   // Closing with Esc leaves returnValue as it was, so clear the last answer first.

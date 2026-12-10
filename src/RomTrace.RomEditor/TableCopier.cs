@@ -15,6 +15,8 @@ namespace RomTrace.RomEditor;
 /// place. That's the way to copy when the axes differ, so the values still go with the same
 /// conditions. The open table's axes stay as they are.</item>
 /// </list>
+/// A combined table is copied by its totals: only its base table changes, so that each total
+/// is the other ROM's, with the other parts as they are and at the values typed in.
 /// </remarks>
 public static class TableCopier
 {
@@ -28,7 +30,7 @@ public static class TableCopier
         PlannedChange planned;
         if (part == "cells")
         {
-            planned = PlanCells(rom, mine, indexes, other.Rom, theirs, interpolate);
+            planned = PlanCells(rom, mine, indexes, other.Rom, theirs, ReadCells(other.Rom, theirs), interpolate, shownAs: null);
         }
         else
         {
@@ -36,7 +38,7 @@ public static class TableCopier
         }
 
         rom.Apply(planned.Edits);
-        return new EditResult(planned.Edits.Count, planned.Clamped);
+        return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
     }
 
     /// <summary>
@@ -50,37 +52,111 @@ public static class TableCopier
             return CopySwitch(rom, mine, other.Rom, theirs);
         }
 
-        var everyCell = Enumerable.Range(0, mine.SizeX * mine.SizeY).ToList();
-        PlannedChange cells = PlanCells(rom, mine, everyCell, other.Rom, theirs, interpolate);
+        PlannedChange cells = PlanCells(rom, mine, EveryCell(mine), other.Rom, theirs, ReadCells(other.Rom, theirs), interpolate, shownAs: null);
         var edits = new List<ByteEdit>(cells.Edits);
         int clamped = cells.Clamped;
 
         if (!interpolate)
         {
-            foreach (string part in new[] { "x", "y" })
-            {
-                Axis? myAxis = AxisOf(mine, part);
-                Axis? theirAxis = AxisOf(theirs, part);
-                // Nothing to copy where the axes already read the same. That includes no axis
-                // there at all (like a 2D table's y), and the same fixed labels.
-                if (other.SameAxis(rom, myAxis, theirAxis))
-                {
-                    continue;
-                }
-                if (myAxis?.Values is null || theirAxis?.Values is null)
-                {
-                    throw new InvalidOperationException("One table has fixed labels along an axis where the other has values, so it can't be copied exactly. Copy it onto this table's axes instead.");
-                }
-
-                var everyValue = Enumerable.Range(0, myAxis.Values.Count).ToList();
-                PlannedChange axis = PlanAxis(rom, myAxis, everyValue, other.Rom, theirAxis);
-                edits.AddRange(axis.Edits);
-                clamped += axis.Clamped;
-            }
+            PlannedChange axes = PlanAxesExactly(rom, mine, other, theirs);
+            edits.AddRange(axes.Edits);
+            clamped += axes.Clamped;
         }
 
         rom.Apply(edits);
-        return new EditResult(edits.Count, clamped);
+        return new EditResult(edits.Count, clamped, Unreachable: cells.Unreachable);
+    }
+
+    /// <summary>
+    /// Copies some of a combined table's totals from the other ROM's combined table of the same
+    /// name, by changing only this ROM's base table.
+    /// </summary>
+    /// <param name="typedValues">the values typed in, by key, that both combined tables are worked out at</param>
+    public static EditResult CopyCombinedSelection(RomImage rom, CombinedTable mine, IReadOnlyList<int> indexes,
+        ComparedRom other, CombinedTable theirs, IReadOnlyDictionary<string, double> typedValues, bool interpolate)
+    {
+        List<double> theirTotals = other.TotalsOf(mine, theirs, typedValues);
+        PlannedChange planned = PlanCells(rom, mine.Base, indexes, other.Rom, theirs.Base, theirTotals, interpolate, mine.ShownAs(rom, typedValues));
+        rom.Apply(planned.Edits);
+        return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
+    }
+
+    /// <summary>
+    /// Copies all of a combined table's totals, by changing only this ROM's base table. Exactly,
+    /// the base table takes their base table's axes too.
+    /// </summary>
+    /// <param name="typedValues">the values typed in, by key, that both combined tables are worked out at</param>
+    public static EditResult CopyCombinedTable(RomImage rom, CombinedTable mine, ComparedRom other, CombinedTable theirs,
+        IReadOnlyDictionary<string, double> typedValues, bool interpolate)
+    {
+        if (interpolate)
+        {
+            return CopyCombinedSelection(rom, mine, EveryCell(mine.Base), other, theirs, typedValues, interpolate: true);
+        }
+
+        // Checked before the axes, so a different shape is refused for what it is, not for the
+        // axes' lengths.
+        if (!ComparedRom.SameShape(mine.Base, theirs.Base))
+        {
+            throw new InvalidOperationException("The tables are different sizes, so the values can't be copied one for one.");
+        }
+        List<double> theirTotals = other.TotalsOf(mine, theirs, typedValues);
+        PlannedChange axes = PlanAxesExactly(rom, mine.Base, other, theirs.Base);
+
+        // The other parts are read at the base's axis values, so new axes change what they add.
+        // So the cells are worked out against the new axes, on a copy of the ROM that has them,
+        // and nothing changes here until it's all worked out. A copy rather than just the new
+        // axis values, as a part's axis can be the same bytes as the base's and must move with it.
+        RomImage withNewAxes = rom.CopyAsItIsNow();
+        withNewAxes.Apply(axes.Edits);
+        PlannedChange cells = PlanCells(withNewAxes, mine.Base, EveryCell(mine.Base), other.Rom, theirs.Base, theirTotals,
+            interpolate: false, mine.ShownAs(withNewAxes, typedValues));
+
+        // The axes first, as the cells were worked out after them. Undo goes backwards, so it
+        // puts the cells back, then the axes.
+        var edits = new List<ByteEdit>(axes.Edits);
+        edits.AddRange(cells.Edits);
+        rom.Apply(edits);
+        return new EditResult(edits.Count, axes.Clamped + cells.Clamped, Unreachable: cells.Unreachable);
+    }
+
+    private static List<int> EveryCell(TableDefinition table) => Enumerable.Range(0, table.SizeX * table.SizeY).ToList();
+
+    // The other table's cells, row by row.
+    private static List<double> ReadCells(RomImage otherRom, TableDefinition theirs)
+    {
+        StoredValues theirCells = theirs.Cells ?? throw new InvalidOperationException("The other one is a switch, so it has no cells to copy.");
+        return otherRom.ReadAllValues(theirCells);
+    }
+
+    /// <summary>
+    /// The edits that give this table's axes the other table's values, one for one.
+    /// </summary>
+    private static PlannedChange PlanAxesExactly(RomImage rom, TableDefinition mine, ComparedRom other, TableDefinition theirs)
+    {
+        var edits = new List<ByteEdit>();
+        int clamped = 0;
+        foreach (string part in new[] { "x", "y" })
+        {
+            Axis? myAxis = AxisOf(mine, part);
+            Axis? theirAxis = AxisOf(theirs, part);
+            // Nothing to copy where the axes already read the same. That includes no axis
+            // there at all (like a 2D table's y), and the same fixed labels.
+            if (other.SameAxis(rom, myAxis, theirAxis))
+            {
+                continue;
+            }
+            if (myAxis?.Values is null || theirAxis?.Values is null)
+            {
+                throw new InvalidOperationException("One table has fixed labels along an axis where the other has values, so it can't be copied exactly. Copy it onto this table's axes instead.");
+            }
+
+            var everyValue = Enumerable.Range(0, myAxis.Values.Count).ToList();
+            PlannedChange axis = PlanAxis(rom, myAxis, everyValue, other.Rom, theirAxis);
+            edits.AddRange(axis.Edits);
+            clamped += axis.Clamped;
+        }
+        return new PlannedChange(edits, clamped);
     }
 
     private static EditResult CopySwitch(RomImage rom, TableDefinition mine, RomImage otherRom, TableDefinition theirs)
@@ -95,12 +171,15 @@ public static class TableCopier
         return ValueEditor.SetSwitch(rom, mine, state);
     }
 
+    /// <summary>
+    /// The edits that copy the other table's values into these cells.
+    /// </summary>
+    /// <param name="theirValues">the values to copy, row by row on the other table's axes: its cells, or a combined table's totals</param>
+    /// <param name="shownAs">how each of this table's cells is shown in a combined table, or null when it's shown as it is</param>
     private static PlannedChange PlanCells(RomImage rom, TableDefinition mine, IReadOnlyList<int> indexes,
-        RomImage otherRom, TableDefinition theirs, bool interpolate)
+        RomImage otherRom, TableDefinition theirs, List<double> theirValues, bool interpolate, IReadOnlyList<FactorAndAdded>? shownAs)
     {
         StoredValues myCells = mine.Cells ?? throw new InvalidOperationException("A switch has no cells to copy.");
-        StoredValues theirCells = theirs.Cells ?? throw new InvalidOperationException("The other one is a switch, so it has no cells to copy.");
-        List<double> theirValues = otherRom.ReadAllValues(theirCells);
 
         if (!interpolate)
         {
@@ -108,14 +187,15 @@ public static class TableCopier
             {
                 throw new InvalidOperationException("The tables are different sizes, so the values can't be copied one for one.");
             }
-            return ValueEditor.Plan(rom, myCells, indexes, (index, current) => theirValues[index]);
+            return ValueEditor.Plan(rom, myCells, indexes, (index, current) => theirValues[index], shownAs: shownAs);
         }
 
         // Where each column and row of this table falls in the other one, counted in its cells.
         List<double> columns = PlacesAlong(rom, mine.XAxis, mine.SizeX, otherRom, theirs.XAxis, theirs.SizeX);
         List<double> rows = PlacesAlong(rom, mine.YAxis, mine.SizeY, otherRom, theirs.YAxis, theirs.SizeY);
         return ValueEditor.Plan(rom, myCells, indexes, (index, current) =>
-            TableInterpolation.ValueAt(theirValues, theirs.SizeX, theirs.SizeY, columns[index % mine.SizeX], rows[index / mine.SizeX]));
+            TableInterpolation.ValueAt(theirValues, theirs.SizeX, theirs.SizeY, columns[index % mine.SizeX], rows[index / mine.SizeX]),
+            shownAs: shownAs);
     }
 
     private static PlannedChange PlanAxis(RomImage rom, Axis? mine, IReadOnlyList<int> indexes, RomImage otherRom, Axis? theirs)

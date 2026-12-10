@@ -432,18 +432,6 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task CopyingIt_FromAnotherRom_IsRefused()
-    {
-        await OpenTotalAsync();
-        _testRom.Write("other.bin");
-        await _session.RunAsync(new RomCommand("rom.openCompare", File: Path.Combine(_testRom.Folder, "other.bin")));
-
-        await _session.RunAsync(new RomCommand("rom.copyTableFromCompare", Table: "Sample Total"));
-
-        Assert.Equal("\"Sample Total\" is worked out from other tables, so that can't be done to it.", LastError?.Text);
-    }
-
-    [Fact]
     public async Task ItsName_IsFoundIgnoringCapitals()
     {
         await _session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));

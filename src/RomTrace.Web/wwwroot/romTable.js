@@ -459,6 +459,14 @@ function sendEdit(type, fields) {
   sendChange(type, change);
 }
 
+// Whether the selected part can be copied into from the other ROM. A combined table's axes are
+// its base table's, and can't be changed here; a copy of them is sent anyway, so RomTrace's
+// answer can name the table to copy them in.
+function canCopyInto(part) {
+  if (table.combined && part !== "cells") return true;
+  return canChange(part);
+}
+
 function sayWaitUntilFinished() {
   $("romStatus").textContent = "Wait until RomTrace has finished, then try again.";
 }
@@ -526,21 +534,24 @@ async function copyFromCompare(wholeTable) {
     $("romStatus").textContent = "Pick the cells to copy first.";
     return;
   }
-  if (!wholeTable && !canChange(selection.part)) {
+  if (!wholeTable && !canCopyInto(selection.part)) {
     sayWhyItCantChange();
     return;
   }
 
   // Kept now: while the question below waits for the user, another tab can open another
-  // table, or a change can draw this one again with another selection.
+  // table, or a change can draw this one again with another selection. A combined table's
+  // totals depend on its parts and typed values, so RomTrace checks they're still the ones the
+  // user chose to copy onto.
   const asked = { romNumber: table.romNumber, table: table.name, compareNumber: compareRomNumber() };
+  if (table.combined) asked.combinedNumber = table.combinedNumber;
   const part = wholeTable ? null : selection.part;
   const indexes = wholeTable ? null : selectedIndexes();
 
   let interpolate = false;
   const copiesCells = wholeTable || part === "cells";
   if (copiesCells && table.kind !== "Switch" && (!compare.sameShape || !compare.sameAxes)) {
-    const how = await askHowToCopy(compare, wholeTable);
+    const how = await askHowToCopy(compare, wholeTable, table.combined === true);
     if (how === "cancel") return;
     interpolate = how === "interpolate";
     if (table?.name !== asked.table || table?.romNumber !== asked.romNumber) {
@@ -551,6 +562,7 @@ async function copyFromCompare(wholeTable) {
 
   // The same table of the same ROM as asked about, so sendChange's romNumber is the one kept.
   const fields = { table: asked.table, compareNumber: asked.compareNumber, interpolate };
+  if (asked.combinedNumber !== undefined) fields.combinedNumber = asked.combinedNumber;
   if (wholeTable) {
     sendChange("rom.copyTableFromCompare", fields);
   } else {
@@ -610,9 +622,9 @@ const cellMenuActions = {
 };
 
 // The entries that change the selected values, greyed out when they can't be changed. Copying
-// the whole table, undo and redo aren't about the selection: they're greyed out when their
-// buttons above the table are.
-const changingActions = ["fill", "add", "multiply", "stepUp", "stepDown", "paste", "copyFromCompare"];
+// from the other ROM has its own check, below. Copying the whole table, undo and redo aren't
+// about the selection: they're greyed out when their buttons above the table are.
+const changingActions = ["fill", "add", "multiply", "stepUp", "stepDown", "paste"];
 
 function onContextMenu(event) {
   if (!table || !selection || isInValueBox(event.target)) return;
@@ -643,9 +655,8 @@ function openCellMenu(x, y) {
   // Copying from the other ROM only while comparing, and only when the buttons above the table
   // for it can be used.
   $("cellMenuCompare").hidden = $("compareTools").hidden;
-  if ($("copySelection").disabled || $("copySelection").hidden) {
-    menuEntry("copyFromCompare").disabled = true;
-  }
+  const copyable = !busy && canCopyInto(selection.part);
+  menuEntry("copyFromCompare").disabled = !copyable || $("copySelection").disabled || $("copySelection").hidden;
   menuEntry("copyTableFromCompare").disabled = $("copyTable").disabled;
   menuEntry("undo").disabled = $("romUndo").disabled;
   menuEntry("redo").disabled = $("romRedo").disabled;
