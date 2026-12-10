@@ -548,6 +548,63 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](src/J2534/README.md). |
 | `J2534.Tests`     | Tests for the J2534 library.                                           |
 
+### Checking saving against real ROMs
+
+One test in `RomTrace.RomEditor.Tests` checks saving against real ROMs. No real ROM is in this
+repository, so the test skips itself unless two environment variables name folders that are
+there, both outside the repository (it refuses a folder inside it, so real ROMs can't be
+committed by accident):
+
+- `ROMTRACE_REAL_ROMS`: a folder of ROM files (`.bin` or `.hex`). Subfolders are looked in too.
+- `ROMTRACE_REAL_DEFS`: a folder of their ECU definitions, converted to JSON.
+
+It never reads your settings or your `.romtrace` folder, and never changes anything in the two
+folders: what it saves goes in a temporary folder, which it deletes.
+
+In PowerShell, with made-up folders, for this one window only:
+
+```
+$env:ROMTRACE_REAL_ROMS = "D:\ExampleRoms"
+$env:ROMTRACE_REAL_DEFS = "D:\ExampleDefs"
+dotnet test tests/RomTrace.RomEditor.Tests -c Release --filter "FullyQualifiedName~RealRomTests" --logger "console;verbosity=detailed"
+```
+
+The detailed logger shows what was checked and what was skipped, by file name. As the report
+names each file, first rename any file whose name says whose car it is (a customer's name, a
+VIN).
+
+For each original ROM, it checks that it opens, and that saved unchanged it's the same file byte
+for byte. To check a change too, make one change to one value in RomRaider, save it as a new
+file in the same folder, and write a file beside it named after it, with `.change.json` on the
+end. Beside `example-tune.bin`, `example-tune.bin.change.json` (the names here are made up):
+
+```json
+{ "original": "example-original.bin", "table": "Example Base Timing", "part": "cells", "x": 3, "y": 5, "value": 14.5 }
+```
+
+- `original` is the ROM RomRaider started from, in the same folder.
+- `table` is the table's name, exactly as written.
+- `part` is `cells`, `xAxis` (the axis across the top) or `yAxis` (the one down the side). A
+  2D table's axis is `xAxis`, though RomRaider's definitions call it the Y axis.
+- `x` and `y` count from 1 at the top left, as RomTrace's grid shows the table (RomRaider can
+  show a table turned round). A 2D table is one row, so it has `x` only, and a table of one
+  value needs neither. An axis has only the one that counts along it.
+- `value` is what was typed in RomRaider.
+
+A ROM file with a `.change.json` beside it is one RomRaider saved; every other ROM file is an
+original. The test makes the same change to the original in RomTrace, saves it, and checks
+that only that value (and, on a 32-bit ECU with its checksums on, the checksums) changed, and
+that the file is the same as RomRaider's byte for byte.
+
+A ROM with no definition, a 32-bit one whose checksums were wrong when opened, or a file too
+big to be a ROM is listed as skipped, with why. A ROM whose checksums are turned off, or whose
+definition has no checksum table, is checked like any other. The test fails if a change file
+can't be used or its original was skipped, or if nothing at all was checked. With no change
+file at all it can pass, but says that nothing was compared with RomRaider's. When the files
+differ, the message says how many bytes, the first few, and whether they're inside the table.
+Before blaming RomTrace, check the change file (the cell counted as RomTrace shows the table)
+and whether RomRaider rounded the typed value to another stored value.
+
 ## Where to look in RomTrace.Core
 
 | File                        | What it does                                                         |
