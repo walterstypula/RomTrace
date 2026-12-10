@@ -717,8 +717,9 @@ whatever RomTrace sends back:
 - an **error** message when something goes wrong,
 - **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
   `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
-  `romGraph.js` its graphs, `romCompare.js` for comparing with another ROM, and
-  `romCombinedBuilder.js` for making and changing combined tables),
+  `romTypedValues.js` the boxes for a combined table's typed values, `romGraph.js` its graphs,
+  `romCompare.js` for comparing with another ROM, and `romCombinedBuilder.js` for making and
+  changing combined tables),
 - a **romCombinedCheck** message answering the combined-table builder's check, for the page
   that asked (`romCombinedBuilder.js`),
 - a **romCombinedDone** message saying whether saving or removing a combined table worked, for
