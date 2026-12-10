@@ -154,9 +154,10 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
 - It's the one exception to "tests run without the user's own files". As it's skipped unless
   switched on, `dotnet test` still runs with no user files.
 
-## Planned
-
 ### Compare and copy combined tables
+
+Started 2026-12-10. Under way: step 1 of the Design's *Order* (marks, **Their table** and
+the compare line).
 
 **The problem.** Combined tables (like total timing) are what the ECU really uses, so they're
 what a tuner most wants to compare with another ROM, such as a known good one or a customer's
@@ -211,66 +212,104 @@ can't be copied from the other ROM.
    **Answer:** Yes. A line always says the kinds differ, and typed values match as the same
    share (16 there is 1 here).
 
-**Design.** Built on the finished "Combine tables to see them work together" (under Done), on
-its `(Factor, Added)` editing and typed values.
+**Design.** Built on the finished "Combine tables to see them work together" (under Done):
+`CombinedTable` lines a recipe up on a ROM, and `ShownAs` gives each cell's `FactorAndAdded`
+(total = base × Factor + Added); RomSession keeps the typed values in `_typedValues` (the IAM
+as a share, 0 to 1, whatever the ECU); `ValueEditor.Plan` takes a `shownAs` to work a total
+back to a base value, counting cells under 0.1 in `Unreachable`.
 
-*What changes.* RomTrace.RomEditor: `ComparedRom.cs`, `TableCopier.cs`, `RomSession.cs`,
-`TableMessages.cs`, `RomMessages.cs`. The page: `romCompare.js` (no longer skips combined
-tables), `romTable.js` (the copy message). The README's compare paragraph.
+*Already there.* `CompareRomInfo.EcuKind` is sent, and the ROM's details show it. A cell's
+hover already puts the other ROM's value after the breakdown and "Was ...", before the knocks.
+**Different only** and the count of tables that differ go by `RomTableInfo.Compare`, so they
+take combined tables once that's set. The IAM needs no fix: kept as a share, it means the same
+on both kinds. Not there yet: the line saying the kinds differ.
 
-*Their combined tables.* When a ROM is opened to compare with, and whenever the recipes
-change, its combined tables are worked out from the same recipes with the same code, and kept
-in `ComparedRom`. Matched by name. They use RomSession's one list of typed values, so the two
-ROMs are always worked out at the same values; a box only the other ROM needs (its part has a
-typed axis this ROM's hasn't) gets a box too. Their totals are worked out again with each
-state, like any compare status.
+*Their combined tables* (back end).
+- `ComparedRom` gets a method that works out its combined tables from the recipes: for each,
+  `CombinedTable.Make` on its ROM, keeping the ones it can work out, by name, and the reason
+  for the rest. RomSession calls it in `OpenCompare` and in `UseRecipes` (a ROM opened, or the
+  recipes read again). Not `FindAll`: that leaves out recipes whose base the ROM hasn't got,
+  and a name taken by one of their own tables doesn't matter here.
+- The reasons are `CombinedTable`'s. Only "This ROM hasn't got ..." (`HasntGot`) is about the
+  ROM rather than its tables, so `Make` takes who the sentence is about: "This ROM" by
+  default, "It" for the other ROM.
+- Worked out at this ROM's values: `_typedValues`, plus each of this ROM's boxes at
+  `mine.ValueOf(...)`, so an untyped box is at this ROM's start, not theirs. A box only theirs
+  needs (their part has a typed axis this ROM's hasn't) starts at its own start; it's added to
+  the boxes above the grid (`TypedValues`), and `FindBox` looks in their combined tables too,
+  so `rom.setTypedValue` takes it. Their totals: `theirs.Totals(theirRom, theirs.ShownAs(
+  theirRom, values))`.
+- Worked out when the state or the table message is built, as table statuses are now: a few
+  small tables, so no cache.
 
-*Marks and messages.* No new message types.
-- `RomTableInfo.Compare` for a combined table: `same`, `differs` or `missing`, as for tables:
-  `missing` when the other ROM can't work it out. Same means the same shape, the base axes the
-  same (`SameAxis`), and every total shown the same in this ROM's base scaling.
-- `RomTableMessage.Compare` for a combined table is a `CompareTableInfo` of their totals on
-  their base's axes, with `Different` cell by cell, so the purple marks, hover, **Their table**
-  and **Different only** work unchanged. It gets one new field, `CombinedFrom`: the tables they
-  used, when they aren't the ones this ROM uses (a recipe can pick another name from its list),
-  shown in the compare line.
-- New `RomTableMessage.CompareProblem`: the reason the other ROM can't work it out, for the
-  compare line ("<file> can't work this out: <reason>"). The reason is one of the sentences
-  under *Reasons* in "Combine tables to see them work together", said of the other ROM.
-- In the table list, a combined table the other ROM can't work out has today's `missing` look,
-  not the "can't be worked out" look this ROM's own faded entries have, and its hover says
-  "<file> can't work this out". A combined table can be both: faded here is what shows.
-- In a cell's hover, the other ROM's total comes after the breakdown and "Was ...", before the
-  knocks, as that entry's *Messages* say.
+*Marks and messages.* No new message types or commands; new fields only.
+- `RomTableInfo.Compare` for a combined table this ROM can work out: `same`, `differs`, or
+  `missing` when the other ROM can't. Same: `ComparedRom.SameShape` on the two bases, the base
+  axes the same (`SameAxis`), and every total shown the same in this ROM's base scaling. Null
+  for one this ROM can't work out: faded here is what shows.
+- New `CompareProblem` (string or null) on `RomTableInfo` and on `RomTableMessage`: for a
+  combined table the other ROM can't work out, "<file> can't work this out. It hasn't got Fuel
+  Base." The list's hover and the compare line show it; the list keeps today's `missing` look.
+- `RomTableMessage.Compare` for a combined table: a `CompareTableInfo` of their totals on their
+  base's axes, `Different` for cells and base axes, everything shown in this ROM's base
+  scaling, so the marks, hover and **Their table** work unchanged. A new `ComparedRom` method
+  builds it from both combined tables and both lists of totals, sharing `LabelsOf`, `ColoursOf`
+  and `SameAxis` with `Describe`. `TableMessages.ForCombinedTable` takes it (it passes
+  `compare: null` today).
+- New `CompareTableInfo.CombinedFrom`: the tables they used, like "Base Timing B and Advance
+  B", when their base or any part is a different table from this ROM's (a recipe can list
+  several names); null otherwise. Shown in the compare line.
+- The kinds line is the page's: from `romState.rom.ecuKind` and `romState.compare.ecuKind`
+  (null when the definition doesn't say). Above every table, whenever they differ or either is
+  null.
 
-*Copying.* `rom.copyFromCompare` and `rom.copyTableFromCompare` work on a combined table:
-- The values wanted are their totals: exactly, index by index (same shape only); onto this
-  table's axes, interpolated at this base's axis labels from their totals on their base's axes.
-  `TableCopier.PlanCells` takes their values as a list rather than reading their table, so both
-  kinds of table share it.
-- Then this ROM's base is planned through its `(Factor, Added)`, as for typing. A part that
-  multiplies by less than 0.1 there leaves the cell as it is, and counts as unreachable.
-- **Exactly** with the whole table takes their base's axes into this base, as for a table.
-  This ROM's parts are looked up at the base's axis values, so the cells must be planned for
-  the new axes. Without touching the ROM: plan the axis edits, turn them into the axis labels
-  they'll write (as stored, so rounded and clamped), and work this ROM's `(Factor, Added)` out
-  at those labels (`CombinedTable` takes the base's axis labels as a parameter). Then plan the
-  cells through them, and make one `rom.Apply` with the axes and cells together: one Undo
-  step, and nothing applied and undone on the way.
-- Copying a selection of axis values is refused, as typing into them is: "These axes are
+*Copying* (`rom.copyFromCompare`, `rom.copyTableFromCompare`, no new fields).
+- `CopyFromCompare` looks for a combined table first (`FindCombined`), as `TargetOf` does, and
+  checks `CombinedNumber` as well as `CompareNumber`. One the other ROM can't work out is
+  refused with its `CompareProblem`. A selection of axis values is refused: "These axes are
   <base>'s. Copy them there."
-- `CompareNumber` and `CombinedNumber` are both checked.
+- `TableCopier.PlanCells` takes their values as a list (with their table, for its axes and
+  size) and a `shownAs`, so both kinds share it: for a combined table, their totals, their
+  base, and this ROM's `ShownAs`. Exactly needs the same shape; onto this table's axes
+  interpolates at this base's axis labels, as now.
+- `CopyTable` and `CopySelection` carry `Unreachable` into their `EditResult` (they drop it
+  today).
+- **Exactly** with the whole table also takes their base's axes into this base. The parts are
+  read at the base's axis values, so the cells are planned against the new axes: plan the axis
+  edits as now, apply them to a throwaway copy of the ROM (a small new `RomImage` method: a copy
+  of its bytes as they are now, same tables and kind), work out `ShownAs` and plan the cells on
+  the copy, then one `rom.Apply` with the axis and cell edits: one Undo step. A copy rather
+  than passing the new labels in, as a part's axis can share its bytes with the base's and
+  must move with it.
 - Status: "From <file>: Changed <n> values. Only <base> was changed; the totals match at
-  <typed values>." With no typed values, "...; the totals match theirs." Then clamped and
-  unreachable counts, as for any edit.
+  <typed values>." (`CombinedTableText.ValuesInWords`), or "...; the totals match theirs."
+  with none. Then the unreachable and clamped counts, as `Describe` words them.
 
-*Threads.* All on RomSession's command thread, under `_gate`. Working out every combined table
-on both ROMs after each command is a few small tables and is quick; work each one out once
-per state, not once per use.
+*Threads.* All on RomSession's command thread, under `_gate`, like every command. The other
+ROM is only read.
 
-*Order.* Back end first, then the page; two commits:
-1. Marks, **Their table** and the compare line (read only).
+*Order.* Two commits, back end then page in each:
+1. Read only: marks, **Their table**, the compare line and the kinds line.
+   - Back end: `CombinedTable.cs` (who a reason is about), `ComparedRom.cs` (their combined
+     tables, the combined compare), `RomSession.cs` (`OpenCompare`, `UseRecipes`, the values
+     to work theirs out at, `FindBox`, `AddCombinedTables`, `ShowOpenTable`),
+     `TableMessages.cs` and `CombinedTableText.cs` (the compare, their extra boxes),
+     `RomMessages.cs` (`CompareProblem`, `CombinedFrom`). Tests in
+     `tests/RomTrace.RomEditor.Tests`.
+   - Page: `romCompare.js` (stop skipping combined tables; the compare line with
+     `compareProblem` and `combinedFrom`; the kinds line for every table), `rom.js` (the list
+     hover from `compareProblem`; give `setCompareRom` the open ROM's kind too). The copy
+     buttons stay disabled for combined tables.
+   - README: the compare paragraph, and the combined paragraph's "It isn't compared with, or
+     copied from, another ROM." (only "copied from" stays, until step 2).
 2. Copying, with the copy message.
+   - Back end: `TableCopier.cs`, `RomImage.cs` (the copy), `RomSession.cs`
+     (`CopyFromCompare`, its status). Tests.
+   - Page: `romTable.js` (`copyFromCompare` keeps and sends `combinedNumber` for a combined
+     table, as it does `compareNumber`; for a combined table's axes it sends anyway, so
+     RomTrace's refusal names the base), `romCompare.js` (enable the copy buttons;
+     `askHowToCopy` says the axes go into the base table).
+   - README: copying combined tables.
 
 *Risks.*
 - **A total that matches only at the values shown.** Where the two ROMs' parts differ, the
@@ -279,16 +318,15 @@ per state, not once per use.
 - **Their recipe picking other tables.** On a ROM from another definition, a recipe can pick
   another name from its list. `CombinedFrom` says so, so the user isn't comparing two different
   things without knowing.
-- **Units.** Their values are shown and compared in this ROM's base scaling, as for tables.
-  Their parts' axes are lined up with their own base, in their own units.
-- **A 16-bit ROM against a 32-bit one.** Allowed, copying too. The IAM is kept as the share, so
-  both ROMs are worked out at the same share, each on its own scale (16 here is 1 there).
-  Their combined tables use the other ROM's own kind, worked out when it's opened. When the two
-  kinds differ (or one can't be told), the compare line always says so, for every table, not
-  only combined ones ("<file> is for a 32-bit ECU; this ROM is for a 16-bit one."), as tables
-  of the same name can be stored and scaled differently on the two. `CompareRomInfo` gets
-  `EcuKind`, as `OpenRomInfo` does. This line isn't only for combined tables, so it can be
-  built first, with the IAM fix.
+- **Units.** Their totals are in their base's units, shown in this ROM's base scaling, as for
+  any table today. Their parts line up with their own base.
+- **A 16-bit ROM against a 32-bit one.** Each is worked out with its own kind (`EcuKind` on
+  each `RomImage`) at the same IAM share. Tables of the same name can be stored and scaled
+  differently, so the kinds line shows for every table.
+- **Exactly writes the base's axes**, which other tables often share, as copying any table
+  does today.
+
+## Planned
 
 ### Try the file windows on a real Mac and a real Linux desktop
 
