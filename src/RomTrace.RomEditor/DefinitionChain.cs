@@ -31,7 +31,7 @@ public static class DefinitionChain
             if (baseRom is null)
             {
                 throw new RomDefinitionException(
-                    $"{current.RomId?.XmlId} builds on {baseId}, which isn't in any definition file in the definitions folder.");
+                    $"{current.RomId?.XmlId} builds on {baseId}, which isn't in any definition file of the same format in the definitions folder.");
             }
 
             chain.Add(baseRom);

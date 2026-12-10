@@ -31,8 +31,10 @@ public interface IRomDefinitionFormat
     /// <param name="file">the file the ROM is in</param>
     /// <param name="xmlId">the ROM's ID</param>
     /// <param name="fileWithRom">
-    /// For a base that isn't in a file already read, the definition file of this format that
-    /// has it, or null if none has.
+    /// For a base that isn't in a file already read, the nearest definition file of this format
+    /// that has it, or null if none has. Nearest is measured from the ROM's own file: that
+    /// file, then its folder and subfolders, then each folder above in turn. It's the same for
+    /// every base in the chain, not measured from the base before.
     /// </param>
     /// <returns>the ROM first, then its bases</returns>
     /// <exception cref="RomDefinitionException">a file can't be read, or a base is missing</exception>

@@ -46,6 +46,23 @@ public sealed class RomDefinitionFinderFormatTests : IDisposable
     }
 
     [Fact]
+    public void Find_ABaseInAnotherFormat_IsPassedOver_EvenWhenItsNearer()
+    {
+        // Beside the ROM is a JSON OTHERBASE; the only one in the ROM's own format is a folder up.
+        File.Delete(Path.Combine(_rom.DefinitionFolder, "sample.json"));
+        Directory.CreateDirectory(Path.Combine(_rom.DefinitionFolder, "sub"));
+        WriteFile(Path.Combine("sub", "base.json"), """{ "roms": [ { "romId": { "xmlId": "OTHERBASE", "memModel": "json" } } ] }""");
+        WriteFile(Path.Combine("sub", "rom.xml"), "TEST0001 OTHERBASE 10 TEST0001");
+        WriteFile("base.xml", "OTHERBASE - - -");
+
+        FoundDefinition found = JsonThenLines().Find(_rom.DefinitionFolder, TestRom.Bytes());
+
+        Assert.Equal("Lines", found.Format);
+        Assert.Equal(["TEST0001", "OTHERBASE"], found.Chain.Select(rom => rom.RomId!.XmlId));
+        Assert.Null(found.Chain[1].RomId!.MemModel);
+    }
+
+    [Fact]
     public void Find_ABase_IsLookedForOnlyInFilesOfTheRomsOwnFormat()
     {
         // The JSON file has a ROM called OTHERBASE, but a base in another format could mean

@@ -351,7 +351,7 @@ public sealed partial class RomSession
         _openTable = null;
         UseRecipes(recipes);
 
-        _logger.LogInformation("Opened {File}: {XmlId} from {Definition}, {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, resolved.Tables.Count, _rom.EcuKind);
+        _logger.LogInformation("Opened {File}: {XmlId} from {Definition} ({Format}), {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, found.Format, resolved.Tables.Count, _rom.EcuKind);
         foreach (string problem in resolved.LeftOut)
         {
             _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
@@ -362,14 +362,26 @@ public sealed partial class RomSession
         {
             _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (RomTrace's own log says which, and why).";
         }
-        if (found.AlsoMatching.Count > 0)
-        {
-            _status += $" Other definitions have this ROM too, but {found.File} was used.";
-        }
+        _status += DefinitionUsed(found);
+        _status += RomDefinitionFinder.UnreadableSentence(found.Unreadable);
         _status += UnusedChecksumTable(_rom);
         _status += CheckedAs32Bit(_rom, checksums);
         _status += _opened.SizeWarning;
         _status += recipes.Problem;
+    }
+
+    /// <summary>
+    /// A sentence for the status saying which definition file was used, in which format, and
+    /// which other files have the ROM too: the user must never wonder which one was picked.
+    /// </summary>
+    private static string DefinitionUsed(FoundDefinition found)
+    {
+        string used = $" Its definition is {found.File} ({found.Format}).";
+        if (found.AlsoMatching.Count == 0)
+        {
+            return used;
+        }
+        return used + $" This ROM is also in {RomDefinitionFinder.NameSome(found.AlsoMatching)}, but {found.File} was used.";
     }
 
     /// <summary>
@@ -436,11 +448,35 @@ public sealed partial class RomSession
     /// <param name="file">the ROM's file name</param>
     private LoadedRom MakeLoadedRom(string path, string file, byte[] bytes)
     {
-        FoundDefinition found = _finder.Find(_definitionFolder(), bytes);
+        FoundDefinition found;
+        try
+        {
+            found = _finder.Find(_definitionFolder(), bytes);
+        }
+        catch (RomDefinitionException ex)
+        {
+            LogUnreadable(ex.Unreadable);
+            throw;
+        }
+        LogUnreadable(found.Unreadable);
+
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
         // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
         // and whether the checksums are checked and fixed.
         return new LoadedRom(path, bytes.Length, new RomImage(file, bytes, resolved.Tables, found.EcuKind), found, resolved);
+    }
+
+    /// <summary>
+    /// Writes every definition file that couldn't be read to the log, with why. The message the
+    /// user sees names only the first few. Such a file is tried again on every open (it may
+    /// only have been locked for a moment), so it's logged again on every open too.
+    /// </summary>
+    private void LogUnreadable(IReadOnlyList<UnreadableFile> unreadable)
+    {
+        foreach (UnreadableFile definition in unreadable)
+        {
+            _logger.LogInformation("Couldn't read or use the definition file {Definition}: {Problem}", definition.File, definition.Problem);
+        }
     }
 
     /// <summary>

@@ -104,6 +104,51 @@ public sealed class RomSessionTests : IDisposable
         Assert.Contains(_sent.OfType<RomStateMessage>(), s => s.Busy && s.Status == "Opening test.bin...");
     }
 
+    [Fact]
+    public async Task Open_SaysWhichDefinitionAndFormatWereUsed_AndWhatElseWasFound()
+    {
+        File.Copy(TestRom.SampleDefinitionsPath, Path.Combine(_testRom.DefinitionFolder, "z.json"));
+        File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "broken.json"), "{ not json");
+
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        string status = LastState.Status;
+        Assert.Contains(" Its definition is sample.json (RomTrace JSON). This ROM is also in z.json, but sample.json was used.", status);
+        Assert.Contains(" Passed over 1 definition file that couldn't be read or used: broken.json", status);
+    }
+
+    [Fact]
+    public async Task Open_WritesEveryUnreadableDefinitionFileToTheLog_WithWhy_WhetherOrNotTheRomIsFound()
+    {
+        var log = new LogLines();
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, _dialogs, log);
+        foreach (string name in new[] { "a.json", "b.json", "c.json", "d.json" })
+        {
+            File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, name), "{ not json");
+        }
+
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        // All four are logged, though the status names only three.
+        Assert.Equal(4, log.Lines.Count(line => line.Contains("Couldn't read or use the definition file")));
+        Assert.Contains(log.Lines, line => line.Contains("Couldn't read or use the definition file d.json: "));
+
+        // When no definition has the ROM, they're still all logged.
+        log.Lines.Clear();
+        File.Delete(Path.Combine(_testRom.DefinitionFolder, "sample.json"));
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        Assert.Equal(4, log.Lines.Count(line => line.Contains("Couldn't read or use the definition file")));
+    }
+
+    [Fact]
+    public async Task Open_WithOnlyOneDefinition_StillSaysWhichOneAndItsFormat()
+    {
+        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        Assert.Contains(" Its definition is sample.json (RomTrace JSON).", LastState.Status);
+        Assert.DoesNotContain("also in", LastState.Status);
+        Assert.DoesNotContain("Passed over", LastState.Status);
+    }
+
     private const string SixteenBitChecksumText = "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.";
 
     [Fact]

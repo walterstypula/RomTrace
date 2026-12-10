@@ -138,7 +138,7 @@ public sealed record FileRoms(IReadOnlyList<DefinitionRomId> RomIds, string? Pro
   a newer `formatVersion`: today's "passed over unless nothing else has it" rule, now generic).
 - `LoadChain` returns the ROM first, then its bases, as `FoundDefinition.Chain` does today.
   `fileWithRom(baseId)` is given by the finder: the nearest file *of the same format* with
-  that ID (see below). The base-walking loop (the ten-long loop guard and its messages) moves
+  that ID (see below), measured from the ROM's own file for every base in the chain. The base-walking loop (the ten-long loop guard and its messages) moves
   out of the finder into a small public static helper in `RomTrace.RomEditor`
   (`DefinitionChain.Walk`), which every format calls, so it's written once.
 - **Registration is a plain list, in priority order**, built in `RomTrace.Web/Program.cs` and

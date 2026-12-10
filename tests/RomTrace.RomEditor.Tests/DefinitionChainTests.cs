@@ -31,7 +31,7 @@ public sealed class DefinitionChainTests
     {
         var ex = Assert.Throws<RomDefinitionException>(() => DefinitionChain.Walk(Rom("ROM", "MID"), Among(Rom("MID", "NOWHERE"))));
 
-        Assert.StartsWith("MID builds on NOWHERE, which isn't in any definition file", ex.Message);
+        Assert.StartsWith("MID builds on NOWHERE, which isn't in any definition file of the same format", ex.Message);
     }
 
     [Fact]

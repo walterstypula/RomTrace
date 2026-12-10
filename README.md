@@ -166,7 +166,11 @@ definitions folder (`~\.romtrace\ecu` unless you change it in [Settings](#settin
 1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
    Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
    the ROM, and shows the car, whether its ECU is 16-bit or 32-bit (when its definition says),
-   and whether its checksums are good.
+   and whether its checksums are good. The status says which definition file it used, in
+   which format, and which other files have the ROM too. A definition file that can't be read
+   is passed over and named in the status (RomTrace's own log says why). A ROM's base is taken
+   from the definition files nearest the ROM's own, so two sets of definitions (metric and US
+   units, say) in subfolders each use their own bases.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
@@ -435,7 +439,7 @@ defaults, and keeps a copy of the file as `settings.json.bad` so you can fix it 
 | Log folder              | `C:\Users\<you>\.romtrace`            | **Open log folder** opens it.            |
 | logger.json folders     | `C:\Users\<you>\.romtrace`            | Looked at in order. The first folder that has `logger.json` is used. |
 | Device plugin folders   | `C:\Users\<you>\.romtrace\plugins`    | The plugins in all of them are loaded, when RomTrace starts. If two folders have a plugin with the same name, the earlier folder's is used. |
-| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as JSON. Its subfolders are looked in too, after it. |
+| ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as JSON. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
 | Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
