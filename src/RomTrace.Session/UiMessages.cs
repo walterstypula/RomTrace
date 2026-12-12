@@ -25,9 +25,11 @@ namespace RomTrace.Session;
 /// <item>openLogFolder: open the log folder in the file manager.</item>
 /// <item>tickForTable (Table, Values): the ROM table that was just opened follows these values on
 /// its axes. Each is ticked once, in the units the table uses, so the table can show where the
-/// car is: now, or when an ECU is next connected. The same table sent again (the page reloaded,
-/// or another tab) is ignored. An empty list (the table was closed, or follows nothing) drops
-/// any values still waiting. When the ECU has no parameter for a value (by its ID, or by its
+/// car is: now, or when an ECU is next connected. Several tables can be open: each one's values
+/// are ticked once, and the same table sent again (the page reloaded, another page, or the user
+/// went back to its tab) is ignored. An empty list forgets the table, so it's ticked for again if
+/// it's opened again; without a Table, it forgets every table. Values still waiting are dropped
+/// with it. When the ECU has no parameter for a value (by its ID, or by its
 /// name when the ID is empty), the status says so and why.</item>
 /// <item>quit: stop RomTrace.</item>
 /// </list>

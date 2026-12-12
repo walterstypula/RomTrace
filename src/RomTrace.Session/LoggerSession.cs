@@ -44,8 +44,7 @@ public sealed class LoggerSession : IDisposable
     private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
     private readonly List<ConnectedDevice> _devices = [];
     private readonly ProfileManager _profiles;      // which parameters are ticked, and the profiles they're saved in
-    private List<TableValue> _tableValues = [];     // values a ROM table wants ticked, waiting for an ECU
-    private string? _tickedForTable;                // the ROM table those values came from, or null
+    private readonly List<OpenRomTable> _romTables = []; // the open ROM tables that asked for values to be ticked, in that order
 
     private CancellationTokenSource? _stopReading;  // null unless reading live values
     private Task _reader = Task.CompletedTask;     // LiveDataReader.RunAsync, while reading
@@ -301,14 +300,7 @@ public sealed class LoggerSession : IDisposable
                 OpenLogFolder();
                 break;
             case "tickForTable":
-                // A page that reloads, or a second tab, sends the table it shows again. Ticking
-                // again would undo what the user has unticked since.
-                if (command.Table is not null && command.Table == _tickedForTable)
-                {
-                    break;
-                }
-                _tickedForTable = command.Table;
-                _tableValues = WithoutMissingText(command.Values);
+                RememberTableValues(command.Table, WithoutMissingText(command.Values));
                 string? tableNote = TickTableValues();
                 if (tableNote is not null)
                 {
@@ -1213,8 +1205,34 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
-    /// Ticks each value the open ROM table's axes follow, in the units the table uses, so the
-    /// table can show where the car is. A value already ticked in units the table accepts is left
+    /// Remembers the values an open ROM table's axes follow, to be ticked. No values means the
+    /// table was closed, so it's forgotten, or every table is when it isn't said which.
+    /// </summary>
+    private void RememberTableValues(string? table, List<TableValue> values)
+    {
+        if (values.Count == 0)
+        {
+            _romTables.RemoveAll(open => table is null || open.Name == table);
+            return;
+        }
+
+        if (table is null)
+        {
+            // There's no telling it from the last one sent without a name, so it takes its place.
+            _romTables.RemoveAll(open => open.Name is null);
+        }
+        else if (_romTables.Exists(open => open.Name == table))
+        {
+            // The page sends a table again when it reloads or the user goes back to it. Ticking
+            // again would undo what the user has unticked since.
+            return;
+        }
+        _romTables.Add(new OpenRomTable(table, values));
+    }
+
+    /// <summary>
+    /// Ticks each value the open ROM tables' axes follow, in the units each table uses, so the
+    /// tables can show where the car is. A value already ticked in units the table accepts is left
     /// as it is. While no ECU is connected the values wait, and are ticked when one is. They're
     /// ticked only once: if the user unticks one afterwards, it stays unticked.
     /// </summary>
@@ -1229,10 +1247,12 @@ public sealed class LoggerSession : IDisposable
             return null;
         }
 
-        var ticked = new List<string>();
+        var ticked = new List<Parameter>();
         var cantLog = new List<string>();
         var unknownAxes = new List<string>(); // axes given only by name, which no parameter has
-        foreach (TableValue wanted in _tableValues)
+        // Two tables often follow the same value: it's named only once in the status.
+        List<TableValue> waiting = _romTables.SelectMany(open => open.Waiting).Distinct().ToList();
+        foreach (TableValue wanted in waiting)
         {
             List<Parameter> matches = ParametersInTableUnits(wanted);
             if (matches.Count > 0)
@@ -1242,7 +1262,7 @@ public sealed class LoggerSession : IDisposable
                 if (!AnyTicked(matches))
                 {
                     Select(EcuKey(matches[0]), on: true);
-                    ticked.Add(matches[0].DisplayName);
+                    ticked.Add(matches[0]);
                 }
             }
             else if (IsGivenOnlyByName(wanted) && IsReadFromADevice(wanted))
@@ -1260,12 +1280,19 @@ public sealed class LoggerSession : IDisposable
         }
 
         // Done with them: a later connect mustn't tick them again.
-        _tableValues = [];
+        foreach (OpenRomTable open in _romTables)
+        {
+            open.Waiting = [];
+        }
 
         string? note = null;
-        if (ticked.Count > 0)
+        // A value is read in one units at a time, so a table wanting it in others has unticked
+        // what was ticked for the table before it.
+        List<string> stillTicked = ticked.Where(parameter => _profiles.Ticked.Contains(EcuKey(parameter)))
+            .Select(parameter => parameter.DisplayName).ToList();
+        if (stillTicked.Count > 0)
         {
-            note = $"Ticked {string.Join(" and ", ticked)} for the ROM table.";
+            note = $"Ticked {string.Join(" and ", stillTicked)} for the ROM table.";
         }
         if (cantLog.Count > 0)
         {
@@ -1702,6 +1729,16 @@ public sealed class LoggerSession : IDisposable
     /// An external device that's connected, the port it's on, and the values it supplies.
     /// </summary>
     internal sealed record ConnectedDevice(IExternalDataSource Device, string PortName, List<DeviceParameter> Parameters);
+
+    /// <summary>
+    /// A ROM table that's open, by the name the page gave it (null if it gave none), and the
+    /// values it wants ticked that are still waiting for an ECU.
+    /// </summary>
+    private sealed class OpenRomTable(string? name, List<TableValue> waiting)
+    {
+        public string? Name { get; } = name;
+        public List<TableValue> Waiting { get; set; } = waiting;
+    }
 
     /// <summary>
     /// Hands each row straight to ShowRow on the reader's thread. (Progress&lt;T&gt; would post

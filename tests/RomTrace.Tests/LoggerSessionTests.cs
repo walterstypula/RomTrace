@@ -1796,6 +1796,99 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
     }
 
+    // The two ROM tables the tests below have open, and the value each follows.
+    private static Command TickForTiming() =>
+        new("tickForTable", Table: "1/Timing", Values: [new TableValue("P103", "Engine Speed", "rpm")]);
+
+    private static Command TickForWarmUp() =>
+        new("tickForTable", Table: "1/Warm Up", Values: [new TableValue("P102", "Coolant", "C")]);
+
+    private List<string> TickedKeys() => LastState().Parameters.Where(p => p.Selected).Select(p => p.Key).Order().ToList();
+
+    [Fact]
+    public async Task TickForTable_TwoTablesWaiting_AreBothTicked_WhenAnEcuIsConnected()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal(["ecu/P102/C", "ecu/P103/rpm"], TickedKeys());
+        Assert.Contains("Ticked Test Speed (rpm) and Test Temperature (C) for the ROM table.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_GoingBackToATable_LeavesWhatTheUserUnticked()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: false));
+
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+
+        Assert.Equal(["ecu/P102/C"], TickedKeys());
+    }
+
+    [Fact]
+    public async Task TickForTable_ATableClosed_AndOpenedAgain_IsTickedForAgain()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+        await session.RunAsync(new Command("select", Key: "ecu/P103/rpm", On: false));
+        await session.RunAsync(new Command("select", Key: "ecu/P102/C", On: false));
+
+        await session.RunAsync(new Command("tickForTable", Table: "1/Timing", Values: []));
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp()); // it was never closed
+
+        Assert.Equal(["ecu/P103/rpm"], TickedKeys());
+    }
+
+    [Fact]
+    public async Task TickForTable_ATableClosedWhileWaiting_LeavesTheOtherWaiting()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+
+        await session.RunAsync(new Command("tickForTable", Table: "1/Timing", Values: []));
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal(["ecu/P102/C"], TickedKeys());
+    }
+
+    [Fact]
+    public async Task TickForTable_AnEmptyListWithNoTable_ForgetsEveryTable()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(TickForTiming());
+        await session.RunAsync(TickForWarmUp());
+
+        await session.RunAsync(new Command("tickForTable", Values: []));
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Empty(TickedKeys());
+    }
+
+    [Fact]
+    public async Task TickForTable_TwoTablesWaiting_ForOneValueInDifferentUnits_TicksTheLast_AndNamesOnlyThat()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(TickForWarmUp());
+        await session.RunAsync(new Command("tickForTable", Table: "1/Fan", Values: [new TableValue("P102", "Coolant", "F")]));
+
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal(["ecu/P102/F"], TickedKeys());
+        Assert.Contains("Ticked Test Temperature (F) for the ROM table.", LastState().Status);
+    }
+
     [Fact]
     public async Task TickForTable_AnAxisWithNoName_IsNamedByItsUnits()
     {
