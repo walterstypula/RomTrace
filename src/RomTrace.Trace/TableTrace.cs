@@ -111,6 +111,18 @@ public sealed class TableTrace
     public bool CanPlaceAlongY(IReadOnlyList<LiveValue> row) => TryFindPosition(_y, _sizeY, row, out _);
 
     /// <summary>
+    /// The row's value that the axis across the top follows, which may have no number. Null when
+    /// it isn't in the row, or no value places the car along the axis: one with fixed labels, or
+    /// one cell long.
+    /// </summary>
+    public LiveValue? ValueAlongX(IReadOnlyList<LiveValue> row) => FindValue(_x, _sizeX, row);
+
+    /// <summary>
+    /// The same for the axis down the side.
+    /// </summary>
+    public LiveValue? ValueAlongY(IReadOnlyList<LiveValue> row) => FindValue(_y, _sizeY, row);
+
+    /// <summary>
     /// Where this row of live values puts the car in the table, without counting it in the heat
     /// map. Null when it can't be told.
     /// </summary>
@@ -158,23 +170,25 @@ public sealed class TableTrace
         {
             return true;
         }
-        if (axis is null || axis.Labels.Count != size)
-        {
-            return false;
-        }
-
-        int index = IndexOfAxisValue(row, axis);
-        if (index < 0)
-        {
-            return false;
-        }
-        double? number = row[index].Number;
-        if (number is null)
+        double? number = FindValue(axis, size, row)?.Number;
+        if (axis is null || number is null)
         {
             return false;
         }
         position = AxisPosition.Find(axis.Labels, number.Value);
         return true;
+    }
+
+    // The row's value that places the car along this axis. Null when it isn't in the row, the
+    // axis has no number for each cell to place it by, or it's one cell long and needs no value.
+    private static LiveValue? FindValue(TracedAxis? axis, int size, IReadOnlyList<LiveValue> row)
+    {
+        if (size == 1 || axis is null || axis.Labels.Count != size)
+        {
+            return null;
+        }
+        int index = IndexOfAxisValue(row, axis);
+        return index < 0 ? null : row[index];
     }
 
     // Where the row has the value this axis follows, in units the table accepts. -1 when it
@@ -236,10 +250,16 @@ public sealed class TableTrace
         return NameMatch.Matches(axis.Name, value.Name) && UnitsMatch.Matches(axis.Units, value.Units);
     }
 
-    // Whether the value is this logger parameter's, in units the table accepts.
+    // Whether the value is this logger parameter's, in units the table accepts. One from a log
+    // that could be this parameter's or another's counts.
     private static bool IsValueOf(LiveValue value, string? logParam, string units)
     {
-        return logParam is not null && value.Id == logParam && UnitsMatch.Matches(units, value.Units);
+        if (logParam is null)
+        {
+            return false;
+        }
+        bool isParameter = value.Id == logParam || value.OtherIds.Contains(logParam);
+        return isParameter && UnitsMatch.Matches(units, value.Units);
     }
 
     // Adds the row's value at index, unless it's been added already (or index is -1).

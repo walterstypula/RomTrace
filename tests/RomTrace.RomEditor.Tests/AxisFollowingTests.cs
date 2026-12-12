@@ -204,12 +204,40 @@ public sealed class AxisFollowingTests : IDisposable
         var never = new FollowNote("Never.", CanFollow: false);
         var several = new FollowNote("Several.", CanFollow: true);
 
-        Assert.Equal(never, AxisFollowing.NoteForRow(load, never, "isn't being read."));
-        AssertCantFollow("Engine Load (g/rev) isn't being read.", AxisFollowing.NoteForRow(load, several, "isn't being read."));
-        AssertCantFollow("Engine Load (g/rev) isn't being read.", AxisFollowing.NoteForRow(load, null, "isn't being read."));
-        AssertCantFollow("Engine Load isn't being read.", AxisFollowing.NoteForRow(load with { Units = "" }, null, "isn't being read."));
+        Assert.Equal(never, AxisFollowing.NoteForRow(load, never, value: null, replayed: false));
+        AssertCantFollow("Engine Load (g/rev) isn't being read.", AxisFollowing.NoteForRow(load, several, value: null, replayed: false));
+        AssertCantFollow("Engine Load (g/rev) isn't in this log.", AxisFollowing.NoteForRow(load, several, value: null, replayed: true));
+        AssertCantFollow("Engine Load (g/rev) isn't being read.", AxisFollowing.NoteForRow(load, null, value: null, replayed: false));
+        AssertCantFollow("Engine Load isn't being read.", AxisFollowing.NoteForRow(load with { Units = "" }, null, value: null, replayed: false));
         AssertCantFollow("Logged value P8 (rpm) isn't being read.",
-            AxisFollowing.NoteForRow(new TracedAxis("P8", "", "rpm", [1, 2]), null, "isn't being read."));
-        Assert.Equal(never, AxisFollowing.NoteForRow(null, never, "isn't being read."));
+            AxisFollowing.NoteForRow(new TracedAxis("P8", "", "rpm", [1, 2]), null, value: null, replayed: false));
+        Assert.Equal(never, AxisFollowing.NoteForRow(null, never, value: null, replayed: false));
+    }
+
+    [Fact]
+    public void NoteForRow_AValueWithNoNumber_SaysSo_WhateverTheNoteWas()
+    {
+        var load = new TracedAxis(null, "Engine Load", "g/rev", [0.5, 1.0, 1.5]);
+        var never = new FollowNote("Never.", CanFollow: false);
+        var noNumber = new LiveValue("", "Engine Load", "g/rev", "", null);
+
+        AssertCantFollow("Engine Load (g/rev) has no value right now.", AxisFollowing.NoteForRow(load, never, noNumber, replayed: false));
+        AssertCantFollow("Engine Load (g/rev) has no value here.", AxisFollowing.NoteForRow(load, never, noNumber, replayed: true));
+        AssertCantFollow("Engine Load (g/rev) has no value right now.", AxisFollowing.NoteForRow(load, null, noNumber, replayed: false));
+    }
+
+    [Fact]
+    public void NoteWhenPlaced_SaysWhenTheValueCouldBeAnother_IfTheAxisSaysWhichItIs()
+    {
+        var byId = new TracedAxis("P7", "Load", "g/rev", [0.5, 1.0, 1.5]);
+        var sure = new LiveValue("P7", "Engine Load", "g/rev", "1", 1);
+        LiveValue unsure = sure with { Id = "P1", OtherIds = ["P7"] };
+
+        Assert.Equal(new FollowNote("More than one logged value is called \"Engine Load\", and the log doesn't say which its column is; the table takes it as P7.", CanFollow: true),
+            AxisFollowing.NoteWhenPlaced(byId, unsure));
+        Assert.Null(AxisFollowing.NoteWhenPlaced(byId, sure));
+        Assert.Null(AxisFollowing.NoteWhenPlaced(byId with { LogParam = null }, unsure)); // any value of its name will do
+        Assert.Null(AxisFollowing.NoteWhenPlaced(byId, value: null));
+        Assert.Null(AxisFollowing.NoteWhenPlaced(axis: null, value: null));
     }
 }

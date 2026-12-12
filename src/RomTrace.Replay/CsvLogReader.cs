@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using RomTrace.Core;
 using RomTrace.Trace;
 
 namespace RomTrace.Replay;
@@ -10,18 +11,20 @@ namespace RomTrace.Replay;
 /// <remarks>
 /// The file starts with a header: "Time", "Elapsed (ms)", then one column for each value, named
 /// like "Engine Speed (rpm)". The header doesn't say which logger parameter each column is, so
-/// that's looked up by name, so old logs can be read too. The exception is an old log with a
-/// value written with a thousands comma ("1,234") and no quotes: its rows have one value too
-/// many, so they can't be read.
+/// that's looked up by name and units, so old logs can be read too. Two parameters can have the
+/// same of both, so a column can be unsure: its values then have the IDs of all it could be.
+///
+/// An old log with a value written with a thousands comma ("1,234") and no quotes can't be
+/// read: its rows have one value too many.
 /// </remarks>
 public static class CsvLogReader
 {
     private const string ElapsedHeading = "Elapsed (ms)";
 
     /// <param name="file">the file's name, for messages</param>
-    /// <param name="idsByName">each logger parameter's ID by its name, e.g. "Engine Speed" to "P8"</param>
+    /// <param name="known">every value that can be logged, whatever the ECU, to tell which parameter each column is</param>
     /// <param name="keepTexts">false to keep only the numbers, for a caller that never shows the text, to use less memory</param>
-    public static LoggedRun Read(string file, TextReader reader, IReadOnlyDictionary<string, string> idsByName, bool keepTexts = true)
+    public static LoggedRun Read(string file, TextReader reader, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
     {
         string header = reader.ReadLine() ?? throw new InvalidDataException($"{file} is empty.");
         List<string> headings = SplitLine(header);
@@ -33,7 +36,7 @@ public static class CsvLogReader
         var columns = new List<LiveValue>(); // a value for each column, with no reading yet
         for (int i = 2; i < headings.Count; i++)
         {
-            columns.Add(ColumnFor(headings[i], idsByName));
+            columns.Add(ColumnFor(headings[i], known));
         }
 
         var times = new List<TimeSpan>();
@@ -123,7 +126,7 @@ public static class CsvLogReader
 
     // A column's heading, like "Engine Speed (rpm)", as its parameter's ID, name and units.
     // A value from a device has no ID.
-    private static LiveValue ColumnFor(string heading, IReadOnlyDictionary<string, string> idsByName)
+    private static LiveValue ColumnFor(string heading, IReadOnlyList<LoggableValue> known)
     {
         string name = heading;
         string units = "";
@@ -134,12 +137,42 @@ public static class CsvLogReader
             units = heading.Substring(unitsStart + 2, heading.Length - unitsStart - 3);
         }
 
-        string id = "";
-        if (idsByName.TryGetValue(name, out string? found))
+        List<string> ids = IdsFor(name, units, known);
+        string id = ids.Count == 0 ? "" : ids[0];
+        var column = new LiveValue(id, name, units, Text: "", Number: null);
+        if (ids.Count > 1)
         {
-            id = found;
+            column = column with { OtherIds = ids.Skip(1).ToList() };
         }
-        return new LiveValue(id, name, units, Text: "", Number: null);
+        return column;
+    }
+
+    // The IDs of the parameters a column of this name and units could be. None for a device's.
+    private static List<string> IdsFor(string name, string units, IReadOnlyList<LoggableValue> known)
+    {
+        var ofThatName = new List<string>();
+        var inThoseUnits = new List<string>();
+        foreach (LoggableValue value in known)
+        {
+            if (!string.Equals(value.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            // One parameter is listed once for each of its units.
+            if (!ofThatName.Contains(value.Id))
+            {
+                ofThatName.Add(value.Id);
+            }
+            bool sameUnits = string.Equals(value.Units, units, StringComparison.OrdinalIgnoreCase);
+            if (sameUnits && !inThoseUnits.Contains(value.Id))
+            {
+                inThoseUnits.Add(value.Id);
+            }
+        }
+
+        // With an old log, the units may be written differently in logger.json by now. Then the
+        // name is all there is to go by.
+        return inThoseUnits.Count > 0 ? inThoseUnits : ofThatName;
     }
 
     // The next line, or null at the end of the file. A last line with no line break after it

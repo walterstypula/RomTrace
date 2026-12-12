@@ -75,24 +75,58 @@ internal static class AxisFollowing
     /// along it.
     /// </summary>
     /// <param name="note">what was said about the axis before any values were read, or null</param>
-    /// <param name="whyNotInRow">the rest of a sentence that starts with the value's name, e.g. "isn't in this log."</param>
-    public static FollowNote? NoteForRow(TracedAxis? axis, FollowNote? note, string whyNotInRow)
+    /// <param name="value">the row's value that the axis follows, which has no number; null when it isn't in the row</param>
+    /// <param name="replayed">true when the row is from a log, false when it's live</param>
+    public static FollowNote? NoteForRow(TracedAxis? axis, FollowNote? note, LiveValue? value, bool replayed)
     {
-        // The reason it can never be followed says more than that it isn't in this row. With no
-        // axis, there's no value to name, so that reason is all there is to say.
-        if (axis is null || (note is not null && !note.CanFollow))
+        // With no axis, there's no value to name, so the note is all there is to say.
+        if (axis is null)
         {
             return note;
         }
+        // The value being there shows that the axis can be followed, whatever the note says: a
+        // device's values aren't among the known ones the note was made from.
+        if (value is not null)
+        {
+            string noNumber = replayed ? "has no value here." : "has no value right now.";
+            return CantFollow($"{ValueFollowedBy(axis)} {noNumber}");
+        }
+        // The reason it can never be followed says more than that it isn't in this row.
+        if (note is not null && !note.CanFollow)
+        {
+            return note;
+        }
+        string notInRow = replayed ? "isn't in this log." : "isn't being read.";
+        return CantFollow($"{ValueFollowedBy(axis)} {notInRow}");
+    }
 
+    /// <summary>
+    /// What to say about one axis when a row of values has placed the car along it. Null, unless
+    /// the value could be another one than the axis's.
+    /// </summary>
+    /// <param name="value">the row's value that placed the car; null for an axis one cell long, which needs none</param>
+    public static FollowNote? NoteWhenPlaced(TracedAxis? axis, LiveValue? value)
+    {
+        // An axis that gives no ID follows any value of its name, so it doesn't matter which it is.
+        if (axis is null || string.IsNullOrWhiteSpace(axis.LogParam) || value is null || value.OtherIds.Count == 0)
+        {
+            return null;
+        }
+        return new FollowNote(
+            $"More than one logged value is called \"{value.Name}\", and the log doesn't say which its column is; the table takes it as {axis.LogParam}.",
+            CanFollow: true);
+    }
+
+    // The value an axis follows, as the notes name it, e.g. "Engine Load (g/rev)".
+    private static string ValueFollowedBy(TracedAxis axis)
+    {
         string name = axis.Name.Trim();
         if (name.Length == 0)
         {
             name = $"Logged value {axis.LogParam}";
         }
         string units = axis.Units.Trim();
-        string value = units.Length == 0 ? name : $"{name} ({units})";
-        return CantFollow($"{value} {whyNotInRow}");
+        return units.Length == 0 ? name : $"{name} ({units})";
     }
 
     private static FollowNote CantFollow(string text) => new(text, CanFollow: false);

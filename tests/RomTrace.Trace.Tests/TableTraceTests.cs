@@ -221,6 +221,41 @@ public sealed class TableTraceTests
     }
 
     [Fact]
+    public void ValueAlong_IsTheAxisValue_EvenWithNoNumber()
+    {
+        var trace = new TableTrace(3, 2, Load, Speed, null, "");
+        LiveValue load = Value("P1", "g/rev", null);
+
+        Assert.Same(load, trace.ValueAlongX([Value("P9", "C", 80), load]));
+        Assert.Null(trace.ValueAlongY([load]));
+
+        // With fixed labels, no value could place the car.
+        var withLabels = new TableTrace(3, 1, Load with { Labels = [] }, y: null, null, "");
+        Assert.Null(withLabels.ValueAlongX([load]));
+        Assert.Null(withLabels.ValueAlongY([load]));
+
+        // One cell long, the car is always in it, whatever the value.
+        var oneCell = new TableTrace(1, 1, Load with { Labels = [1.0] }, y: null, null, "");
+        Assert.Null(oneCell.ValueAlongX([load]));
+    }
+
+    [Fact]
+    public void AValueThatCouldBeSeveralParameters_IsFollowedAsAnyOfThem()
+    {
+        LiveValue unsure = Value("P7", "g/rev", 1.5) with { OtherIds = ["P1", "P8"] };
+
+        var trace = new TableTrace(3, 1, Load, y: null, null, ""); // follows P1
+        Assert.Equal(new TracePoint(2, 0, 2, 0), trace.Add([unsure]));
+        Assert.True(trace.Follows([unsure], 0));
+
+        // Its units must still be the table's.
+        Assert.Null(trace.Add([unsure with { Units = "%" }]));
+
+        var another = new TableTrace(3, 1, Load with { LogParam = "P2" }, y: null, null, "");
+        Assert.Null(another.Add([unsure]));
+    }
+
+    [Fact]
     public void CanPlaceAlong_AnAxisOneCellLong_IsAlwaysTrue_AndFixedLabelsNever()
     {
         var fixedLabels = new TracedAxis("P1", "Load", "g/rev", []);

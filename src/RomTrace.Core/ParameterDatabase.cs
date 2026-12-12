@@ -77,30 +77,6 @@ public static class ParameterDatabase
     }
 
     /// <summary>
-    /// Every parameter's ID by its name, e.g. "Engine Speed" to "P8", whatever the ECU. A log
-    /// file names its columns, so this tells which parameter each one is. Capitals don't
-    /// matter. If two parameters have the same name, the first one counts.
-    /// </summary>
-    public static Dictionary<string, string> LoadIdsByName(string definitionsPath)
-    {
-        ProtocolEntry ssm = ReadSsmProtocol(definitionsPath);
-        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (ParameterEntry parameter in ssm.Parameters ?? [])
-        {
-            ids.TryAdd(parameter.Name ?? parameter.Id, parameter.Id);
-        }
-        foreach (EcuParamEntry parameter in ssm.EcuParams ?? [])
-        {
-            ids.TryAdd(parameter.Name ?? parameter.Id, parameter.Id);
-        }
-        foreach (SwitchEntry s in ssm.Switches ?? [])
-        {
-            ids.TryAdd(s.Name ?? s.Id, s.Id);
-        }
-        return ids;
-    }
-
-    /// <summary>
     /// Every value that can be logged from some ECU, in each of its units, whatever the ECU.
     /// Values worked out from others aren't in it, as they can't be logged. Entries with no ID,
     /// which only a file with a mistake in it has, are left out too.

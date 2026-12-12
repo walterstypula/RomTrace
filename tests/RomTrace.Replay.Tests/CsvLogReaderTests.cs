@@ -1,3 +1,4 @@
+using RomTrace.Core;
 using RomTrace.Trace;
 
 namespace RomTrace.Replay.Tests;
@@ -5,15 +6,20 @@ namespace RomTrace.Replay.Tests;
 public sealed class CsvLogReaderTests
 {
     // Made-up parameters, as logger.json would name them.
-    private static readonly Dictionary<string, string> Ids = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Engine Speed"] = "P8",
-        ["Engine Load"] = "P2",
-    };
+    private static readonly List<LoggableValue> Known =
+    [
+        new("P8", "Engine Speed", "rpm"),
+        new("P2", "Engine Load", "g/rev"),
+        // Two values of one name, told apart by their units, except in psi.
+        new("P20", "Made Up Boost", "bar"),
+        new("P20", "Made Up Boost", "psi"),
+        new("E21", "Made Up Boost", "kPa"),
+        new("E21", "Made Up Boost", "psi"),
+    ];
 
     private static LoggedRun Read(string text)
     {
-        return CsvLogReader.Read("test.csv", new StringReader(text), Ids);
+        return CsvLogReader.Read("test.csv", new StringReader(text), Known);
     }
 
     [Fact]
@@ -35,6 +41,37 @@ public sealed class CsvLogReaderTests
 
         // An empty field is no value.
         Assert.Equal(new LiveValue("P2", "Engine Load", "g/rev", "", null), run.Rows[1][1]);
+    }
+
+    // Reads a log with one column of this heading, and returns its only value.
+    private static LiveValue ReadColumn(string heading)
+    {
+        LoggedRun run = Read($"Time,Elapsed (ms),{heading}\n2026-10-29 10:15:00.000,0,1\n");
+        return Assert.Single(Assert.Single(run.Rows));
+    }
+
+    [Theory]
+    [InlineData("Made Up Boost (bar)", "P20")]
+    [InlineData("Made Up Boost (kPa)", "E21")]
+    [InlineData("made up boost (KPA)", "E21")] // capitals don't matter
+    [InlineData("Engine Speed (1/min)", "P8")] // an old log, with the units written another way
+    public void Read_FindsTheParameter_ByNameAndUnits(string heading, string id)
+    {
+        LiveValue value = ReadColumn(heading);
+
+        Assert.Equal(id, value.Id);
+        Assert.Empty(value.OtherIds);
+    }
+
+    [Theory]
+    [InlineData("Made Up Boost (psi)")]  // both are logged in psi
+    [InlineData("Made Up Boost (inHg)")] // neither is, so the units don't help
+    public void Read_AColumnThatCouldBeEitherOfTwoParameters_HasBothIds(string heading)
+    {
+        LiveValue value = ReadColumn(heading);
+
+        Assert.Equal("P20", value.Id);
+        Assert.Equal(["E21"], value.OtherIds);
     }
 
     [Fact]

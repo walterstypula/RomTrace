@@ -274,10 +274,12 @@ The logs are listed newest first, with when each was written, how long it runs a
 is; one too big to replay is greyed out. Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
 marks have all of them. Along the bottom are play and pause, the speed (half speed to 8
 times), and a slider to jump to any place in the log. **Back to live values** stops
-replaying. Old logs work too: RomTrace finds each column's parameter by its name in
-logger.json. Up to 10 MB of logs (about 45 minutes) can be replayed at once. While
-replaying, the heat map and knock marks are just the logs, so there's no **Reset heat map
-and knocks**. A knock in a replayed log says which log and how far in.
+replaying. Old logs work too: RomTrace finds each column's parameter by its name and units in
+logger.json. When logger.json has more than one that fits, the log can't say which it was. The
+table then takes the column as the one it follows, and a line above it says so. Up to 10 MB of
+logs (about 45 minutes) can be replayed at once. While replaying, the heat map and knock marks
+are just the logs, so there's no **Reset heat map and knocks**. A knock in a replayed log says
+which log and how far in.
 
 **Compare with...** opens a second ROM beside the open one. It's only read, never changed.
 It shows whether its ECU is 16-bit or 32-bit too.

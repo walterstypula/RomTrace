@@ -212,15 +212,4 @@ public class ParameterTests
             File.Delete(path);
         }
     }
-
-    [Fact]
-    public void LoadIdsByName_KnowsEveryParameter_WhateverTheEcu()
-    {
-        Dictionary<string, string> ids = ParameterDatabase.LoadIdsByName(DefinitionsPath);
-
-        Assert.Equal("P103", ids["Test Speed"]);
-        Assert.Equal("P103", ids["test speed"]); // capitals don't matter
-        Assert.Equal("E101", ids["Test Float Value"]);
-        Assert.Equal("S101", ids["Test Switch"]);
-    }
 }

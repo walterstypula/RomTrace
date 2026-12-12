@@ -126,7 +126,42 @@ public sealed class FollowNoteSessionTests : IDisposable
 
         _session.ShowLiveValues([Speed, new LiveValue("P1", "Engine Load", "g/rev", "", null)]);
 
-        Assert.Equal(CantFollow("Engine Load (g/rev) isn't being read, or has no value right now."), LastTrace.XFollowNote);
+        Assert.Equal(CantFollow("Engine Load (g/rev) has no value right now."), LastTrace.XFollowNote);
+    }
+
+    [Fact]
+    public async Task ADeviceValueWithNoNumber_IsSaidToHaveNone_NotToBeMissing()
+    {
+        // logger.json has no value of the axis's name: only the device does.
+        WriteLoggerFile(nameOfP1: "Made Up Load");
+        await OpenAsync("Sample Advance");
+        LiveValue noNumber = DeviceLoad with { Text = "", Number = null };
+
+        _session.ShowLiveValues([Speed, noNumber]);
+        Assert.Equal(CantFollow("Engine Load (g/rev) has no value right now."), LastTrace.XFollowNote);
+
+        _session.UseReplayedLogs([new LogRows("drive.csv", [TimeSpan.Zero], [[Speed, noNumber]])]);
+        _session.ShowReplayedValues([Speed, noNumber]);
+        Assert.Equal(CantFollow("Engine Load (g/rev) has no value here."), LastTrace.XFollowNote);
+        Assert.Null(LastTrace.YFollowNote);
+    }
+
+    [Fact]
+    public async Task AReplayedValueThatCouldBeAnother_PlacesTheCar_AndSaysSo()
+    {
+        WriteLoggerFile(nameOfP1: "Engine Load");
+        await OpenAsync("Sample Timing"); // its load axis is P1
+        var load = new LiveValue("P7", "Engine Load", "g/rev", "0.5", 0.5) { OtherIds = ["P1"] };
+
+        _session.UseReplayedLogs([new LogRows("drive.csv", [TimeSpan.Zero], [[Speed, load]])]);
+        _session.ShowReplayedValues([Speed, load]);
+
+        Assert.NotNull(LastTrace.Position);
+        Assert.Equal(1, LastTrace.Hits.Sum());
+        Assert.NotNull(LastTrace.XFollowNote);
+        Assert.True(LastTrace.XFollowNote.CanFollow);
+        Assert.Contains("the table takes it as P1", LastTrace.XFollowNote.Text);
+        Assert.Null(LastTrace.YFollowNote);
     }
 
     [Fact]
@@ -155,12 +190,12 @@ public sealed class FollowNoteSessionTests : IDisposable
 
         _session.ShowLiveValues([Speed]);
         Assert.Null(LastTrace.Position);
-        Assert.Equal(CantFollow("Engine Load (g/rev) isn't being read, or has no value right now."), LastTrace.XFollowNote);
+        Assert.Equal(CantFollow("Engine Load (g/rev) isn't being read."), LastTrace.XFollowNote);
         Assert.Null(LastTrace.YFollowNote);
 
         _session.UseReplayedLogs([new LogRows("drive.csv", [TimeSpan.Zero], [[Speed]])]);
         _session.ShowReplayedValues([Speed]);
-        Assert.Equal(CantFollow("Engine Load (g/rev) isn't in this log, or has no value here."), LastTrace.XFollowNote);
+        Assert.Equal(CantFollow("Engine Load (g/rev) isn't in this log."), LastTrace.XFollowNote);
         Assert.Null(LastTrace.YFollowNote);
     }
 
@@ -204,7 +239,7 @@ public sealed class FollowNoteSessionTests : IDisposable
 
         Assert.Null(LastTable.XFollowNote);
         _session.ShowLiveValues([Speed]);
-        Assert.Equal(CantFollow("Engine Load (g/rev) isn't being read, or has no value right now."), LastTrace.XFollowNote);
+        Assert.Equal(CantFollow("Engine Load (g/rev) isn't being read."), LastTrace.XFollowNote);
     }
 
     [Fact]
@@ -221,6 +256,6 @@ public sealed class FollowNoteSessionTests : IDisposable
 
         JsonElement trace = JsonSerializer.SerializeToElement(LastTrace, JsonSerializerOptions.Web);
         Assert.Equal(NoLoadLogged, trace.GetProperty("xFollowNote").GetProperty("text").GetString());
-        Assert.Equal("Engine Speed (rpm) isn't being read, or has no value right now.", trace.GetProperty("yFollowNote").GetProperty("text").GetString());
+        Assert.Equal("Engine Speed (rpm) isn't being read.", trace.GetProperty("yFollowNote").GetProperty("text").GetString());
     }
 }

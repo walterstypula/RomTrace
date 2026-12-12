@@ -318,7 +318,7 @@ public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string
 /// <summary>
 /// Something to tell the user about following the car along an axis.
 /// </summary>
-/// <param name="Text">one sentence, e.g. "Engine Load (g/rev) isn't being read, or has no value right now."</param>
+/// <param name="Text">one sentence, e.g. "Engine Load (g/rev) isn't being read."</param>
 /// <param name="CanFollow">false when it says why the car can't be followed; true when it can be, and this is only something to know</param>
 public sealed record FollowNote(string Text, bool CanFollow);
 
@@ -330,8 +330,9 @@ public sealed record FollowNote(string Text, bool CanFollow);
 /// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
 /// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
 /// <param name="XFollowNote">
-/// why the row can't place the car across the table; null when it can. In a message sent without
-/// a row, it's what was said about the axis when the table was shown.
+/// why the row can't place the car across the table, or something to know when it can; null for
+/// nothing to say. In a message sent without a row, it's what was said about the axis when the
+/// table was shown.
 /// </param>
 /// <param name="YFollowNote">the same for the axis down the side</param>
 public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values,

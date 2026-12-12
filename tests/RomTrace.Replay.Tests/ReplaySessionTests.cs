@@ -16,10 +16,15 @@ public sealed class ReplaySessionTests : IDisposable
 
     public ReplaySessionTests()
     {
-        // A made-up logger.json with one parameter.
+        // A made-up logger.json with one parameter, after a mistake: one with no ID and no name.
         string definitions = Path.Combine(_folder, "logger.json");
-        File.WriteAllText(definitions,
-            "{ \"formatVersion\": 1, \"protocols\": [ { \"id\": \"SSM\", \"parameters\": [ { \"id\": \"P8\", \"name\": \"Engine Speed\" } ] } ] }");
+        File.WriteAllText(definitions, """
+            { "formatVersion": 1, "protocols": [ { "id": "SSM", "parameters": [
+              { "ecuByteIndex": 9, "ecuBit": 3, "addresses": ["0x000101"], "conversions": [ { "units": "%" } ] },
+              { "id": "P8", "name": "Engine Speed", "ecuByteIndex": 9, "ecuBit": 2, "addresses": ["0x000102"],
+                "conversions": [ { "units": "rpm" } ] }
+            ] } ] }
+            """);
 
         WriteLog("first.csv", 1000, 2000, 3000);
         WriteLog("second.csv", 4000, 5000);
@@ -121,6 +126,15 @@ public sealed class ReplaySessionTests : IDisposable
         LogFolderEntry huge = LastState.LogFiles.Single(log => log.Name == "huge.csv");
         Assert.True(huge.TooBig);
         Assert.Null(huge.LengthMs);
+    }
+
+    [Fact]
+    public async Task Open_GivesEachValueItsParameter_ThoughLoggerJsonHasAnEntryWithNoIdOrName()
+    {
+        await _session.RunAsync(new ReplayCommand("replay.open", Files: ["first.csv"]));
+
+        Assert.Empty(_sent.OfType<ReplayErrorMessage>());
+        Assert.Equal("P8", _rowsReplayed.Last()[0].Id);
     }
 
     [Fact]

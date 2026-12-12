@@ -8,7 +8,8 @@
 // position is { x, y, column, row }, or null when the row doesn't say where the car is. x and y
 // are places counted in cells: 1.5 is halfway between the second column and the third. column
 // and row are the nearest cell. hits counts the rows that fell in each cell, row by row like
-// the cells. values are { id, name, units, text, number }, the table's axes first.
+// the cells. values are { id, name, units, text, number, otherIds }, the table's axes first.
+// otherIds are the other values a log's column could be, when its name and units don't settle it.
 // xFollowNote and yFollowNote are what there is to say about following the car along each axis:
 // { text, canFollow }, or null for nothing. canFollow is false when text says why it can't be.
 //
@@ -281,12 +282,14 @@ function valuesFollowedByAxes(values) {
   return followed;
 }
 
-// The one value an axis with an id follows: the first with that id, in units the table accepts.
+// The one value an axis with an id follows: the first with that id, or that could be the value
+// with that id, in units the table accepts.
 // The same value can be logged in other units too, and those tiles aren't marked. Null when
 // none match.
 function valueFollowedById(axis, values) {
   for (const value of values) {
-    if (value.id === axis.id && isSameUnits(axis.units ?? "", value.units ?? "")) return value;
+    const couldBeIt = value.id === axis.id || value.otherIds.includes(axis.id);
+    if (couldBeIt && isSameUnits(axis.units ?? "", value.units ?? "")) return value;
   }
   return null;
 }

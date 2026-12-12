@@ -216,7 +216,18 @@ user.
   is wrong; and what RomTrace says about its checksums is true.
 - Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
 
+### Two logged values with one name and units, as knock values
+
+When a log has two columns with the same name and units, and both are knock values, each is
+compared with the other, which can show knocks that didn't happen. Knock values are told apart
+by ID, name and units, and these have all three the same.
+
+## Done
+
 ### Small gaps in saying why a table can't follow the car
+
+Done 2026-12-12. A log's column is matched by name and units. If it could still be more than one
+value, the table follows it and says so. Not yet tried in a browser.
 
 - A device value with the axis's name but no number yet: the table still says no logged value
   has that name, though its tile is there. It should say the value has no number.
@@ -225,8 +236,6 @@ user.
   isn't in the log when it is.
 - Opening a log fails when logger.json has an entry with neither an ID nor a name
   (`ParameterDatabase.LoadIdsByName`). The entry should be left out, as it is for the notes.
-
-## Done
 
 ### Say why a table can't follow the car, on the table itself
 

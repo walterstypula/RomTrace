@@ -131,7 +131,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             }
             TableTrace trace = _traced.Trace;
             TracePoint? point = trace.Add(row);
-            FollowNotes notes = NotesForRow(_traced, row, "isn't being read, or has no value right now.");
+            FollowNotes notes = NotesForRow(_traced, row, replayed: false);
             // The hits are copied: the next row changes them while this message waits to be sent.
             message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
             if (heardKnock)
@@ -174,7 +174,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             }
             TableTrace trace = _traced.Trace;
             TracePoint? point = trace.Locate(row);
-            FollowNotes notes = NotesForRow(_traced, row, "isn't in this log, or has no value here.");
+            FollowNotes notes = NotesForRow(_traced, row, replayed: true);
             message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
         }
         send(message);
@@ -257,20 +257,19 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         return _liveKnocks.Add(row, when, knockSettings());
     }
 
-    // What to say about each axis after a row of values: nothing when the row places the car
-    // along it, else why it doesn't. Only called while holding _lock.
-    private static FollowNotes NotesForRow(TracedTable traced, IReadOnlyList<LiveValue> row, string whyNotInRow)
+    // What to say about each axis after a row of values: why the row doesn't place the car along
+    // it, or anything to know when it does. Only called while holding _lock.
+    private static FollowNotes NotesForRow(TracedTable traced, IReadOnlyList<LiveValue> row, bool replayed)
     {
-        FollowNote? x = null;
-        if (!traced.Trace.CanPlaceAlongX(row))
-        {
-            x = AxisFollowing.NoteForRow(traced.X, traced.Notes.X, whyNotInRow);
-        }
-        FollowNote? y = null;
-        if (!traced.Trace.CanPlaceAlongY(row))
-        {
-            y = AxisFollowing.NoteForRow(traced.Y, traced.Notes.Y, whyNotInRow);
-        }
+        LiveValue? xValue = traced.Trace.ValueAlongX(row);
+        FollowNote? x = traced.Trace.CanPlaceAlongX(row)
+            ? AxisFollowing.NoteWhenPlaced(traced.X, xValue)
+            : AxisFollowing.NoteForRow(traced.X, traced.Notes.X, xValue, replayed);
+
+        LiveValue? yValue = traced.Trace.ValueAlongY(row);
+        FollowNote? y = traced.Trace.CanPlaceAlongY(row)
+            ? AxisFollowing.NoteWhenPlaced(traced.Y, yValue)
+            : AxisFollowing.NoteForRow(traced.Y, traced.Notes.Y, yValue, replayed);
         return new FollowNotes(x, y);
     }
 

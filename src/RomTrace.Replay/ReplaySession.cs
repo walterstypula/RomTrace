@@ -245,14 +245,14 @@ public sealed class ReplaySession : IDisposable
         }
         string definitionsPath = _definitionsPath()
             ?? throw new InvalidOperationException("RomTrace needs logger.json to tell which value is which in a log. Set its folder in Settings.");
-        Dictionary<string, string> ids = ParameterDatabase.LoadIdsByName(definitionsPath);
+        List<LoggableValue> known = ParameterDatabase.LoadLoggableValues(definitionsPath);
 
         CheckSizeOf(files);
 
         var runs = new List<LoggedRun>();
         foreach (string file in files)
         {
-            runs.Add(ReadLog(file, ids));
+            runs.Add(ReadLog(file, known));
         }
 
         StopTicking();
@@ -287,7 +287,7 @@ public sealed class ReplaySession : IDisposable
     private void Analyze(string file)
     {
         CheckSizeOf([file]);
-        LoggedRun run = ReadLog(file, new Dictionary<string, string>(), keepTexts: false);
+        LoggedRun run = ReadLog(file, known: [], keepTexts: false);
         Post(LogAnalyzer.Analyze(run, _knockSettings()));
         ListLogFiles(); // a log may have been written meanwhile
     }
@@ -316,12 +316,12 @@ public sealed class ReplaySession : IDisposable
         return Path.Combine(_logFolder(), file);
     }
 
-    private LoggedRun ReadLog(string file, IReadOnlyDictionary<string, string> ids, bool keepTexts = true)
+    private LoggedRun ReadLog(string file, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
     {
         // The log being written now can be replayed too, so the file is shared with the writer.
         using var stream = new FileStream(LogPath(file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream);
-        return CsvLogReader.Read(file, reader, ids, keepTexts);
+        return CsvLogReader.Read(file, reader, known, keepTexts);
     }
 
     private void Close()
