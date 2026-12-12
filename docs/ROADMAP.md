@@ -29,7 +29,69 @@ file formats, threads, and risks.
 
 ## Planned
 
+### Try the file windows on a real Mac and a real Linux desktop
+
+**The problem.** The macOS and Linux Open, Save and folder windows were built and committed
+(2026-11-14), but have only been tested in code, never on a real Mac or a real Linux desktop.
+Someone opening or saving a ROM there must get the computer's own window, or a plain way to
+type the path.
+
+**Done means.**
+- On a real Mac, from a release package: **Open ROM...**, **Save as...**, **Compare with...**
+  and **Browse...** in Settings each show the Mac's own window, and what's picked is used.
+- On Ubuntu with GNOME, from the Linux release package: the same, through the desktop's own
+  windows.
+- Cancelling a window leaves everything as it was, with no error.
+- Saving over a file that's there: if the window asks to replace it, RomTrace still doesn't
+  overwrite it, and says so.
+- Started over SSH, or on Linux with no desktop or no file chooser portal, RomTrace asks for
+  the path to be typed, and its application log says why.
+- What was found (which systems and versions were tried) is noted in this entry; anything
+  that doesn't work becomes a fix.
+
+**Left out.** Other Linux desktops, like KDE; the other kind of Mac (Intel or Apple Silicon)
+from the one the user has.
+
+**Questions.**
+1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
+   you have) and one Linux desktop, Ubuntu with GNOME being the most common.
+   **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
+
+## Later
+
+Smaller steps and ideas that came out of finished work. Not started.
+
+### Finish checking saving against real ROMs
+
+**The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
+user.
+
+**Done means.**
+- A table changed in RomRaider and saved, with a `.change.json` beside it, matches RomTrace's
+  save of the same change byte for byte.
+- A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
+  is wrong; and what RomTrace says about its checksums is true.
+- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
+
+### Two logged values with one name and units, as knock values
+
+When a log has two columns with the same name and units, and both are knock values, each is
+compared with the other, which can show knocks that didn't happen. Knock values are told apart
+by ID, name and units, and these have all three the same.
+
+### Say which table an undo changed
+
+Undo is the ROM's, so with several tables open it can change one whose tab is behind, while the
+status only says "Undone." It should name the table. The undo history only knows which bytes
+changed, so it would have to keep the table with each change.
+
+## Done
+
 ### Several tables open at once, in tabs
+
+Done 2026-12-12. The C# side has tests; the page was read through, but not yet tried in a browser.
+Renaming an open combined table starts its heat map again and loses the place in it. A value two
+tabs follow in different units is ticked as the last one opened wants.
 
 **The problem.** Today one table is open at a time. Tuning means moving between fuel, timing
 and boost tables, and each move loses where you were. The user asks to open several at once;
@@ -171,58 +233,6 @@ a list to try by hand (places, typing while the other page changes tab, a narrow
 that file is committed. 3. Ticking per table. 4. `RomSession`, the messages and the README's
 list of them. 5. The tab row. 6. The places. Each has its tests, and 5 and 6 the README for
 users. Don't release between 4 and 5: tabs would pile up with no way to close them.
-
-### Try the file windows on a real Mac and a real Linux desktop
-
-**The problem.** The macOS and Linux Open, Save and folder windows were built and committed
-(2026-11-14), but have only been tested in code, never on a real Mac or a real Linux desktop.
-Someone opening or saving a ROM there must get the computer's own window, or a plain way to
-type the path.
-
-**Done means.**
-- On a real Mac, from a release package: **Open ROM...**, **Save as...**, **Compare with...**
-  and **Browse...** in Settings each show the Mac's own window, and what's picked is used.
-- On Ubuntu with GNOME, from the Linux release package: the same, through the desktop's own
-  windows.
-- Cancelling a window leaves everything as it was, with no error.
-- Saving over a file that's there: if the window asks to replace it, RomTrace still doesn't
-  overwrite it, and says so.
-- Started over SSH, or on Linux with no desktop or no file chooser portal, RomTrace asks for
-  the path to be typed, and its application log says why.
-- What was found (which systems and versions were tried) is noted in this entry; anything
-  that doesn't work becomes a fix.
-
-**Left out.** Other Linux desktops, like KDE; the other kind of Mac (Intel or Apple Silicon)
-from the one the user has.
-
-**Questions.**
-1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
-   you have) and one Linux desktop, Ubuntu with GNOME being the most common.
-   **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
-
-## Later
-
-Smaller steps and ideas that came out of finished work. Not started.
-
-### Finish checking saving against real ROMs
-
-**The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
-user.
-
-**Done means.**
-- A table changed in RomRaider and saved, with a `.change.json` beside it, matches RomTrace's
-  save of the same change byte for byte.
-- A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
-  is wrong; and what RomTrace says about its checksums is true.
-- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
-
-### Two logged values with one name and units, as knock values
-
-When a log has two columns with the same name and units, and both are knock values, each is
-compared with the other, which can show knocks that didn't happen. Knock values are told apart
-by ID, name and units, and these have all three the same.
-
-## Done
 
 ### Small gaps in saying why a table can't follow the car
 
