@@ -44,9 +44,7 @@ export function renderRomState(state) {
 
   $("romBadge").textContent = rom ? `${rom.xmlId} · ${carAndKind(rom)}` : "No ROM open";
   $("romBadge").classList.toggle("ok", rom !== null);
-  $("romInfo").textContent = rom
-    ? `${rom.path}${rom.unsaved ? " (unsaved changes)" : ""}. Definition: ${describeDefinition(rom)}. ${rom.checksums}`
-    : "";
+  $("romInfo").textContent = rom ? describeRom(rom) : "";
 
   $("romOpen").disabled = !idle;
   $("romUndo").disabled = !idle || !state.canUndo;
@@ -73,6 +71,16 @@ export function renderRomState(state) {
   builderSeesRomState(state);
 
   $("romStatus").textContent = state.status;
+}
+
+// The ROM's file, its definition and checksums. While the setting to ignore a definition's limits
+// is on, it says so on every ROM, so a tuner moving on to the next car's ROM sees it's still on.
+function describeRom(rom) {
+  let text = `${rom.path}${rom.unsaved ? " (unsaved changes)" : ""}. Definition: ${describeDefinition(rom)}. ${rom.checksums}`;
+  if (rom.limitsIgnored) {
+    text += " The definition's min and max are being ignored (Settings).";
+  }
+  return text;
 }
 
 // The car, then whether its ECU is 16-bit or 32-bit, as the definition says. Some definitions

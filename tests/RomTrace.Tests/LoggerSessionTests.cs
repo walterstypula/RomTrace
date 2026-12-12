@@ -647,6 +647,19 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveSettings_KeepsIgnoreDefinitionLimits_AndSendsItToThePage()
+    {
+        using LoggerSession session = CreateSession();
+        var settings = new AppSettings { LogFolder = _folder, IgnoreDefinitionLimits = true };
+
+        await session.RunAsync(new Command("saveSettings", Settings: settings));
+
+        Assert.True(AppSettings.Load(SettingsPath).IgnoreDefinitionLimits);
+        Assert.True(LastState().Settings.IgnoreDefinitionLimits);
+        Assert.True(session.Settings.IgnoreDefinitionLimits);
+    }
+
+    [Fact]
     public async Task SaveSettings_KeepsTheKnockValues_AndSaysTheyChanged()
     {
         using LoggerSession session = CreateSession();

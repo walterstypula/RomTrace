@@ -10,13 +10,15 @@ namespace RomTrace.RomEditor;
 /// <param name="LeftOut">pasted values that were past the table's edge</param>
 /// <param name="Unreachable">cells left as they were, because they're shown at their value times less than 0.1</param>
 /// <param name="NotKeptInsideLimits">cells left as they were, because no number the ROM can store there is inside the definition's min and max</param>
-public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0, int Unreachable = 0, int NotKeptInsideLimits = 0);
+/// <param name="PastLimits">cells changed to a value past the definition's min or max, when its limits were being ignored</param>
+public sealed record EditResult(int Changed, int Clamped = 0, int LeftOut = 0, int Unreachable = 0, int NotKeptInsideLimits = 0, int PastLimits = 0);
 
 /// <summary>
 /// The byte edits a change would make, one per value that changes, how many values didn't fit,
-/// how many couldn't be reached at all, and how many couldn't be kept inside the limits.
+/// how many couldn't be reached at all, how many couldn't be kept inside the limits, and, when
+/// the limits weren't kept to, how many values changed end up past them.
 /// </summary>
-internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped, int Unreachable = 0, int NotKeptInsideLimits = 0);
+internal sealed record PlannedChange(List<ByteEdit> Edits, int Clamped, int Unreachable = 0, int NotKeptInsideLimits = 0, int PastLimits = 0);
 
 /// <summary>
 /// How a value is shown in a table made of several tables put together: value × Factor + Added.
@@ -38,7 +40,8 @@ public sealed record FactorAndAdded(double Factor, double Added)
 /// A value is turned back into a stored number with the scaling's to_byte formula, then
 /// rounded to what the storage type holds. So the value that ends up in the table can differ a
 /// little from the one typed: it's the nearest one the ROM can store. A value past the
-/// smallest or largest the definition allows is kept at that limit, the same way. A cell that
+/// smallest or largest the definition allows is kept at that limit, the same way, unless the
+/// edit is given <c>ignoreLimits</c> because the user has said the limits are wrong. A cell that
 /// is already past a limit (as the ROM came) can stay there: an edit can leave it as it is or
 /// move it back inwards, but never further out.
 ///
@@ -57,18 +60,21 @@ public static class ValueEditor
     // How far under SmallestFactor a Factor can be and still count as it, for rounding in sums.
     private const double FactorTolerance = 1e-9;
 
-    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
-        Change(rom, values, indexes, (index, current) => value, shownAs: shownAs);
+    public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<FactorAndAdded>? shownAs = null,
+        bool ignoreLimits = false) =>
+        Change(rom, values, indexes, (index, current) => value, shownAs: shownAs, ignoreLimits: ignoreLimits);
 
-    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<FactorAndAdded>? shownAs = null) =>
-        Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs);
+    public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<FactorAndAdded>? shownAs = null,
+        bool ignoreLimits = false) =>
+        Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs, ignoreLimits: ignoreLimits);
 
     /// <summary>
     /// Multiplies by a factor: 1.1 makes values 10% bigger, 0.9 makes them 10% smaller, and 1
     /// leaves them as they are. Zero and minus factors are taken, as any value can be set; the
     /// result is clamped to what the ROM can store, as for every edit.
     /// </summary>
-    public static EditResult MultiplyBy(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double factor, IReadOnlyList<FactorAndAdded>? shownAs = null)
+    public static EditResult MultiplyBy(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double factor, IReadOnlyList<FactorAndAdded>? shownAs = null,
+        bool ignoreLimits = false)
     {
         // Not a number, or infinity, would leave every value at nothing, or at the ends of what
         // it can hold.
@@ -76,17 +82,18 @@ public static class ValueEditor
         {
             throw new ArgumentException("Multiply by a number, like 1.1 for 10% more.");
         }
-        return Change(rom, values, indexes, (index, current) => current * factor, shownAs: shownAs);
+        return Change(rom, values, indexes, (index, current) => current * factor, shownAs: shownAs, ignoreLimits: ignoreLimits);
     }
 
     /// <summary>
     /// Moves values up (positive <paramref name="steps"/>) or down by the scaling's fine
     /// increment, or its coarse one.
     /// </summary>
-    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<FactorAndAdded>? shownAs = null)
+    public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<FactorAndAdded>? shownAs = null,
+        bool ignoreLimits = false)
     {
         double increment = coarse ? values.Scaling.CoarseIncrement : values.Scaling.FineIncrement;
-        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), shownAs: shownAs);
+        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), shownAs: shownAs, ignoreLimits: ignoreLimits);
     }
 
     /// <summary>
@@ -97,7 +104,7 @@ public static class ValueEditor
     /// </summary>
     /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
     public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<FactorAndAdded>? shownAs = null)
+        IReadOnlyList<FactorAndAdded>? shownAs = null, bool ignoreLimits = false)
     {
         CheckIndex(values, firstIndex);
         int height = values.Count / width;
@@ -140,7 +147,7 @@ public static class ValueEditor
             }
         }
 
-        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], shownAs: shownAs);
+        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], shownAs: shownAs, ignoreLimits: ignoreLimits);
         return result with { LeftOut = leftOut };
     }
 
@@ -203,13 +210,17 @@ public static class ValueEditor
     /// where it was, so the step would do nothing.
     /// </param>
     /// <param name="shownAs">how each value is shown, or null (see the class's remarks)</param>
+    /// <param name="ignoreLimits">
+    /// true to leave out the definition's min and max, for definitions whose limits are wrong.
+    /// Values are still kept to what the ROM can store.
+    /// </param>
     private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
-        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null)
+        int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null, bool ignoreLimits = false)
     {
-        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, shownAs);
+        PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, shownAs, applyLimits: !ignoreLimits);
         rom.Apply(planned.Edits);
         return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable,
-            NotKeptInsideLimits: planned.NotKeptInsideLimits);
+            NotKeptInsideLimits: planned.NotKeptInsideLimits, PastLimits: planned.PastLimits);
     }
 
     /// <summary>
@@ -218,8 +229,10 @@ public static class ValueEditor
     /// axes, say) plans each part, then applies all the edits together, as one step for Undo.
     /// </summary>
     /// <param name="applyLimits">
-    /// false to leave out the definition's min and max, for copying values exactly from another
-    /// ROM: a copy must give the same bytes, even where they're past the limits
+    /// false to leave out the definition's min and max: for copying values exactly from another
+    /// ROM, as a copy must give the same bytes even where they're past the limits, or when the
+    /// user has chosen to ignore limits that are wrong. Then the cells changed whose new value
+    /// is past a limit are counted, so the user can be told.
     /// </param>
     internal static PlannedChange Plan(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
         int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null, bool applyLimits = true)
@@ -233,6 +246,7 @@ public static class ValueEditor
         int clamped = 0;
         int unreachable = 0;
         int notKeptInsideLimits = 0;
+        int pastLimits = 0;
         foreach (int index in indexes.Distinct())
         {
             CheckIndex(values, index);
@@ -313,10 +327,14 @@ public static class ValueEditor
             if (!before.AsSpan().SequenceEqual(after))
             {
                 edits.Add(new ByteEdit(address, before, after));
+                if (!applyLimits && values.Scaling.IsPastLimits(values.Scaling.ToValue(stored)))
+                {
+                    pastLimits++;
+                }
             }
         }
 
-        return new PlannedChange(edits, clamped, unreachable, notKeptInsideLimits);
+        return new PlannedChange(edits, clamped, unreachable, notKeptInsideLimits, pastLimits);
     }
 
     /// <summary>

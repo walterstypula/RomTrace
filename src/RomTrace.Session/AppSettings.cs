@@ -85,6 +85,13 @@ public sealed class AppSettings
     public string Theme { get; set; } = "amber";
 
     /// <summary>
+    /// Let edits on the ROM tab go past the min and max a definition gives, for definitions whose
+    /// limits are wrong. Values are still kept to what the ROM can store. Off by default, as a
+    /// value past the limits may be one the ECU can't use. Kept across restarts.
+    /// </summary>
+    public bool IgnoreDefinitionLimits { get; set; }
+
+    /// <summary>
     /// Offer the simulator's drives ("Simulator: 4th gear pulls" and so on) in the Cable list. On
     /// by default in a Debug build, off in a Release build. Read again on Refresh and Save. Only
     /// in settings.json, not in the Settings window.

@@ -212,11 +212,16 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    A value is stored as a whole number of steps, so it becomes the nearest one the ROM can
    hold, and never goes beyond what it can store, or past the smallest or largest value the
    definition allows when it gives them. A value the ROM already has past those is left as
-   it is until you move it, and never moved further out. Each number is drawn in a colour from blue
-   (the table's lowest) to red (its highest), and each axis the same way. Changed values
-   are bold, with a mark in the corner; hover over one to see what it was. Picked values are
-   shown in plain text, on a coloured background. Each axis has its name and units above it, or
-   beside it for the one down the side. A 2D table is one row, with its axis across the top.
+   it is until you move it, and never moved further out. Some definitions give limits that
+   are wrong; for those, **Ignore the definition's min and max** in Settings lets a value go
+   past them (still never past what the ROM can store). While it's on, the ROM's details say
+   so, and the status after each change says how many values ended up past a limit.
+
+   Each number is drawn in a colour from blue (the table's lowest) to red (its highest), and
+   each axis the same way. Changed values are bold, with a mark in the corner; hover over one
+   to see what it was. Picked values are shown in plain text, on a coloured background. Each
+   axis has its name and units above it, or beside it for the one down the side. A 2D table is
+   one row, with its axis across the top.
    A switch (on or off, or a few choices) is a set of buttons.
 
    **Graphs**, in the **View** menu above the table, draws a line for each row above the
@@ -459,7 +464,8 @@ RomTrace still won't overwrite it, and says so.
 
 ## Settings
 
-The **Settings** button on the left has four sections: Look, Logging, Knock and Folders.
+The **Settings** button on the left has five sections: Look, Logging, Knock, Folders and
+ROM editing.
 **Browse...** picks a folder in the computer's usual window; you can also type one.
 RomTrace saves the settings in
 `.romtrace/settings.json` in your home folder (`C:\Users\<you>` on Windows, `~` on macOS and
@@ -474,6 +480,7 @@ defaults, and keeps a copy of the file as `settings.json.bad` so you can fix it 
 | Device plugin folders   | `C:\Users\<you>\.romtrace\plugins`    | The plugins in all of them are loaded, when RomTrace starts. If two folders have a plugin with the same name, the earlier folder's is used. |
 | ECU definitions folder  | `C:\Users\<you>\.romtrace\ecu`        | The ECU definitions, as RomTrace JSON, RomRaider XML or EcuFlash XML. Its subfolders are looked in too, after it (those you can't read are skipped). At most 5,000 `.json` and `.xml` files. |
 | Fast polling            | On                                    | One request, then the ECU keeps sending fresh values by itself: several times faster than asking for each row. Turn it off if your ECU has trouble with it. |
+| Ignore the definition's min and max | Off                    | For definitions whose limits are wrong: changes on the ROM tab can go past them, but never past what the ROM can store. Nothing stops a value the ECU can't use, so leave it off unless you need it. It stays on until you turn it off, for every ROM. It's read when RomTrace starts and when you save the settings on the page; a change made to `settings.json` by hand while RomTrace runs isn't picked up. |
 
 In `settings.json`, a path can start with `~` for your home folder, or use environment
 variables like `%USERPROFILE%`:
@@ -486,6 +493,7 @@ variables like `%USERPROFILE%`:
   "pluginFolders": [ "~\\.romtrace\\plugins" ],
   "romDefinitionFolder": "~\\.romtrace\\ecu",
   "fastPolling": true,
+  "ignoreDefinitionLimits": false,
   "showSimulator": false,
   "logRawPackets": false,
   "knock": {

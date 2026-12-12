@@ -52,7 +52,8 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
 // so a change in the Settings window counts straight away. The user's own combined tables, if
-// any, are in the configuration folder. Which values say the ECU heard knock are in the settings too.
+// any, are in the configuration folder. Which values say the ECU heard knock, and whether to
+// ignore a definition's min and max, are in the settings too.
 IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
 // The formats of ECU definition file that are read. When a ROM is in files of more than one,
 // the one earlier in the list is used.
@@ -65,7 +66,8 @@ var romSession = new RomSession(
     loggerFactory,
     Path.Combine(AppSettings.ConfigFolder, Recipes.FileName),
     () => session.Settings.Knock,
-    writeDefinitionAsJson: jsonDefinitions.Write);
+    writeDefinitionAsJson: jsonDefinitions.Write,
+    ignoreDefinitionLimits: () => session.Settings.IgnoreDefinitionLimits);
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
 // which in a log.
@@ -93,6 +95,9 @@ session.RowShown += row =>
 replaySession.RowReplayed += romSession.ShowReplayedValues;
 replaySession.LogsChanged += romSession.UseReplayedLogs;
 session.SettingsSaved += romSession.KnockSettingsChanged;
+// Not waited for: it queues behind any ROM command running (an Open window can be up for
+// minutes), and the logger mustn't be held up by that. It never throws.
+session.SettingsSaved += () => _ = romSession.SettingsChangedAsync();
 
 // wwwroot and appsettings.json are found next to RomTrace itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions

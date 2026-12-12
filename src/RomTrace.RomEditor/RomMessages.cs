@@ -122,8 +122,9 @@ public sealed record RomStateMessage(
 /// <param name="SuggestedSavePath">the full path Save As suggests: "&lt;name&gt;-changed.bin", next to it</param>
 /// <param name="EcuKind">"16-bit" or "32-bit", from its definition, or null when the definition doesn't say</param>
 /// <param name="DefinitionFormat">the definition file's format: "RomTrace JSON", "RomRaider" or "EcuFlash"</param>
+/// <param name="LimitsIgnored">the user has chosen to let edits go past the definition's min and max</param>
 public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved,
-    string? EcuKind = null, string? DefinitionFormat = null);
+    string? EcuKind = null, string? DefinitionFormat = null, bool LimitsIgnored = false);
 
 /// <summary>
 /// The ROM opened to compare with.

@@ -115,6 +115,31 @@ public sealed class CombinedTableSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task IgnoringLimits_ChangingIt_GoesPastTheBaseTablesMax_AndSaysSo()
+    {
+        // Sample Timing gets a max of 30 degrees.
+        string definition = Path.Combine(_testRom.DefinitionFolder, "sample.json");
+        string json = File.ReadAllText(definition);
+        string timingScaling = "\"units\": \"degrees\", \"expression\": \"(x*.5)-10\"";
+        Assert.Contains(timingScaling, json);
+        File.WriteAllText(definition, json.Replace(timingScaling, timingScaling + ", \"max\": 30"));
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, recipesPath: _recipesPath,
+            ignoreDefinitionLimits: () => true);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: Path.Combine(_testRom.Folder, "test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Total"));
+
+        // The total of 50 is 48.5 in Sample Timing, with 1.5 added.
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [1], Value: "50", CombinedNumber: CombinedNumber));
+
+        Assert.Null(LastError);
+        Assert.Equal("50.0", LastTable.Cells[1]);
+        Assert.EndsWith(" 1 value is past the definition's min or max.", LastState.Status);
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal("48.5", LastTable.Cells[1]);
+    }
+
+    [Fact]
     public async Task Pasting_GoesToTheBaseTableToo()
     {
         await OpenTotalAsync();

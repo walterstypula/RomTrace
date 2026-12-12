@@ -1925,4 +1925,241 @@ public sealed class RomSessionTests : IDisposable
         bool sameFile = Directory.GetFiles(_testRom.DefinitionFolder, "*.json").Length == 1;
         Assert.StartsWith(sameFile ? "There's already a TEST0001.json" : "Saved the definition as", LastState.Status);
     }
+
+    // Whether the sessions made by SessionThatCanIgnoreLimits ignore the definition's limits,
+    // as the setting would say. A test changes it as the user would in Settings.
+    private bool _ignoreLimits;
+
+    // Gives Sample Timing a max of 30 degrees (its cells are 0 to 25).
+    private void GiveTimingAMaxOf30() =>
+        ReplaceInSample("\"units\": \"degrees\", \"expression\": \"(x*.5)-10\"", "\"units\": \"degrees\", \"expression\": \"(x*.5)-10\", \"min\": 0, \"max\": 30");
+
+    private RomSession SessionThatCanIgnoreLimits(LogLines? log = null)
+    {
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, _dialogs, log,
+            ignoreDefinitionLimits: () => _ignoreLimits);
+        session.Send += _sent.Add;
+        return session;
+    }
+
+    [Fact]
+    public async Task IgnoringLimits_SetPastTheMax_StoresIt_AndTheStatusSaysSo()
+    {
+        GiveTimingAMaxOf30();
+        _ignoreLimits = true;
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+
+        Assert.Null(LastError);
+        Assert.Equal("40.0", LastTable.Cells[0]);
+        Assert.Equal("Changed 1 value. 1 value is past the definition's min or max.", LastState.Status);
+
+        await session.RunAsync(new RomCommand("rom.add", Table: "Sample Timing", Part: "cells", Indexes: [0, 1, 2], Amount: 1, RomNumber: 1));
+        Assert.Equal("Changed 3 values. 1 value is past the definition's min or max.", LastState.Status);
+
+        await session.RunAsync(new RomCommand("rom.add", Table: "Sample Timing", Part: "cells", Indexes: [0, 1], Amount: 30, RomNumber: 1));
+        Assert.Equal("Changed 2 values. 2 values are past the definition's min or max.", LastState.Status);
+    }
+
+    [Fact]
+    public async Task WithoutTheSetting_TheLimitsAreKeptTo()
+    {
+        GiveTimingAMaxOf30();
+        await OpenTimingAsync();
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+
+        Assert.Equal("30.0", LastTable.Cells[0]);
+        Assert.Equal("Changed 1 value. 1 went as far as the ROM can store or the definition allows, and no further.", LastState.Status);
+        Assert.False(LastState.Rom!.LimitsIgnored);
+        Assert.DoesNotContain("being ignored", LastState.Status);
+    }
+
+    [Fact]
+    public async Task WithTheSettingOff_TheLimitsAreKeptTo()
+    {
+        GiveTimingAMaxOf30();
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+
+        Assert.Equal("30.0", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task IgnoringLimits_UndoRedoAndSave_KeepTheValuePastTheMax()
+    {
+        GiveTimingAMaxOf30();
+        _ignoreLimits = true;
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+
+        await session.RunAsync(new RomCommand("rom.undo"));
+        Assert.Equal("0.0", LastTable.Cells[0]);
+        await session.RunAsync(new RomCommand("rom.redo"));
+        Assert.Equal("40.0", LastTable.Cells[0]);
+
+        await session.RunAsync(new RomCommand("rom.saveAs", File: RomPath("past.bin"), RomNumber: 1));
+        Assert.Null(LastError);
+        Assert.False(LastState.Rom!.Unsaved);
+
+        // The saved file holds the value, whatever the setting is when it's opened again.
+        _ignoreLimits = false;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("past.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Equal("40.0", LastTable.Cells[0]);
+    }
+
+    [Fact]
+    public async Task TurningTheSettingOff_LeavesValuesPastTheMaxWhereTheyAre()
+    {
+        GiveTimingAMaxOf30();
+        _ignoreLimits = true;
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+
+        _ignoreLimits = false;
+        await session.SettingsChangedAsync();
+        Assert.Equal("40.0", LastTable.Cells[0]);
+
+        // A new edit of that cell can't go further out.
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "45", RomNumber: 1));
+        Assert.True(double.Parse(LastTable.Cells[0], System.Globalization.CultureInfo.InvariantCulture) <= 40.0);
+    }
+
+    [Fact]
+    public async Task Open_SaysWhenTheLimitsAreBeingIgnored_InTheDetailsTheStatusAndTheLog()
+    {
+        var log = new LogLines();
+        RomSession session = SessionThatCanIgnoreLimits(log);
+
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        Assert.False(LastState.Rom!.LimitsIgnored);
+        Assert.DoesNotContain("being ignored", LastState.Status);
+        Assert.DoesNotContain(log.Lines, line => line.Contains("min and max"));
+
+        _ignoreLimits = true;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        Assert.True(LastState.Rom!.LimitsIgnored);
+        Assert.Contains(" Its definition is sample.json (RomTrace JSON). The definition's min and max are being ignored (Settings).", LastState.Status);
+        Assert.Contains(log.Lines, line => line.Contains("The definition's min and max are ignored for this ROM"));
+        // The ROM's file name is kept out of that line.
+        Assert.DoesNotContain(log.Lines, line => line.Contains("min and max") && line.Contains("test.bin"));
+    }
+
+    [Fact]
+    public async Task IgnoringLimits_AValueTooBigToStore_SaysOnlyWhatTheRomCanStore()
+    {
+        GiveTimingAMaxOf30();
+        _ignoreLimits = true;
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+
+        // One byte holds at most 255, shown as 117.5: the definition's max of 30 isn't what stopped it.
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "1000", RomNumber: 1));
+
+        Assert.Equal("117.5", LastTable.Cells[0]);
+        Assert.Equal("Changed 1 value. 1 went as far as the ROM can store, and no further. 1 value is past the definition's min or max.",
+            LastState.Status);
+    }
+
+    [Fact]
+    public async Task SettingsChanged_SendsTheStateAgain_WithTheSettingAsItIsNow()
+    {
+        GiveTimingAMaxOf30();
+        var log = new LogLines();
+        RomSession session = SessionThatCanIgnoreLimits(log);
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.False(LastState.Rom!.LimitsIgnored);
+
+        _ignoreLimits = true;
+        int statesBefore = _sent.OfType<RomStateMessage>().Count();
+        await session.SettingsChangedAsync();
+
+        Assert.Equal(statesBefore + 1, _sent.OfType<RomStateMessage>().Count());
+        Assert.True(LastState.Rom!.LimitsIgnored);
+        Assert.Equal("The definition's min and max are now ignored (Settings).", LastState.Status);
+        Assert.Contains(log.Lines, line => line.Contains("now ignored"));
+
+        // An edit goes by it straight away, with the ROM still open.
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
+        Assert.Equal("40.0", LastTable.Cells[0]);
+
+        _ignoreLimits = false;
+        await session.SettingsChangedAsync();
+        Assert.False(LastState.Rom!.LimitsIgnored);
+        Assert.Equal("The definition's min and max are kept to again.", LastState.Status);
+        Assert.Contains(log.Lines, line => line.Contains("kept to again"));
+
+        // Saving the settings again without changing this doesn't log it again, or change the status.
+        await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [1], Value: "5", RomNumber: 1));
+        string statusBefore = LastState.Status;
+        int linesBefore = log.Lines.Count;
+        await session.SettingsChangedAsync();
+        Assert.Equal(linesBefore, log.Lines.Count);
+        Assert.Equal(statusBefore, LastState.Status);
+    }
+
+    [Fact]
+    public async Task SettingsChanged_WithNoRomOpen_StillSendsTheState()
+    {
+        RomSession session = SessionThatCanIgnoreLimits();
+
+        await session.SettingsChangedAsync();
+
+        Assert.Null(LastState.Rom);
+        Assert.Null(LastError);
+    }
+
+    [Fact]
+    public async Task SettingsChanged_WhenReadingTheSettingFails_WritesToTheLogAndDoesNotThrow()
+    {
+        var log = new LogLines();
+        bool failNow = false;
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, _dialogs, log,
+            ignoreDefinitionLimits: () => failNow ? throw new InvalidOperationException("settings gone") : false);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        failNow = true;
+        await session.SettingsChangedAsync();
+
+        Assert.Contains(log.Lines, line => line.Contains("Couldn't follow the changed settings"));
+        // The gate was let go: the next command still runs.
+        failNow = false;
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        Assert.Null(LastError);
+    }
+
+    [Fact]
+    public async Task IgnoringLimits_ACopyFromTheCompareRom_SaysWhatItSaidBefore()
+    {
+        // The other ROM's first cell is 1.0, past this max of 0.5.
+        ReplaceInSample("\"units\": \"degrees\", \"expression\": \"(x*.5)-10\"", "\"units\": \"degrees\", \"expression\": \"(x*.5)-10\", \"max\": 0.5");
+        _ignoreLimits = true;
+        byte[] other = TestRom.Bytes();
+        other[0x100] = 22;
+        _testRom.Write("other.bin", other);
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        await session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        await session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Sample Timing", Part: "cells", Indexes: [0, 1]));
+
+        Assert.Null(LastError);
+        Assert.Equal("From other.bin: Changed 1 value.", LastState.Status);
+        Assert.Equal("1.0", LastTable.Cells[0]);
+    }
 }

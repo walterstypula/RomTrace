@@ -570,4 +570,110 @@ public sealed class ValueEditorTests : IDisposable
         Assert.Equal(95, rom.ReadValue(values, 0));
         Assert.Equal(80, rom.ReadValue(values, 1));
     }
+
+    [Fact]
+    public void IgnoringLimits_SetAboveTheMaxOrBelowTheMin_StoresWhatWasTyped_AndCountsIt()
+    {
+        // x*0.5 in a uint8 could go from 0 to 127.5; the definition allows only 2 to 10.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 2, max: 10);
+
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.Set(rom, values, [0], 50, ignoreLimits: true));
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.Set(rom, values, [1], 0.5, ignoreLimits: true));
+
+        Assert.Equal(50, rom.ReadValue(values, 0));
+        Assert.Equal(0.5, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_PastWhatTheStorageCanHold_IsStillClampedToIt()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 2, max: 10);
+
+        EditResult result = ValueEditor.Set(rom, values, [0, 1], 500, ignoreLimits: true);
+
+        Assert.Equal(new EditResult(Changed: 2, Clamped: 2, PastLimits: 2), result);
+        Assert.Equal(255, rom.ReadStored(values, 0));
+        Assert.Equal(127.5, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_OnAFloatTable_KeepsToWhatAFloatCanHold()
+    {
+        StorageType storage = StorageType.Parse("float", "big");
+        var values = new StoredValues(0, 2, storage, new Scaling("AFR", "x", "x", "0.00", 0.1, 1, Min: 10, Max: 14.7));
+        byte[] bytes = new byte[8];
+        storage.ToBytes(12).CopyTo(bytes, 0);
+        storage.ToBytes(12).CopyTo(bytes, 4);
+        var rom = new RomImage("floats.bin", bytes, []);
+
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.Set(rom, values, [0], 20, ignoreLimits: true));
+        Assert.Equal(new EditResult(Changed: 1, Clamped: 1, PastLimits: 1), ValueEditor.Set(rom, values, [1], 1e40, ignoreLimits: true));
+
+        Assert.Equal(20, rom.ReadValue(values, 0));
+        Assert.Equal(float.MaxValue, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_AMinEqualToTheMax_NoLongerHoldsTheValues()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: 4, max: 4, first: 8, second: 8);
+
+        ValueEditor.Set(rom, values, [0], 9, ignoreLimits: true);
+        ValueEditor.Add(rom, values, [1], -3, ignoreLimits: true);
+
+        Assert.Equal(9, rom.ReadValue(values, 0));
+        Assert.Equal(1, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_SteppingAndMultiplying_GoPastTheMax()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 5);
+
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.Step(rom, values, [0], steps: 1, coarse: false, ignoreLimits: true));
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.MultiplyBy(rom, values, [1], 2, ignoreLimits: true));
+
+        Assert.Equal(6, rom.ReadValue(values, 0));
+        Assert.Equal(10, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_APaste_GoesPastTheMax()
+    {
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 5);
+
+        EditResult result = ValueEditor.Paste(rom, values, width: 2, firstIndex: 0, [["8", "3"]], ignoreLimits: true);
+
+        Assert.Equal(new EditResult(Changed: 2, PastLimits: 1), result);
+        Assert.Equal(8, rom.ReadValue(values, 0));
+        Assert.Equal(3, rom.ReadValue(values, 1));
+    }
+
+    [Fact]
+    public void IgnoringLimits_CountsOnlyChangedCellsThatEndUpPastALimit()
+    {
+        // Both start at 5, past the max of 3. One is set to 5 again, so it doesn't change; the
+        // other is set to 2, inside the max.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.5", "x/0.5", min: null, max: 3);
+
+        EditResult unchanged = ValueEditor.Set(rom, values, [0], 5, ignoreLimits: true);
+        EditResult movedInside = ValueEditor.Set(rom, values, [1], 2, ignoreLimits: true);
+
+        Assert.Equal(new EditResult(Changed: 0), unchanged);
+        Assert.Equal(new EditResult(Changed: 1), movedInside);
+    }
+
+    [Fact]
+    public void IgnoringLimits_ACellWhoseLimitsAreCloserThanOneStep_CanStillBeChanged()
+    {
+        // The formula is x*0.35, but stored 10 isn't a number ((x-10)/(x-10) is 0/0 there). No
+        // stored number lands between 10.2 and 10.3 (29 is 10.15, 30 is 10.5), so with the limits
+        // kept to, this cell is left as it was. 7 is stored as 20.
+        (RomImage rom, StoredValues values) = RomWithLimits("x*0.35*(x-10)/(x-10)", "x/0.35", min: 10.2, max: 10.3);
+
+        EditResult result = ValueEditor.Set(rom, values, [0], 7, ignoreLimits: true);
+
+        Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), result);
+        Assert.Equal(20, rom.ReadStored(values, 0));
+    }
 }

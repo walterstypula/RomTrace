@@ -25,6 +25,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.True(settings.FastPolling);
         Assert.Equal("amber", settings.Theme);
         Assert.False(settings.LogRawPackets);
+        Assert.False(settings.IgnoreDefinitionLimits);
     }
 
     [Fact]
@@ -50,6 +51,7 @@ public sealed class AppSettingsTests : IDisposable
             Theme = "rally",
             ShowSimulator = false,
             LogRawPackets = true,
+            IgnoreDefinitionLimits = true,
             Knock = new KnockSettings
             {
                 FallingValues = ["Test Correction"],
@@ -69,6 +71,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal("rally", loaded.Theme);
         Assert.False(loaded.ShowSimulator);
         Assert.True(loaded.LogRawPackets);
+        Assert.True(loaded.IgnoreDefinitionLimits);
         Assert.Equal(saved.Knock.FallingValues, loaded.Knock.FallingValues);
         Assert.Equal(saved.Knock.RisingValues, loaded.Knock.RisingValues);
         Assert.Equal(saved.Knock.DetailValues, loaded.Knock.DetailValues);
@@ -87,6 +90,15 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal("amber", settings.Theme); // and from before themes
         Assert.Equal(new AppSettings().ShowSimulator, settings.ShowSimulator);
         Assert.False(settings.LogRawPackets);
+        Assert.False(settings.IgnoreDefinitionLimits); // and from before limits could be ignored
+    }
+
+    [Fact]
+    public void Save_WritesIgnoreDefinitionLimitsUnderItsName()
+    {
+        new AppSettings { IgnoreDefinitionLimits = true }.Save(SettingsPath);
+
+        Assert.Contains("\"ignoreDefinitionLimits\": true", File.ReadAllText(SettingsPath));
     }
 
     [Theory]

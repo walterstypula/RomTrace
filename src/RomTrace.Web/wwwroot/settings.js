@@ -1,6 +1,6 @@
-// The settings dialog, in four sections: the colour theme, logging, which logged values say the
-// ECU heard knock, and the folders RomTrace finds things in. RomTrace saves them when the user
-// clicks OK.
+// The settings dialog, in five sections: the colour theme, logging, which logged values say the
+// ECU heard knock, the folders RomTrace finds things in, and ROM editing. RomTrace saves them when
+// the user clicks OK.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
@@ -24,6 +24,7 @@ export function openSettings(state) {
   fillFolderList($("pluginFolders"), settings.pluginFolders);
   $("romDefinitionFolder").value = settings.romDefinitionFolder;
   $("fastPolling").checked = settings.fastPolling;
+  $("ignoreDefinitionLimits").checked = settings.ignoreDefinitionLimits;
   fillKnockPresets(state.knockPresets);
   showKnockSettings(settings.knock);
   showWhichKnockPreset(settings.knock);
@@ -69,6 +70,7 @@ export function setUpSettingsDialog() {
         pluginFolders: folderListValues($("pluginFolders")),
         romDefinitionFolder: $("romDefinitionFolder").value.trim(),
         fastPolling: $("fastPolling").checked,
+        ignoreDefinitionLimits: $("ignoreDefinitionLimits").checked,
         knock: knockValuesInBoxes(),
       },
     });

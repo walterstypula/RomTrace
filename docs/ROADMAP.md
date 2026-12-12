@@ -61,23 +61,6 @@ from the one the user has.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### A setting to ignore a definition's limits when they're clearly wrong
-
-**The problem.** A check against real ROMs found that EcuFlash definitions often give min and
-max limits that the stock values fall outside, and a few tables have min equal to max.
-RomTrace never changes those values by itself, and an edit can only move one back inside the
-limits, so a tuner can't enter the value they want.
-
-**Done means.**
-- A setting (off by default) makes RomTrace ignore a definition's min and max limits.
-- With it on, a value is still kept inside what the table's storage type can hold.
-- The ROM's details say when limits are being ignored.
-
-**Left out.** Deciding automatically which limits are wrong, or fixing them per table.
-
-**Questions.** One setting for all tables, or a choice per ROM? Recommendation: one setting
-for all, first.
-
 ### Say why a table can't follow the car, on the table itself
 
 **The problem.** When an EcuFlash table's axis names no logged value that matches, the reason
@@ -109,6 +92,134 @@ user.
 - The heat map's knock list can include a device value that has the axis's name.
 
 ## Done
+
+### A setting to ignore a definition's limits when they're clearly wrong
+
+Done 2026-12-12 (started 2026-12-12). Checked against "Done means", the README and the tests.
+Not yet tried in a browser: the Settings dialog's fifth tab in a narrow window.
+
+**The problem.** A check against real ROMs found that EcuFlash definitions often give min and
+max limits that the stock values fall outside, and a few tables have min equal to max.
+RomTrace never changes those values by itself, and an edit can only move one back inside the
+limits, so a tuner can't enter the value they want.
+
+**Done means.**
+- A setting (off by default) makes RomTrace ignore a definition's min and max limits.
+- With it on, a value is still kept inside what the table's storage type can hold.
+- The ROM's details say when limits are being ignored.
+
+**Left out.** Deciding automatically which limits are wrong, or fixing them per table. Tables
+whose min is more than their max stay left out of the list, with the reason, as today: which
+tables a ROM has never depends on a setting.
+
+**Questions.** One setting for all tables, or a choice per ROM? Recommendation: one setting
+for all, first.
+**Answer:** One setting for all tables, to start with. It's off by default.
+
+**Design.**
+
+*Where limits are kept to today.* Only in `ValueEditor.Plan` (`RomTrace.RomEditor`), through
+`KeepInsideLimits`, for set, add, multiply, step and paste, on plain and combined tables.
+`Plan` already has `applyLimits`, which copying from another ROM sets to false. Separately,
+and always, `StorageType.Fit` rounds and clamps to what the type can hold (whole-number range,
+or the float range), and `Plan` refuses a value whose stored number isn't a number. So keeping
+to the storage type needs nothing new. `TableResolver.CheckLimits` only refuses limits that
+can't be used (min above max, not a number) when the ROM is opened; it doesn't change. The page
+never gets a table's min and max and makes no check of them (the From/To in `romTypedValues.js`
+is RomTrace's own range for typed values like IAM, not a definition's), so the page has no
+check to drop.
+
+*The setting.* `AppSettings.IgnoreDefinitionLimits` (`bool`, default `false`), in
+`settings.json` as `"ignoreDefinitionLimits": false`. A file without it (every one today)
+reads as off; an older RomTrace ignores it. It's in the Settings window, so the page sends it
+with the others in `saveSettings`, and it reaches the page in `state.settings` as every setting
+does. No new message type.
+
+*How the ROM editor learns of it.* `RomSession` gets one more optional constructor argument,
+`Func<bool>? ignoreDefinitionLimits` (null = limits always kept to, so tests and other callers
+are unchanged), and `Program.cs` passes `() => session.Settings.IgnoreDefinitionLimits`, as it
+does for the definition folder and knock settings. It's asked each time it's needed, so a change
+counts from the next edit, with the ROM open:
+- `EditValues` asks once per command and passes it to `ValueEditor.Set`, `Add`, `MultiplyBy`,
+  `Step` and `Paste` as a new optional `bool ignoreLimits = false`, which `Change` hands to
+  `Plan` as `applyLimits: !ignoreLimits`. Switches and copies are unchanged.
+- `BuildState` asks for `OpenRomInfo`'s new `bool LimitsIgnored = false`.
+- So the details change straight away when Settings are saved, `RomSession` gets
+  `public Task SettingsChangedAsync()`: it waits for `_gate`, then `SendState()`. `Program.cs`
+  calls it from `SettingsSaved` without waiting (`_ = romSession.SettingsChangedAsync();`), beside
+  the knock line. It never throws (`SendState` doesn't), and while an Open or Save window holds
+  the gate, it just sends once that's closed.
+
+*What the user sees.*
+- ROM details (`romInfo` in `rom.js`): when `rom.limitsIgnored`, a last sentence: "The
+  definition's min and max are being ignored (Settings)." It's on every ROM opened while the
+  setting is on, so a tuner moving to the next customer's ROM sees it is still on.
+- The status after opening adds the same sentence, and the application log says it on opening
+  and when it changes.
+- After an edit with limits ignored, the status adds "1 value is past the definition's min or
+  max." / "N values are ...": `Plan` counts, when `applyLimits` is false, the cells it changes
+  whose new value `Scaling.IsPastLimits`, into a new `PastLimits` on `PlannedChange` and
+  `EditResult`, and `Describe` adds the sentence. `TableCopier` builds its own `EditResult` and
+  doesn't pass the count on, so copy statuses don't change.
+- The clamp sentence ("went as far as the ROM can store or the definition allows") stays; with
+  limits ignored only the storage reason can apply, and it's still true.
+- Settings window: a fifth section, **ROM editing**, with a switch "Ignore the definition's min
+  and max" and the line "For definitions whose limits are wrong. Values are still kept to what
+  the ROM can store, but nothing stops one the ECU can't use."
+
+*Threads.* Edits run on the command's thread inside `_gate`, and read the setting once there.
+Settings are saved on the logger's command thread, which swaps the whole `AppSettings` object,
+so a read sees the old or the new one, never half of each. `SettingsChangedAsync` only queues
+on `_gate`; it doesn't hold up the logger's thread. A save landing between an edit and its
+state means the state shows the new setting for an edit made with the old; the state that
+`SettingsChangedAsync` sends next is right, and both were true when read.
+
+*Files people keep.* Only `settings.json` gains a field, read with today's defaults rule. No
+definition, ROM, recipe or log format changes. Definitions are never written; **Save as
+JSON...** writes the limits as the definition has them.
+
+*Risks.*
+- *A tuner enters a value the ECU can't use.* Only the storage type is kept to then. Guarded by:
+  off by default, the warning in Settings, the sentence on every ROM's details, the count in
+  the status after each edit, and Undo. Turning it off again doesn't move anything: a cell past
+  a limit can stay or move back in, as for a ROM that came that way.
+- *The default staying off.* `AppSettings` defaults to `false`, a missing key is `false`, and
+  the page must send `ignoreDefinitionLimits` with the others, or every save would turn it off
+  (the safe way to fail, but annoying). A test checks each.
+- *Many cars.* One setting for every ROM: hence the sentence on each ROM's details, not only in
+  Settings.
+
+*Tests.*
+- `AppSettingsTests`: default off; a file without the key reads off; on round-trips.
+- `LoggerSessionTests`: `saveSettings` with it on saves it and the state's settings have it.
+- `ValueEditorTests` with `ignoreLimits: true`: set above max and below min store what's typed;
+  past the storage type's range clamps to it and counts as clamped; a float table keeps to the
+  float range; a min-equals-max table can be changed; step goes past max; `NotKeptInsideLimits`
+  stays 0; `PastLimits` counts only changed cells past a limit. The existing tests (default)
+  are unchanged.
+- `RomSessionTests`: with a `Func` returning true, `rom.set` past max works and the status says
+  so; a combined table's edit does the same on its base; `LimitsIgnored` follows the `Func`; after
+  the `Func` changes, `SettingsChangedAsync` sends a state with the new value; with no `Func`,
+  limits are kept to; a copy from a compare ROM has the same status as before.
+- By hand: turn it on with a ROM open, the details change without reopening; restart, still on.
+
+*Steps for the back end.*
+1. `AppSettings.IgnoreDefinitionLimits` and its tests.
+2. `ValueEditor`: `ignoreLimits` on the five edits; `PastLimits` on `PlannedChange` and
+   `EditResult`; tests.
+3. `RomSession`: the `Func<bool>` argument, passed on in `EditValues`; `OpenRomInfo.LimitsIgnored`;
+   the open status sentence and log line; `Describe`'s new sentence; `SettingsChangedAsync`;
+   tests.
+4. `Program.cs`: pass the setting and call `SettingsChangedAsync` on `SettingsSaved`.
+5. README: the setting in the Settings table and `settings.json` example, and the ROM editor
+   paragraph about the definition's limits.
+
+*Steps for the page* (after the back end).
+1. `index.html`: the **ROM editing** section in the Settings dialog, with its switch and line.
+2. `settings.js`: fill the switch from `settings.ignoreDefinitionLimits` and send it in
+   `saveSettings`.
+3. `rom.js`: the sentence at the end of `romInfo` when `rom.limitsIgnored`.
+4. README: "four sections" becomes five.
 
 ### Find the checksum table in the ROM itself when an EcuFlash definition gives none
 

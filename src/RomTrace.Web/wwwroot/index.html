@@ -426,6 +426,7 @@
         <button type="button" role="tab" aria-controls="settingsLogging">Logging</button>
         <button type="button" role="tab" aria-controls="settingsKnock">Knock</button>
         <button type="button" role="tab" aria-controls="settingsFolders">Folders</button>
+        <button type="button" role="tab" aria-controls="settingsRomEditing">ROM editing</button>
       </div>
 
       <div id="settingsLook" class="settings-page" role="tabpanel">
@@ -501,6 +502,13 @@
           </div>
         </div>
         <p class="muted">A folder can start with ~ for your home folder. Saved in <span id="settingsPath"></span></p>
+      </div>
+
+      <div id="settingsRomEditing" class="settings-page" role="tabpanel" hidden>
+        <div class="setting">
+          <label class="switch"><input id="ignoreDefinitionLimits" type="checkbox"> Ignore the definition's min and max</label>
+          <p class="muted">For definitions whose limits are wrong. Values are still kept to what the ROM can store, but nothing stops one the ECU can't use.</p>
+        </div>
       </div>
 
       <div class="buttons">

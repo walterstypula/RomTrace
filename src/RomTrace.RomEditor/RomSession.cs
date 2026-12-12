@@ -33,6 +33,10 @@ public sealed partial class RomSession
     private readonly ILogger _logger;
     private readonly RomDefinitionFinder _finder;
     private readonly Func<DefinitionRom, string>? _writeDefinitionAsJson;
+    private readonly Func<bool>? _ignoreDefinitionLimits;
+    // Whether limits were being ignored when that was last written to the log, so a change is
+    // written once, not on every state sent.
+    private bool _limitsIgnoredAsLogged;
 
     private RomImage? _rom;                 // null until a ROM is opened
     private int _romNumber;                 // goes up by one each time a ROM is opened; 0 before the first
@@ -99,14 +103,22 @@ public sealed partial class RomSession
     /// Turns a definition into the text of a RomTrace JSON definition file, for saving the open
     /// ROM's definition as JSON. Without it, that can't be done.
     /// </param>
+    /// <param name="ignoreDefinitionLimits">
+    /// True when the user has chosen to let edits go past a definition's min and max, for
+    /// definitions whose limits are wrong. Asked again for every edit, so a change in the settings
+    /// counts from the next one; call <see cref="SettingsChangedAsync"/> too, so the ROM's details
+    /// follow it. Without it, the limits are always kept to.
+    /// </param>
     public RomSession(Func<string> definitionFolder, IReadOnlyList<IRomDefinitionFormat> definitionFormats,
         IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
         string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null,
-        Func<DefinitionRom, string>? writeDefinitionAsJson = null)
+        Func<DefinitionRom, string>? writeDefinitionAsJson = null, Func<bool>? ignoreDefinitionLimits = null)
     {
         _definitionFolder = definitionFolder;
         _finder = new RomDefinitionFinder(definitionFormats);
         _writeDefinitionAsJson = writeDefinitionAsJson;
+        _ignoreDefinitionLimits = ignoreDefinitionLimits;
+        _limitsIgnoredAsLogged = LimitsIgnored();
         _dialogs = dialogs;
         _recipesPath = recipesPath;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
@@ -151,6 +163,86 @@ public sealed partial class RomSession
     /// with them.
     /// </summary>
     public void KnockSettingsChanged() => _trace.KnockSettingsChanged();
+
+    /// <summary>
+    /// For when the settings have been saved: sends the state again, so the ROM's details say
+    /// straight away whether the definition's limits are being ignored. Never throws: nobody
+    /// waits for it, so an error is written to the log instead.
+    /// </summary>
+    /// <remarks>
+    /// It waits its turn behind any command that's running, so the caller shouldn't wait for it:
+    /// an Open or Save As window can keep a command running for minutes, and then the state is
+    /// sent once that's done.
+    /// </remarks>
+    public async Task SettingsChangedAsync()
+    {
+        try
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                FollowTheLimitsSetting();
+                SendState();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Couldn't follow the changed settings on the ROM tab");
+        }
+    }
+
+    /// <summary>
+    /// True when edits are to go past the definition's min and max, as the user has chosen.
+    /// </summary>
+    private bool LimitsIgnored() => _ignoreDefinitionLimits?.Invoke() ?? false;
+
+    /// <summary>
+    /// When the setting to ignore the definition's limits has changed, writes that to the log
+    /// and, with a ROM open, says so in the status: otherwise the status could still say the
+    /// limits are ignored after the setting has been turned off.
+    /// </summary>
+    private void FollowTheLimitsSetting()
+    {
+        if (!LogIfLimitsIgnoredChanged() || _rom is null)
+        {
+            return;
+        }
+        if (_limitsIgnoredAsLogged)
+        {
+            _status = "The definition's min and max are now ignored (Settings).";
+        }
+        else
+        {
+            _status = "The definition's min and max are kept to again.";
+        }
+    }
+
+    /// <summary>
+    /// Writes to the log when the setting to ignore the definition's limits has changed since
+    /// it was last written. Returns whether it had changed.
+    /// </summary>
+    private bool LogIfLimitsIgnoredChanged()
+    {
+        bool ignored = LimitsIgnored();
+        if (ignored == _limitsIgnoredAsLogged)
+        {
+            return false;
+        }
+        _limitsIgnoredAsLogged = ignored;
+        if (ignored)
+        {
+            _logger.LogInformation("The definition's min and max are now ignored when values are changed");
+        }
+        else
+        {
+            _logger.LogInformation("The definition's min and max are kept to again when values are changed");
+        }
+        return true;
+    }
 
     /// <summary>
     /// Every message for the UI goes through here.
@@ -263,7 +355,10 @@ public sealed partial class RomSession
             case "rom.multiply":
             case "rom.step":
             case "rom.paste":
-                _status = DescribeEdit(command, EditValues(command));
+                // Read once, so the edit and what the status says about it go by the same
+                // setting, even if it's saved meanwhile.
+                bool ignoreLimits = LimitsIgnored();
+                _status = DescribeEdit(command, EditValues(command, ignoreLimits), ignoreLimits);
                 break;
 
             case "rom.setSwitch":
@@ -368,6 +463,12 @@ public sealed partial class RomSession
         {
             _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
         }
+        bool limitsIgnored = LimitsIgnored();
+        _limitsIgnoredAsLogged = limitsIgnored;
+        if (limitsIgnored)
+        {
+            _logger.LogInformation("The definition's min and max are ignored for this ROM, as the settings say");
+        }
 
         _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
         // Straight after the opening sentence, so it's read before anything else.
@@ -378,11 +479,19 @@ public sealed partial class RomSession
             _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (RomTrace's own log says which, and why).";
         }
         _status += DefinitionUsed(found);
+        if (limitsIgnored)
+        {
+            _status += " " + LimitsIgnoredSentence;
+        }
         _status += RomDefinitionFinder.UnreadableSentence(found.Unreadable);
         _status += CheckedAs32Bit(_rom, checksums);
         _status += _opened.SizeWarning;
         _status += recipes.Problem;
     }
+
+    // Said on opening a ROM while the user has chosen to ignore the definition's limits. One
+    // setting covers every ROM, so a tuner moving on to the next car is reminded it's still on.
+    private const string LimitsIgnoredSentence = "The definition's min and max are being ignored (Settings).";
 
     /// <summary>
     /// The checksum sentence, for the status, when RomTrace won't fix this ROM's checksums on
@@ -600,7 +709,8 @@ public sealed partial class RomSession
     /// Does one of the commands that change values: rom.set, rom.add, rom.multiply, rom.step
     /// or rom.paste.
     /// </summary>
-    private EditResult EditValues(RomCommand command)
+    /// <param name="ignoreLimits">true to let values go past the definition's min and max</param>
+    private EditResult EditValues(RomCommand command, bool ignoreLimits)
     {
         RomImage rom = OpenRom();
         EditTarget target = TargetOf(command, rom);
@@ -608,22 +718,22 @@ public sealed partial class RomSession
         {
             case "rom.set":
                 double value = ParseNumber(Required(command.Value, "value"));
-                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.ShownAs);
+                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.ShownAs, ignoreLimits);
 
             case "rom.add":
-                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
+                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits);
 
             case "rom.multiply":
-                return ValueEditor.MultiplyBy(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs);
+                return ValueEditor.MultiplyBy(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits);
 
             case "rom.step":
                 int steps = (int)Required(command.Amount, "amount");
-                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.ShownAs);
+                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.ShownAs, ignoreLimits);
 
             case "rom.paste":
                 // The pasted rows go with their top left at the first index.
                 List<List<string>> rows = Required(command.Rows, "rows");
-                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.ShownAs);
+                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.ShownAs, ignoreLimits);
 
             default:
                 throw new ArgumentException($"\"{command.Type}\" doesn't change values.");
@@ -665,12 +775,13 @@ public sealed partial class RomSession
     /// <summary>
     /// What a command that changes values did, for the status.
     /// </summary>
-    private string DescribeEdit(RomCommand command, EditResult result)
+    /// <param name="limitsIgnored">true when the edit let values go past the definition's min and max</param>
+    private string DescribeEdit(RomCommand command, EditResult result, bool limitsIgnored)
     {
         CombinedTable? combined = FindCombined(command.Table);
         if (combined is null)
         {
-            return Describe(result);
+            return Describe(result, limitsIgnored: limitsIgnored);
         }
 
         // Typing into a combined table changes its base table, so the status names it. The
@@ -681,7 +792,7 @@ public sealed partial class RomSession
         {
             changedTable += $", at {CombinedTableText.ValuesInWords(typed)}";
         }
-        return Describe(result, changedTable);
+        return Describe(result, changedTable, limitsIgnored: limitsIgnored);
     }
 
     /// <summary>
@@ -692,7 +803,12 @@ public sealed partial class RomSession
     /// combined table changes its base table), with what it was worked out at; null to name none
     /// </param>
     /// <param name="afterChanged">a sentence to go straight after the number changed, when any were; null for none</param>
-    private static string Describe(EditResult result, string? changedTable = null, string? afterChanged = null)
+    /// <param name="limitsIgnored">
+    /// true when the definition's min and max weren't kept to, so only what the ROM can store
+    /// stopped a value
+    /// </param>
+    private static string Describe(EditResult result, string? changedTable = null, string? afterChanged = null,
+        bool limitsIgnored = false)
     {
         string inTable = changedTable is null ? "" : $" in {changedTable}";
         string text;
@@ -733,9 +849,21 @@ public sealed partial class RomSession
         {
             text += $" {result.NotKeptInsideLimits} values couldn't be kept inside the definition's min and max, so they were left as they were.";
         }
-        if (result.Clamped > 0)
+        if (result.Clamped > 0 && limitsIgnored)
+        {
+            text += $" {result.Clamped} went as far as the ROM can store, and no further.";
+        }
+        else if (result.Clamped > 0)
         {
             text += $" {result.Clamped} went as far as the ROM can store or the definition allows, and no further.";
+        }
+        if (result.PastLimits == 1)
+        {
+            text += " 1 value is past the definition's min or max.";
+        }
+        else if (result.PastLimits > 1)
+        {
+            text += $" {result.PastLimits} values are past the definition's min or max.";
         }
         if (result.LeftOut > 0)
         {
@@ -1079,7 +1207,8 @@ public sealed partial class RomSession
         if (_rom is not null && _opened is not null)
         {
             info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
-                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat);
+                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat,
+                LimitsIgnored());
             foreach (TableDefinition table in _rom.Tables)
             {
                 tables.Add(new RomTableInfo(table.Name, table.Category, TableMessages.KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
