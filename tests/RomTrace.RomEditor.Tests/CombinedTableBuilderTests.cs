@@ -1227,6 +1227,20 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Recipe(name, "Base Timing Primary Cruise", Part("Knock Correction Advance Max Cruise", "addTimes", "IAM"));
 
     [Fact]
+    public async Task SavingTheOpenBuiltInOne_UnderANewName_OpensTheNewOne_AndKeepsTheBuiltInOnesTab()
+    {
+        WriteDefinitionsWithTheBuiltInsTables();
+        await OpenRomAsync();
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "Total Timing Cruise"));
+
+        await SaveAsync(CruiseCopy("My Cruise"), oldName: "Total Timing Cruise");
+
+        Assert.Null(LastError);
+        Assert.Equal(["Total Timing Cruise", "My Cruise"], LastState.OpenTables);
+        Assert.Equal("My Cruise", LastState.OpenTable);
+    }
+
+    [Fact]
     public async Task RemovingTheOpenCopyOfABuiltInOne_InOtherCapitals_ShowsTheBuiltInOne_UnderItsOwnName()
     {
         WriteDefinitionsWithTheBuiltInsTables();
@@ -1611,7 +1625,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
 
         Assert.Equal(new RomCombinedDoneMessage("save 1", null), LastDone);
         // The knock marks for the table it opens come as it's opened, apart from these.
-        Assert.Equal(["romCombinedDone", "romState", "romTable"], TypesSentSince(first).Where(type => type != "romKnocks"));
+        Assert.Equal(["romCombinedDone", "romState", "romTable", "romTrace"], TypesSentSince(first).Where(type => type != "romKnocks"));
     }
 
     [Fact]

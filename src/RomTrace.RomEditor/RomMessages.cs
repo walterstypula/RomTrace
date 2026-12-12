@@ -11,7 +11,10 @@ namespace RomTrace.RomEditor;
 /// <list type="bullet">
 /// <item>rom.open (File): open a ROM file. Unsaved changes to the ROM that
 /// was open are lost, so the page asks the user first.</item>
-/// <item>rom.openTable (Table): show a table.</item>
+/// <item>rom.openTable (Table): open a table in a tab of its own, in front. One that's open already
+/// is only brought to the front. At most 12 can be open: one more is refused.</item>
+/// <item>rom.closeTable (Table): close a table's tab. If it was in front, the one in front before it
+/// is again. It does nothing if the table isn't open.</item>
 /// <item>rom.set (Table, Part, Indexes, Value): set the cells to a value.</item>
 /// <item>rom.add (Table, Part, Indexes, Amount): add to the cells.</item>
 /// <item>rom.multiply (Table, Part, Indexes, Amount): multiply the cells by a factor (1.1 is 10% more, 0.9 is 10% less).</item>
@@ -22,7 +25,7 @@ namespace RomTrace.RomEditor;
 /// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
 /// <item>rom.saveDefinitionAsJson: save the open ROM's definition, with its bases folded in, as
 /// "&lt;ROM ID&gt;.json" in the definitions folder. It never overwrites a file.</item>
-/// <item>rom.resetHeatMap: start counting the open table's heat map again, and forget the knocks heard live.</item>
+/// <item>rom.resetHeatMap: start counting every open table's heat map again, and forget the knocks heard live.</item>
 /// <item>rom.openCompare (File): open a second ROM to compare with, and copy from. It's never changed.</item>
 /// <item>rom.closeCompare: stop comparing.</item>
 /// <item>rom.copyFromCompare (Table, Part, Indexes, Interpolate): copy these values from the
@@ -59,7 +62,7 @@ namespace RomTrace.RomEditor;
 /// (only where <see cref="RomStateMessage.CanPickFiles"/> says it can).
 /// RomNumber is the <see cref="RomStateMessage.RomNumber"/> of the ROM a change is meant for.
 /// If another ROM has been opened since, the change is refused rather than made to that one.
-/// The page sends it with every change, undo, redo and save.
+/// The page sends it with every change, undo, redo and save, and when opening or closing a table.
 /// CompareNumber does the same for the ROM being compared with (<see cref="CompareRomInfo.Number"/>),
 /// sent with every copy from it.
 /// Part is "cells", "x" (the axis across the top) or "y" (the axis down the side). Indexes
@@ -94,7 +97,7 @@ public sealed record RomCommand(
 public abstract record RomMessage(string Type);
 
 /// <summary>
-/// Everything the ROM tab shows, apart from the open table. Sent whenever any of it changes.
+/// Everything the ROM tab shows, apart from the table in front. Sent whenever any of it changes.
 /// </summary>
 public sealed record RomStateMessage(
     bool CanPickFiles,                      // RomTrace shows the computer's Open, Save As and folder windows itself
@@ -102,7 +105,8 @@ public sealed record RomStateMessage(
     OpenRomInfo? Rom,                      // null until a ROM is opened
     CompareRomInfo? Compare,                // the ROM being compared with, or null
     IReadOnlyList<RomTableInfo> Tables,     // the open ROM's tables
-    string? OpenTable,                      // the table being shown, if any
+    IReadOnlyList<string> OpenTables,       // the names of the open tables, in the order of their tabs
+    string? OpenTable,                      // the one of them in front, which is shown, or null when none is open
     bool CanUndo,
     bool CanRedo,
     bool Busy,                              // opening a ROM, or waiting in one of those windows; wait before sending more
@@ -324,10 +328,13 @@ public sealed record FollowNote(string Text, bool CanFollow);
 
 /// <summary>
 /// Where the latest row of live values puts the car in the table being shown. Sent for every row.
+/// Also sent with no Position and no Values after another table's <see cref="RomTableMessage"/>, to
+/// a page that has just connected, and when a replay opens or closes, so the page has the heat
+/// map before the next row.
 /// </summary>
 /// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
 /// <param name="Position">null when the row doesn't say (an axis's value isn't being read)</param>
-/// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
+/// <param name="Hits">how many rows have fallen in each cell since the table's tab was opened (or the heat map was reset), row by row like the cells</param>
 /// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
 /// <param name="XFollowNote">
 /// why the row can't place the car across the table, or something to know when it can; null for

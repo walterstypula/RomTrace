@@ -726,7 +726,7 @@ public sealed class RomSessionTests : IDisposable
 
         _session.SendLastState(newPage.Add);
 
-        Assert.Equal(["romState", "romTable", "romKnocks"], newPage.Select(message => message.Type));
+        Assert.Equal(["romState", "romTable", "romTrace", "romKnocks"], newPage.Select(message => message.Type));
         Assert.Empty(_sent);
     }
 
@@ -850,7 +850,7 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task TheHeatMap_IsKeptAfterAChange_AndStartsAgainOnReset_OrAnotherTable()
+    public async Task TheHeatMap_IsKeptAfterAChange_AndWhileAnotherTableIsInFront_AndStartsAgainOnReset()
     {
         await OpenTimingAsync();
         _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
@@ -866,7 +866,7 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Row"));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
         _session.ShowLiveValues(LiveRow(load: 0.5, speed: 1000));
-        Assert.Equal([1, 0, 0, 0, 0, 0], LastTrace.Hits);
+        Assert.Equal([2, 0, 0, 0, 0, 0], LastTrace.Hits);
     }
 
     [Fact]

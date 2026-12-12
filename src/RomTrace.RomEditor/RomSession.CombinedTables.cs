@@ -80,8 +80,8 @@ public sealed partial class RomSession
 
     /// <summary>
     /// For tests: reads the recipes again and works out the open ROM's combined tables with
-    /// them, as saving or removing a combined table does. If the combined table being shown
-    /// can't be worked out any more, it's closed, and the status says why.
+    /// them, as saving or removing a combined table does. Open combined tables that can't be
+    /// worked out any more are closed, and the status says why.
     /// </summary>
     internal async Task ReadRecipesAgainAsync()
     {
@@ -110,12 +110,12 @@ public sealed partial class RomSession
         // Worked out before anything is changed, so if it fails, the old lists stay together.
         WorkedOutRecipes recipes = WorkOutRecipes(rom);
         UseRecipes(recipes);
-        FollowTheOpenTablesName();
+        FollowTheOpenTablesNames();
         _status = "The combined tables were worked out again." + recipes.Problem;
-        string? closed = CloseOpenTableIfItCantBeShown(rom);
-        if (closed is not null)
+        List<string> closed = CloseTablesThatCantBeShown(rom, removed: null);
+        if (closed.Count > 0)
         {
-            _status = closed;
+            _status = string.Join(" ", closed);
         }
     }
 
@@ -174,7 +174,7 @@ public sealed partial class RomSession
 
     /// <summary>
     /// Saves a recipe made or changed in the builder to the user's file, then works the combined
-    /// tables out again and shows it.
+    /// tables out again and shows it, if there's room for its tab.
     /// </summary>
     /// <param name="oldName">the combined table that was changed, or null for a new one</param>
     private void SaveCombined(RecipeInfo recipe, string? oldName)
@@ -195,10 +195,35 @@ public sealed partial class RomSession
         Recipes.Save(path, file, CombinedTableBuilder.WithSaved(file.Recipes, saved, oldName));
         _logger.LogInformation("Saved the combined table {Name} in {File}", saved.Name, Recipes.FileName);
 
+        // Looked for before the recipes change. It's null when the table changed was only listed
+        // faded: an open table of that name is then the ROM's own, and keeps its tab.
+        string? oldTab = FindCombined(oldName)?.Name;
         WorkedOutRecipes recipes = WorkOutRecipes(rom);
         UseRecipes(recipes);
-        _openTable = saved.Name;
+        if (oldTab is not null && !IsNewBesideTheBuiltIn(saved.Name, oldTab))
+        {
+            _openTables.Rename(oldTab, saved.Name);
+        }
         _status = SavedText(saved.Name, oldName) + recipes.Problem;
+
+        FollowTheOpenTablesNames();
+        foreach (string closed in CloseTablesThatCantBeShown(rom, removed: null))
+        {
+            _status += " " + closed;
+        }
+        if (_openTables.IsFull && !_openTables.Contains(saved.Name))
+        {
+            _status += $" {saved.Name} wasn't opened, as {OpenTables.Most} tables are open, and that's the most there can be. Close one first.";
+            return;
+        }
+        _openTables.Open(saved.Name);
+    }
+
+    // Whether saving a combined table made a new one, with the built-in one it was made from
+    // still there under its own name.
+    private static bool IsNewBesideTheBuiltIn(string name, string oldName)
+    {
+        return !string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase) && CombinedTableBuilder.IsBuiltInName(oldName);
     }
 
     // What the status says once a combined table is saved.
@@ -208,8 +233,7 @@ public sealed partial class RomSession
         {
             return $"Saved your own copy of {name}. It's used instead of the built-in one.";
         }
-        if (oldName is not null && !string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase)
-            && CombinedTableBuilder.IsBuiltInName(oldName))
+        if (oldName is not null && IsNewBesideTheBuiltIn(name, oldName))
         {
             return $"Saved {name}. {oldName} is still there as it was.";
         }
@@ -244,17 +268,9 @@ public sealed partial class RomSession
         {
             WorkedOutRecipes recipes = WorkOutRecipes(_rom);
             UseRecipes(recipes);
-            FollowTheOpenTablesName();
+            FollowTheOpenTablesNames();
             _status += recipes.Problem;
-            // The status says why the open table closed after what was removed: the built-in one
-            // that came back may not work out on this ROM, and is listed faded. Only the one just
-            // removed, simply gone, needs no more said.
-            string? openBefore = _openTable;
-            bool isTheOneRemoved = string.Equals(openBefore, recipe.Name, StringComparison.OrdinalIgnoreCase);
-            bool listedFadedNow = FindUnavailable(openBefore) is not null;
-            bool removedAndGone = isTheOneRemoved && !listedFadedNow;
-            string? closed = CloseOpenTableIfItCantBeShown(_rom);
-            if (closed is not null && !removedAndGone)
+            foreach (string closed in CloseTablesThatCantBeShown(_rom, removed: recipe.Name))
             {
                 _status += " " + closed;
             }
@@ -262,13 +278,20 @@ public sealed partial class RomSession
     }
 
     /// <summary>
-    /// Takes the open combined table's name as it's written now. Recipes are found ignoring
-    /// capitals, so the one open can come back in other capitals (the built-in one, once the
+    /// Takes the open combined tables' names as they're written now. Recipes are found ignoring
+    /// capitals, so an open one can come back in other capitals (the built-in one, once the
     /// user's copy is removed), and the page goes by the name exactly.
     /// </summary>
-    private void FollowTheOpenTablesName()
+    private void FollowTheOpenTablesNames()
     {
-        _openTable = FindCombined(_openTable)?.Name ?? _openTable;
+        foreach (string name in _openTables.Names)
+        {
+            CombinedTable? combined = FindCombined(name);
+            if (combined is not null)
+            {
+                _openTables.Rename(name, combined.Name);
+            }
+        }
     }
 
     /// <summary>
@@ -301,23 +324,36 @@ public sealed partial class RomSession
     }
 
     /// <summary>
-    /// Closes the open table if it was a combined table that can't be worked out any more, or
-    /// whose recipe has gone. Returns a sentence saying why, for the status, or null when it
-    /// stays open.
+    /// Closes the open combined tables, in front or behind, that can't be worked out any more, or
+    /// whose recipe has gone. Returns a sentence for each, saying why, for the status.
     /// </summary>
-    private string? CloseOpenTableIfItCantBeShown(RomImage rom)
+    /// <param name="removed">
+    /// the combined table the user has just removed, or null. The status says it was removed, so
+    /// there's no sentence for it, unless the built-in one that came back in its place can't be
+    /// worked out on this ROM and is listed faded.
+    /// </param>
+    private List<string> CloseTablesThatCantBeShown(RomImage rom, string? removed)
     {
-        if (_openTable is null || FindCombined(_openTable) is not null || rom.FindTable(_openTable) is not null)
+        var sentences = new List<string>();
+        foreach (string name in _openTables.Names)
         {
-            return null;
-        }
+            if (FindCombined(name) is not null || rom.FindTable(name) is not null)
+            {
+                continue;
+            }
 
-        UnavailableCombinedTable? unavailable = FindUnavailable(_openTable);
-        string why = unavailable is null
-            ? $"{_openTable} was closed: there's no combined table called that any more."
-            : $"{_openTable} was closed, as it can't be worked out on this ROM any more. {unavailable.Reason}";
-        _openTable = null;
-        return why;
+            _openTables.Close(name);
+            UnavailableCombinedTable? unavailable = FindUnavailable(name);
+            if (unavailable is not null)
+            {
+                sentences.Add($"{name} was closed, as it can't be worked out on this ROM any more. {unavailable.Reason}");
+            }
+            else if (!string.Equals(name, removed, StringComparison.OrdinalIgnoreCase))
+            {
+                sentences.Add($"{name} was closed: there's no combined table called that any more.");
+            }
+        }
+        return sentences;
     }
 
     /// <summary>

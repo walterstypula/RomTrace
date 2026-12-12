@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using RomTrace.Core;
 using RomTrace.Profiles;
 using RomTrace.Trace;
 
@@ -12,14 +13,21 @@ namespace RomTrace.RomEditor;
 /// <remarks>
 /// The UI sends a <see cref="RomCommand"/> for each thing the user does, and the editor answers
 /// through <see cref="Send"/>: a <see cref="RomStateMessage"/> after each command, a
-/// <see cref="RomTableMessage"/> for the table being shown, and a <see cref="RomErrorMessage"/>
+/// <see cref="RomTableMessage"/> for the table in front, and a <see cref="RomErrorMessage"/>
 /// when something goes wrong.
+///
+/// Several tables can be open, with one in front. A command that changes a table always names it,
+/// and is done to that one, never to whichever is in front: the front one may have changed since
+/// the command was sent, and the change would go into the wrong table of the ROM.
 ///
 /// Commands run one at a time (_gate), so the fields need no other lock. Rows of live and
 /// replayed values come in on other threads (<see cref="ShowLiveValues"/>,
 /// <see cref="ShowReplayedValues"/> and <see cref="UseReplayedLogs"/>), and go straight to
 /// <see cref="OpenTableTrace"/>, which has a lock of its own; each row is answered with a
 /// <see cref="RomTraceMessage"/>.
+///
+/// The locks are always taken in the order _gate, _sentLock, then the trace's own, so two threads
+/// can never wait for each other. Messages are never sent while holding the trace's.
 ///
 /// The class is in three files: this one has the state, the commands, opening, saving and
 /// changing values; the others have the combined tables, and comparing with another ROM.
@@ -45,7 +53,7 @@ public sealed partial class RomSession
     private string? _romPath;               // the open ROM's full path
     private OpenedRom? _opened;             // what was found out about it when it was opened
     private string _checksums = "";         // what its checksums were like when opened or last saved
-    private string? _openTable;
+    private readonly OpenTables _openTables = new();
     private List<CombinedTable> _combined = []; // the open ROM's combined tables
     // The recipes whose base table the open ROM has, but which it can't work out, with why.
     // Worked out with _combined, not for every state sent.
@@ -74,7 +82,7 @@ public sealed partial class RomSession
     private RomStateMessage _lastState;
     private RomTableMessage? _lastTable;    // null when no table is open
 
-    // Following the car across the table being shown. Live rows come on the reader's thread,
+    // Following the car across the open tables. Live rows come on the reader's thread,
     // not through _gate, so it has a lock of its own, inside it.
     private readonly OpenTableTrace _trace;
 
@@ -141,9 +149,9 @@ public sealed partial class RomSession
     }
 
     /// <summary>
-    /// Shows where a row of live values puts the car in the table being shown, with the row's
-    /// values in the order to show them by it, and watches it for knock. Called for every row,
-    /// on the reader's thread.
+    /// Counts a row of live values in every open table, shows where it puts the car in the one in
+    /// front, with the row's values in the order to show them by it, and watches it for knock.
+    /// Called for every row, on the reader's thread.
     /// </summary>
     public void ShowLiveValues(IReadOnlyList<LiveValue> row) => _trace.ShowLiveRow(row);
 
@@ -154,7 +162,7 @@ public sealed partial class RomSession
     public void WatchLiveValues(IReadOnlyList<LiveValue> row) => _trace.WatchLiveRow(row);
 
     /// <summary>
-    /// Shows where a row of a log being replayed puts the car in the table being shown. It isn't
+    /// Shows where a row of a log being replayed puts the car in the table in front. It isn't
     /// counted in the heat map or the knocks, which already have every row of the logs opened
     /// (see <see cref="UseReplayedLogs"/>).
     /// </summary>
@@ -279,6 +287,12 @@ public sealed partial class RomSession
             {
                 sendToNewUi(_lastTable);
             }
+            // After the table: the page ignores a heat map for a table it isn't showing.
+            RomTraceMessage? heatMap = _trace.CurrentHeatMap();
+            if (heatMap is not null)
+            {
+                sendToNewUi(heatMap);
+            }
             RomKnocksMessage? knocks = _trace.CurrentKnocks();
             if (knocks is not null)
             {
@@ -356,7 +370,12 @@ public sealed partial class RomSession
                 break;
 
             case "rom.openTable":
-                _openTable = FindCombined(command.Table)?.Name ?? TableToOpen(command).Name;
+                _openTables.Open(FindCombined(command.Table)?.Name ?? TableToOpen(command).Name);
+                break;
+
+            case "rom.closeTable":
+                // One that isn't open may have been closed on another page already.
+                _openTables.Close(Required(command.Table, "table"));
                 break;
 
             case "rom.set":
@@ -464,7 +483,7 @@ public sealed partial class RomSession
             RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize));
         ChecksumReport checksums = _rom.CheckChecksums();
         _checksums = checksums.Text;
-        _openTable = null;
+        _openTables.Clear();
         UseRecipes(recipes);
 
         _logger.LogInformation("Opened {File}: {XmlId} from {Definition} ({Format}), {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, found.Format, resolved.Tables.Count, _rom.EcuKind);
@@ -1195,6 +1214,7 @@ public sealed partial class RomSession
     {
         "rom.open" => "Couldn't open the ROM",
         "rom.openTable" => "Couldn't show the table",
+        "rom.closeTable" => "Couldn't close the table",
         "rom.saveAs" => "Couldn't save the ROM",
         "rom.saveDefinitionAsJson" => "Couldn't save the definition as JSON",
         "rom.undo" => "Couldn't undo",
@@ -1232,7 +1252,8 @@ public sealed partial class RomSession
             Compare: _compare is null ? null : new CompareRomInfo(_compare.Rom.FileName, _compare.Path, _compare.XmlId, _compare.Car, _compareNumber,
                 EcuKinds.Name(_compare.Rom.EcuKind)),
             Tables: tables,
-            OpenTable: _openTable,
+            OpenTables: _openTables.Names,
+            OpenTable: _openTables.Front,
             CanUndo: _rom?.CanUndo ?? false,
             CanRedo: _rom?.CanRedo ?? false,
             Busy: _busy,
@@ -1273,30 +1294,30 @@ public sealed partial class RomSession
     }
 
     /// <summary>
-    /// Sends the state, and the table being shown, if there is one. Never throws: it runs after
+    /// Sends the state, and the table in front, if there is one. Never throws: it runs after
     /// every command, and the page must always hear back.
     /// </summary>
     private void SendState()
     {
-        // The table is built first, so if it can't be shown, the state sent says no table is open.
+        // The table is built first: one that can't be shown is closed, and the state sent then
+        // says which are still open.
         RomTableMessage? tableMessage = null;
-        if (_rom is not null && _openTable is not null)
+        var tablesToFollow = new List<FollowedTable>();
+        if (_rom is not null && _openTables.Front is not null)
         {
-            try
-            {
-                tableMessage = ShowOpenTable(_rom, _openTable);
-            }
-            catch (Exception ex)
-            {
-                _openTable = null;
-                _status = "Couldn't show the table.";
-                SendError("Couldn't show the table", ex.Message, ex);
-            }
+            IReadOnlyList<LoggableValue>? known = _knownLoggedValues.Read();
+            tablesToFollow = ReadTablesToFollow(_rom, known);
+            tableMessage = BuildFrontTable(_rom, known);
+            // Without any that BuildFrontTable closed.
+            tablesToFollow.RemoveAll(table => !_openTables.Contains(table.Name));
         }
-
-        if (tableMessage is null)
+        try
         {
-            _trace.Stop();
+            _trace.Follow(tablesToFollow, _openTables.Front);
+        }
+        catch (Exception ex)
+        {
+            SendError("Couldn't follow the car across the tables", ex.Message, ex);
         }
 
         RomStateMessage state;
@@ -1321,33 +1342,89 @@ public sealed partial class RomSession
             {
                 Post(tableMessage);
             }
+            // After the table: the page ignores a heat map for a table it isn't showing.
+            RomTraceMessage? heatMap = _trace.NewHeatMap();
+            if (heatMap is not null)
+            {
+                Post(heatMap);
+            }
         }
     }
 
     /// <summary>
-    /// Follows the car across the table being shown, and builds its message. Null if the ROM
-    /// has no table of that name.
+    /// Builds the message for the table in front. One that can't be shown is closed, saying why,
+    /// and the next in front is tried. Null when none is left open.
     /// </summary>
-    private RomTableMessage? ShowOpenTable(RomImage rom, string name)
+    private RomTableMessage? BuildFrontTable(RomImage rom, IReadOnlyList<LoggableValue>? known)
     {
-        // The trace first in each case: if either fails, no table message goes out.
+        while (_openTables.Front is not null)
+        {
+            string name = _openTables.Front;
+            try
+            {
+                return BuildTable(rom, name, known);
+            }
+            catch (Exception ex)
+            {
+                CloseOneThatFailed(name, ex);
+            }
+        }
+        return null;
+    }
+
+    private RomTableMessage BuildTable(RomImage rom, string name, IReadOnlyList<LoggableValue>? known)
+    {
+        TableDefinition table = TableWithAxesOf(rom, name);
+        FollowNotes notes = AxisFollowing.Notes(table, known);
         CombinedTable? combined = FindCombined(name);
         if (combined is not null)
         {
-            // Its axes are its base table's, so what there is to say about them is too.
-            FollowNotes baseNotes = AxisFollowing.Notes(combined.Base, _knownLoggedValues.Read());
-            _trace.Follow(_romNumber, combined.Name, rom, combined.Base, baseNotes);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber, _compare, baseNotes);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber, _compare, notes);
         }
-
-        TableDefinition? table = rom.FindTable(name);
-        if (table is null)
-        {
-            return null;
-        }
-        FollowNotes notes = AxisFollowing.Notes(table, _knownLoggedValues.Read());
-        _trace.Follow(_romNumber, table.Name, rom, table, notes);
         return TableMessages.ForTable(rom, table, _romNumber, _compare, notes);
+    }
+
+    /// <summary>
+    /// Reads every open table's axes, in front or behind, to follow the car across them: a command
+    /// may have changed any of them. One that can't be read is closed, saying why.
+    /// </summary>
+    private List<FollowedTable> ReadTablesToFollow(RomImage rom, IReadOnlyList<LoggableValue>? known)
+    {
+        var tables = new List<FollowedTable>();
+        foreach (string name in _openTables.Names)
+        {
+            try
+            {
+                TableDefinition table = TableWithAxesOf(rom, name);
+                // A switch has no cells for the car to be in.
+                if (table.Kind != TableKind.Switch)
+                {
+                    tables.Add(FollowedTable.Read(_romNumber, name, rom, table, AxisFollowing.Notes(table, known)));
+                }
+            }
+            catch (Exception ex)
+            {
+                CloseOneThatFailed(name, ex);
+            }
+        }
+        return tables;
+    }
+
+    /// <summary>
+    /// The table whose axes an open table has: its own, or a combined table's base table, whose
+    /// axes it's shown with.
+    /// </summary>
+    private TableDefinition TableWithAxesOf(RomImage rom, string name)
+    {
+        return FindCombined(name)?.Base ?? rom.FindTable(name)
+            ?? throw new ArgumentException($"This ROM has no table called \"{name}\".");
+    }
+
+    private void CloseOneThatFailed(string name, Exception exception)
+    {
+        _openTables.Close(name);
+        _status = $"{name} was closed, as it couldn't be shown.";
+        SendError("Couldn't show the table", $"{name}: {exception.Message}", exception);
     }
 
     /// <summary>

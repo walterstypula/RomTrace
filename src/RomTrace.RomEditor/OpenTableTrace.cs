@@ -4,16 +4,20 @@ using RomTrace.Trace;
 namespace RomTrace.RomEditor;
 
 /// <summary>
-/// Follows the car across the table being shown on the ROM tab, counts its heat map, and shows
-/// where the ECU heard knock in it.
+/// Follows the car across every table open on the ROM tab, counting a heat map for each, and
+/// shows where it is, and where the ECU heard knock, in the one in front.
 /// </summary>
 /// <remarks>
-/// Rows of values come in on the logger's reader thread (or the replay's), while the table
-/// being shown is changed by the ROM tab's commands. So everything here is done under one lock.
-/// Each row is answered with a <see cref="RomTraceMessage"/>, through the send given when this
-/// was made. Knocks are kept from every live row, whatever table is shown (or none), and even
+/// Rows of values come in on the logger's reader thread (or the replay's), while the open
+/// tables are changed by the ROM tab's commands. So everything here is done under one lock.
+/// Nothing is sent, and no ROM is read, while holding it: either could keep the reader waiting.
+/// <para>
+/// Each live row is counted in every open table, but answered with a
+/// <see cref="RomTraceMessage"/> for the front one only, through the send given when this was
+/// made. Knocks are kept from every live row, whatever tables are open (or none), and even
 /// while logs are being replayed, so a table opened after a drive still shows them. They're
 /// sent in a <see cref="RomKnocksMessage"/> each time a table is drawn, and when they change.
+/// </para>
 /// </remarks>
 internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings> knockSettings, TimeProvider clock)
 {
@@ -25,7 +29,9 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     private static readonly TimeSpan GapBetweenDrives = TimeSpan.FromSeconds(5);
 
     private readonly object _lock = new();
-    private TracedTable? _traced;           // null when no table is shown, or it's a switch
+    private List<TracedTable> _tables = []; // one for each open table, apart from switches
+    private TracedTable? _front;            // the one of them in front; null when no table is, or it's a switch
+    private TableTrace? _heatMapGiven;      // the trace whose heat map NewHeatMap gave last
     private IReadOnlyList<LogRows> _replayedLogs = []; // the logs being replayed
     private readonly KnockCollector _liveKnocks = new();     // from live values, since RomTrace started or the last reset
     private IReadOnlyList<KnockEvent> _replayedKnocks = [];  // from the logs being replayed
@@ -36,59 +42,68 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     private long _knocksVersion = clock.GetUtcNow().ToUnixTimeMilliseconds();
 
     /// <summary>
-    /// Starts following the car across the table being shown. After a change to the same
-    /// table, it carries on with the new axis values, keeping its heat map.
+    /// Follows the car across these tables, and no others. Ones already followed take their axis
+    /// values as they are now, and keep their heat maps. One whose definition isn't the same any
+    /// more starts again, as its cells may be others, or more or fewer.
     /// </summary>
-    /// <param name="romNumber">which ROM the table is in, so a table of the same name in another ROM counts as another</param>
-    /// <param name="name">the name of the table being shown: this one's, or a combined table's</param>
-    /// <param name="table">the table whose axes the car is followed across</param>
-    /// <param name="notes">what to say about following the car along its axes, as far as is known before any values are read</param>
-    public void Follow(int romNumber, string name, RomImage rom, TableDefinition table, FollowNotes notes)
+    /// <param name="tables">every open table that has cells, so no switches</param>
+    /// <param name="front">the name of the table in front, or null when none is open; a switch isn't in the list</param>
+    public void Follow(IReadOnlyList<FollowedTable> tables, string? front)
     {
-        if (table.Kind == TableKind.Switch)
-        {
-            Stop();
-            return;
-        }
-
-        TracedAxis? x = TracedAxisFor(rom, table.XAxis);
-        TracedAxis? y = TracedAxisFor(rom, table.YAxis);
-        RomKnocksMessage knocks;
+        RomKnocksMessage? knocks = null;
         lock (_lock)
         {
-            if (_traced is not null && _traced.RomNumber == romNumber && _traced.Name == name)
+            var traced = new List<TracedTable>();
+            foreach (FollowedTable table in tables)
             {
-                _traced.Trace.ChangeAxes(x, y);
-                _traced = _traced with { X = x, Y = y, Notes = notes };
+                traced.Add(TraceOf(table));
             }
-            else
+            _tables = traced;
+            _front = _tables.Find(table => table.Followed.Name == front);
+            if (_front is not null)
             {
-                string units = table.Cells?.Scaling.Units ?? "";
-                var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
-                CountReplayedRows(trace);
-                _traced = new TracedTable(romNumber, name, trace, x, y, notes);
+                CountReplayedRows(_front);
+                // Another table, or this one drawn again after a change that may have moved its
+                // axis values: either way the knocks can fall in other cells.
+                knocks = BuildKnocksMessage(_front);
             }
-            // Another table, or this one drawn again after a change that may have moved its
-            // axis values: either way the knocks can fall in other cells.
-            knocks = BuildKnocksMessage(_traced);
         }
-        send(knocks);
-    }
-
-    /// <summary>
-    /// For when no table is shown.
-    /// </summary>
-    public void Stop()
-    {
-        lock (_lock)
+        if (knocks is not null)
         {
-            _traced = null;
+            send(knocks);
         }
     }
 
     /// <summary>
-    /// Starts the heat map again, and forgets the knocks heard so far. While replaying, both
-    /// are just the logs, so nothing changes.
+    /// The heat map of the table in front, the first time this is called since it came to the
+    /// front or its heat map began. Null after that, or when there's no table in front to trace.
+    /// </summary>
+    public RomTraceMessage? NewHeatMap()
+    {
+        lock (_lock)
+        {
+            TableTrace? trace = _front?.Trace;
+            bool alreadyGiven = trace == _heatMapGiven;
+            _heatMapGiven = trace;
+            return _front is null || alreadyGiven ? null : BuildHeatMapMessage(_front);
+        }
+    }
+
+    /// <summary>
+    /// The heat map of the table in front, for a page that has just connected. Null when
+    /// there's no table in front to trace.
+    /// </summary>
+    public RomTraceMessage? CurrentHeatMap()
+    {
+        lock (_lock)
+        {
+            return _front is null ? null : BuildHeatMapMessage(_front);
+        }
+    }
+
+    /// <summary>
+    /// Starts the heat map of every open table again, and forgets the knocks heard so far. While
+    /// replaying, both are just the logs, so nothing changes.
     /// </summary>
     public void ResetHeatMap()
     {
@@ -99,12 +114,10 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             {
                 _liveKnocks.Clear();
             }
-            if (_traced is not null)
+            StartHeatMapsAgain();
+            if (_front is not null)
             {
-                _traced.Trace.ResetHits();
-                // While replaying, the heat map is just the logs, as it is for any table opened.
-                CountReplayedRows(_traced.Trace);
-                knocks = BuildKnocksMessage(_traced);
+                knocks = BuildKnocksMessage(_front);
             }
         }
         if (knocks is not null)
@@ -114,8 +127,8 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     }
 
     /// <summary>
-    /// Shows where a row of live values puts the car in the table being shown, with the row's
-    /// values in the order to show them by it, and watches it for knock.
+    /// Counts a row of live values in every open table, shows where it puts the car in the one in
+    /// front, with the row's values in the order to show them by it, and watches it for knock.
     /// </summary>
     public void ShowLiveRow(IReadOnlyList<LiveValue> row)
     {
@@ -123,20 +136,20 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         RomKnocksMessage? knocks = null;
         lock (_lock)
         {
-            // Every live row is watched for knock, even with no table shown.
+            // Every live row is watched for knock, even with no table open.
             bool heardKnock = WatchForKnock(row);
-            if (_traced is null)
+            foreach (TracedTable table in _tables)
+            {
+                table.Trace.Add(row);
+            }
+            if (_front is null)
             {
                 return;
             }
-            TableTrace trace = _traced.Trace;
-            TracePoint? point = trace.Add(row);
-            FollowNotes notes = NotesForRow(_traced, row, replayed: false);
-            // The hits are copied: the next row changes them while this message waits to be sent.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
+            message = BuildRowMessage(_front, row, replayed: false);
             if (heardKnock)
             {
-                knocks = BuildKnocksMessage(_traced);
+                knocks = BuildKnocksMessage(_front);
             }
         }
         // Sent outside the lock, so a slow page can't hold up the next row.
@@ -160,7 +173,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     }
 
     /// <summary>
-    /// Shows where a row of a log being replayed puts the car in the table being shown. It isn't
+    /// Shows where a row of a log being replayed puts the car in the table in front. It isn't
     /// counted in the heat map or watched for knock: they already have every row of the logs.
     /// </summary>
     public void ShowReplayedRow(IReadOnlyList<LiveValue> row)
@@ -168,21 +181,18 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         RomTraceMessage message;
         lock (_lock)
         {
-            if (_traced is null)
+            if (_front is null)
             {
                 return;
             }
-            TableTrace trace = _traced.Trace;
-            TracePoint? point = trace.Locate(row);
-            FollowNotes notes = NotesForRow(_traced, row, replayed: true);
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
+            message = BuildRowMessage(_front, row, replayed: true);
         }
         send(message);
     }
 
     /// <summary>
     /// The logs opened for replaying, all their rows counted in the heat map and the knocks of
-    /// each table shown from now on. An empty list (the replay closed) starts the heat map
+    /// each table shown from now on. An empty list (the replay closed) starts every heat map
     /// again, for live values, and brings back the knocks heard live.
     /// </summary>
     public void UseReplayedLogs(IReadOnlyList<LogRows> logs)
@@ -193,17 +203,13 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         {
             _replayedLogs = logs;
             _replayedKnocks = KnocksIn(logs, knockSettings());
-            if (_traced is null)
+            StartHeatMapsAgain();
+            if (_front is null)
             {
                 return;
             }
-            _traced.Trace.ResetHits();
-            CountReplayedRows(_traced.Trace);
-            // Sent with no place and no values, so the page shows the new heat map straight away.
-            // No row has been looked at, so the notes are the ones known without any.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), [],
-                _traced.Notes.X, _traced.Notes.Y);
-            knocks = BuildKnocksMessage(_traced);
+            message = BuildHeatMapMessage(_front);
+            knocks = BuildKnocksMessage(_front);
         }
         send(message);
         send(knocks);
@@ -219,9 +225,9 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         lock (_lock)
         {
             _replayedKnocks = KnocksIn(_replayedLogs, knockSettings());
-            if (_traced is not null)
+            if (_front is not null)
             {
-                knocks = BuildKnocksMessage(_traced);
+                knocks = BuildKnocksMessage(_front);
             }
         }
         if (knocks is not null)
@@ -231,15 +237,64 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     }
 
     /// <summary>
-    /// The knocks in the table being shown, for a page that has just connected. Null when no
-    /// table is shown.
+    /// The knocks in the table in front, for a page that has just connected. Null when there's
+    /// no table in front to trace.
     /// </summary>
     public RomKnocksMessage? CurrentKnocks()
     {
         lock (_lock)
         {
-            return _traced is null ? null : BuildKnocksMessage(_traced);
+            return _front is null ? null : BuildKnocksMessage(_front);
         }
+    }
+
+    // What to trace a table with: the trace it has already, so its heat map is kept, or a new one.
+    // Only called while holding _lock.
+    private TracedTable TraceOf(FollowedTable table)
+    {
+        TracedTable? traced = _tables.Find(t => t.Followed.RomNumber == table.RomNumber && t.Followed.Name == table.Name);
+        if (traced is null || traced.Followed.Table != table.Table)
+        {
+            return new TracedTable(table);
+        }
+        traced.Trace.ChangeAxes(table.X, table.Y);
+        traced.Followed = table;
+        return traced;
+    }
+
+    // Empties every heat map. While replaying, the front one is then just the logs again, and
+    // the ones behind are once they come to the front. Only called while holding _lock.
+    private void StartHeatMapsAgain()
+    {
+        foreach (TracedTable table in _tables)
+        {
+            table.Trace.ResetHits();
+            table.HasReplayedRows = false;
+        }
+        if (_front is not null)
+        {
+            CountReplayedRows(_front);
+        }
+    }
+
+    // Where a row puts the car, with the heat map as it is now. Only called while holding _lock.
+    private static RomTraceMessage BuildRowMessage(TracedTable table, IReadOnlyList<LiveValue> row, bool replayed)
+    {
+        TableTrace trace = table.Trace;
+        FollowNotes notes = NotesForRow(table, row, replayed);
+        // The hits are copied: the next row changes them while this message waits to be sent.
+        return new RomTraceMessage(table.Followed.RomNumber, table.Followed.Name, trace.Locate(row), trace.Hits.ToList(),
+            trace.InTableOrder(row), notes.X, notes.Y);
+    }
+
+    // The heat map with no place and no values, so the page shows it before the next row comes.
+    // No row has been looked at, so the notes are the ones known without any. Only called while
+    // holding _lock.
+    private static RomTraceMessage BuildHeatMapMessage(TracedTable table)
+    {
+        FollowedTable followed = table.Followed;
+        return new RomTraceMessage(followed.RomNumber, followed.Name, null, table.Trace.Hits.ToList(), [],
+            followed.Notes.X, followed.Notes.Y);
     }
 
     // Looks at a live row for knock, and returns whether the ECU heard it. Only called while
@@ -263,24 +318,31 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     {
         LiveValue? xValue = traced.Trace.ValueAlongX(row);
         FollowNote? x = traced.Trace.CanPlaceAlongX(row)
-            ? AxisFollowing.NoteWhenPlaced(traced.X, xValue)
-            : AxisFollowing.NoteForRow(traced.X, traced.Notes.X, xValue, replayed);
+            ? AxisFollowing.NoteWhenPlaced(traced.Followed.X, xValue)
+            : AxisFollowing.NoteForRow(traced.Followed.X, traced.Followed.Notes.X, xValue, replayed);
 
         LiveValue? yValue = traced.Trace.ValueAlongY(row);
         FollowNote? y = traced.Trace.CanPlaceAlongY(row)
-            ? AxisFollowing.NoteWhenPlaced(traced.Y, yValue)
-            : AxisFollowing.NoteForRow(traced.Y, traced.Notes.Y, yValue, replayed);
+            ? AxisFollowing.NoteWhenPlaced(traced.Followed.Y, yValue)
+            : AxisFollowing.NoteForRow(traced.Followed.Y, traced.Followed.Notes.Y, yValue, replayed);
         return new FollowNotes(x, y);
     }
 
-    // Only called while holding _lock.
-    private void CountReplayedRows(TableTrace trace)
+    // Counts the logs being replayed in a table's heat map, unless they have been. It's done only
+    // for the table in front: a long log takes a while, and counting it in every open table at
+    // once would hold up the rows coming in. Only called while holding _lock.
+    private void CountReplayedRows(TracedTable table)
     {
+        if (table.HasReplayedRows)
+        {
+            return;
+        }
+        table.HasReplayedRows = true;
         foreach (LogRows log in _replayedLogs)
         {
             foreach (IReadOnlyList<LiveValue> row in log.Rows)
             {
-                trace.Add(row);
+                table.Trace.Add(row);
             }
         }
     }
@@ -323,7 +385,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             marks.Add(new KnockMark(cell.Column, cell.Row, cell.Count, cell.Latest));
         }
         _knocksVersion++;
-        return new RomKnocksMessage(traced.RomNumber, traced.Name, _knocksVersion, marks);
+        return new RomKnocksMessage(traced.Followed.RomNumber, traced.Followed.Name, _knocksVersion, marks);
     }
 
     // The table's own values first, then the knock values and the others the user asked to see
@@ -359,23 +421,16 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         return collector.Events.ToList();
     }
 
-    // What the trace needs to know about an axis. One with fixed labels has no values to follow.
-    // Its name goes too, for an axis whose definition doesn't say which logged value it is.
-    private static TracedAxis? TracedAxisFor(RomImage rom, Axis? axis)
-    {
-        if (axis is null)
-        {
-            return null;
-        }
-        List<double> values = axis.Values is null ? [] : rom.ReadAllValues(axis.Values);
-        return new TracedAxis(axis.LogParam, axis.Name, axis.Units, values);
-    }
-
     /// <summary>
-    /// The table the car is being followed across, which ROM it's in, its axes, and what was
-    /// said about following them when it was shown.
+    /// An open table, its trace, and whether the logs being replayed are counted in it.
     /// </summary>
-    private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace, TracedAxis? X, TracedAxis? Y, FollowNotes Notes);
+    private sealed class TracedTable(FollowedTable followed)
+    {
+        public FollowedTable Followed { get; set; } = followed;
+        public TableTrace Trace { get; } = new(followed.Table.SizeX, followed.Table.SizeY, followed.X, followed.Y,
+            followed.Table.LogParam, followed.Table.Cells?.Scaling.Units ?? "");
+        public bool HasReplayedRows { get; set; }
+    }
 
     /// <summary>
     /// A cell where knock was heard, while the knocks message is being built.
@@ -386,5 +441,35 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         public int Row { get; } = row;
         public int Count { get; set; }
         public List<KnockDetail> Latest { get; } = [];
+    }
+}
+
+/// <summary>
+/// An open table to follow the car across: which ROM it's in, its axes, and what there is to say
+/// about following them as far as is known before any values are read.
+/// </summary>
+/// <param name="RomNumber">so a table of the same name in another ROM counts as another</param>
+/// <param name="Name">this table's name, or a combined table's whose axes are this one's</param>
+/// <param name="Table">the table whose axes the car is followed across</param>
+internal sealed record FollowedTable(int RomNumber, string Name, TableDefinition Table, TracedAxis? X, TracedAxis? Y, FollowNotes Notes)
+{
+    /// <summary>
+    /// Reads the table's axes from the ROM as it is now.
+    /// </summary>
+    public static FollowedTable Read(int romNumber, string name, RomImage rom, TableDefinition table, FollowNotes notes)
+    {
+        return new FollowedTable(romNumber, name, table, ReadAxis(rom, table.XAxis), ReadAxis(rom, table.YAxis), notes);
+    }
+
+    // What the trace needs to know about an axis. One with fixed labels has no values to follow.
+    // Its name goes too, for an axis whose definition doesn't say which logged value it is.
+    private static TracedAxis? ReadAxis(RomImage rom, Axis? axis)
+    {
+        if (axis is null)
+        {
+            return null;
+        }
+        List<double> values = axis.Values is null ? [] : rom.ReadAllValues(axis.Values);
+        return new TracedAxis(axis.LogParam, axis.Name, axis.Units, values);
     }
 }
