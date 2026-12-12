@@ -255,4 +255,141 @@ public sealed class JsonDefinitionFormatTests : IDisposable
         Assert.Null(rom.Tables[0].Scalings![0].Min);
         Assert.Null(rom.Tables[0].Scalings![0].Max);
     }
+
+    // A made-up ROM with every property the file can hold set, and two of its tables.
+    private static DefinitionRom EveryProperty() => new()
+    {
+        RomId = new DefinitionRomId
+        {
+            XmlId = "MADE0001", InternalIdAddress = "10", InternalIdString = "MADE0001", Year = "99", Market = "XDM",
+            Make = "Made", Model = "Up", SubModel = "GT", Transmission = "MT", FileSize = "1kb", MemModel = "SH7058",
+            ChecksumModule = "madesum",
+        },
+        Tables =
+        [
+            new DefinitionTable
+            {
+                Type = "2D", Name = "Made Row", Category = "Made", StorageType = "uint8", Endian = "big", SizeX = 2, SizeY = 1,
+                LogParam = "P1", StorageAddress = "0x40", Description = "Made-up <row> at 50°C.",
+                Scalings = [new DefinitionScaling { Units = "°C", Expression = "x-40", ToByte = "x+40", Format = "0.0", FineIncrement = 0.5, CoarseIncrement = 5, Min = -40, Max = 215 }],
+                Tables = [new DefinitionTable { Type = "Static X Axis", Name = "Made Step", Elements = 2, Data = ["one", "two"] }],
+            },
+            new DefinitionTable
+            {
+                Type = "Switch", Name = "Made Switch", StorageAddress = "0x60",
+                States = [new DefinitionState { Name = "on", Data = "00 01" }],
+            },
+        ],
+    };
+
+    [Fact]
+    public void Write_GivesTheseNames_SoTheyNeverChangeInUsersFiles()
+    {
+        // The model's property names are the file's names. If this fails because a property
+        // was renamed, files already written would no longer be read the same.
+        string written = _json.Write(EveryProperty());
+
+        Assert.Equal("""
+            {
+              "formatVersion": 1,
+              "roms": [
+                {
+                  "romId": {
+                    "xmlId": "MADE0001",
+                    "internalIdAddress": "10",
+                    "internalIdString": "MADE0001",
+                    "year": "99",
+                    "market": "XDM",
+                    "make": "Made",
+                    "model": "Up",
+                    "subModel": "GT",
+                    "transmission": "MT",
+                    "fileSize": "1kb",
+                    "memModel": "SH7058",
+                    "checksumModule": "madesum"
+                  },
+                  "tables": [
+                    {
+                      "type": "2D",
+                      "name": "Made Row",
+                      "category": "Made",
+                      "storageType": "uint8",
+                      "endian": "big",
+                      "sizeX": 2,
+                      "sizeY": 1,
+                      "logParam": "P1",
+                      "storageAddress": "0x40",
+                      "scalings": [
+                        {
+                          "units": "°C",
+                          "expression": "x-40",
+                          "toByte": "x+40",
+                          "format": "0.0",
+                          "fineIncrement": 0.5,
+                          "coarseIncrement": 5,
+                          "min": -40,
+                          "max": 215
+                        }
+                      ],
+                      "description": "Made-up <row> at 50°C.",
+                      "tables": [
+                        {
+                          "type": "Static X Axis",
+                          "name": "Made Step",
+                          "elements": 2,
+                          "data": [
+                            "one",
+                            "two"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "Switch",
+                      "name": "Made Switch",
+                      "storageAddress": "0x60",
+                      "states": [
+                        {
+                          "name": "on",
+                          "data": "00 01"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """.ReplaceLineEndings("\n"), written.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Write_ReadsBackTheSame()
+    {
+        string file = WriteFile("written.json", _json.Write(EveryProperty()));
+
+        DefinitionRom read = Assert.Single(_json.LoadChain(file, "MADE0001", NoOtherFile));
+
+        Assert.Null(_json.ReadRomIds(file).Problem);
+        Assert.Equal(_json.Write(EveryProperty()), _json.Write(read));
+    }
+
+    [Fact]
+    public void Write_RefusesARomThatBuildsOnABase()
+    {
+        // Written alone, the file would name a base it hasn't got.
+        Assert.Throws<ArgumentException>(() => _json.Write(EveryProperty() with { Base = "MADEBASE" }));
+    }
+
+    [Fact]
+    public void Write_RefusesATableWithAProblem_OrWithAnAxisThatHasOne()
+    {
+        // The problem can't go in the file, so the table would open from it as if nothing were wrong.
+        DefinitionRom rom = EveryProperty();
+        DefinitionRom withAProblem = rom with { Tables = [rom.Tables[0] with { Problem = "a made-up problem." }] };
+        DefinitionTable axis = rom.Tables[0].Tables![0] with { Problem = "a made-up problem." };
+        DefinitionRom withAnAxisProblem = rom with { Tables = [rom.Tables[0] with { Tables = [axis] }] };
+
+        Assert.Throws<ArgumentException>(() => _json.Write(withAProblem));
+        Assert.Throws<ArgumentException>(() => _json.Write(withAnAxisProblem));
+    }
 }

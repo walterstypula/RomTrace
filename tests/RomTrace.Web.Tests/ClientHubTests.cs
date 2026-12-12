@@ -105,6 +105,21 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheSaveDefinitionAsJsonCommand_ReachesTheRomEditor()
+    {
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        // No ROM is open, so there's nothing to save, but the ROM editor says so.
+        await SendAsync(socket, """{"type":"rom.saveDefinitionAsJson"}""");
+
+        string error = await ReceiveAsync(socket);
+        Assert.Equal("error", TypeOf(error));
+        using JsonDocument json = JsonDocument.Parse(error);
+        Assert.Equal("Couldn't save the definition as JSON", json.RootElement.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task ARomCommand_ReachesTheRomEditor()
     {
         string romPath = Path.Combine(_folder, "test.bin");

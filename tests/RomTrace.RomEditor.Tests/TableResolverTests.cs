@@ -575,4 +575,160 @@ public sealed class TableResolverTests : IDisposable
         Assert.Empty(resolved.Tables);
         Assert.Equal(["Made One: it's a 1D table with more than one value, an axis or switch states, which RomTrace can't show yet."], resolved.LeftOut);
     }
+
+    private IReadOnlyList<DefinitionRom> SampleChain() =>
+        new RomDefinitionFinder(TestRom.DefinitionFormats).Find(_testRom.DefinitionFolder, TestRom.Bytes()).Chain;
+
+    [Fact]
+    public void Fold_GivesOneRomWithNoBase_HoldingTheTablesThatOpen()
+    {
+        IReadOnlyList<DefinitionRom> chain = SampleChain();
+
+        FoldedDefinition folded = TableResolver.Fold(chain);
+
+        Assert.Null(folded.Rom.Base);
+        Assert.Equal("TEST0001", folded.Rom.RomId!.XmlId);
+        // A table past the end of this .bin file is kept: another dump of the ROM may be whole.
+        // A base's table this ROM gives no address for isn't in it.
+        Assert.Equal(
+            ["Sample Timing", "Sample Advance", "Sample Limit", "Sample Row", "sample switch", "Sample Read Only", "Checksum Fix", "Past The End", "Sample Scalar"],
+            folded.Rom.Tables.Select(table => table.Name));
+        Assert.Equal(
+            [
+                "Bad Table: RomTrace can't show a table of type \"4D\".",
+                "Bad Formula: Expected a number at position 2 in \"x*y\".",
+            ],
+            folded.LeftOut);
+    }
+
+    [Fact]
+    public void Fold_ThenResolve_GivesTheSameTables_AsResolvingTheChain()
+    {
+        IReadOnlyList<DefinitionRom> chain = SampleChain();
+        int fileLength = TestRom.Bytes().Length;
+
+        ResolvedTables fromChain = TableResolver.Resolve(chain, fileLength);
+        ResolvedTables fromFolded = TableResolver.Resolve([TableResolver.Fold(chain).Rom], fileLength);
+
+        Assert.Equal(fromChain.Tables.Select(table => table.Name), fromFolded.Tables.Select(table => table.Name));
+        Assert.Equal(["Past The End: it would run past the end of the file."], fromFolded.LeftOut);
+    }
+
+    [Fact]
+    public void Fold_LeavesOutTablesWithAProblem_OrWithAnAxisThatHasOne()
+    {
+        var baseRom = new DefinitionRom
+        {
+            Tables =
+            [
+                RowWithAnAxis("Swapped", problem: "a made-up problem.") with { StorageAddress = null },
+                RowWithAnAxis("Odd Axis", axisProblem: "another made-up problem.") with { StorageAddress = null },
+                RowWithAnAxis("Fine") with { StorageAddress = null },
+            ],
+        };
+        var rom = new DefinitionRom
+        {
+            Base = "MADEBASE",
+            Tables =
+            [
+                new DefinitionTable { Name = "Swapped", StorageAddress = "0" },
+                new DefinitionTable { Name = "Odd Axis", StorageAddress = "0" },
+                new DefinitionTable { Name = "Fine", StorageAddress = "0" },
+            ],
+        };
+
+        FoldedDefinition folded = TableResolver.Fold([rom, baseRom]);
+
+        Assert.Equal(["Fine"], folded.Rom.Tables.Select(table => table.Name));
+        Assert.Equal(["Swapped: a made-up problem.", "Odd Axis: its axis \"Load\": another made-up problem."], folded.LeftOut);
+    }
+
+    [Fact]
+    public void Fold_CopiesTheProcessorAndChecksumCode_FromTheFirstRomInTheChainThatGivesThem()
+    {
+        var baseRom = new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEBASE", MemModel = "SH7058", ChecksumModule = "madesum" } };
+        var middle = new DefinitionRom { Base = "MADEBASE", RomId = new DefinitionRomId { XmlId = "MADEMID", MemModel = "SH7055" } };
+        var rom = new DefinitionRom { Base = "MADEMID", RomId = new DefinitionRomId { XmlId = "MADE0001", Year = "99" } };
+
+        FoldedDefinition folded = TableResolver.Fold([rom, middle, baseRom]);
+
+        Assert.Equal(new DefinitionRomId { XmlId = "MADE0001", Year = "99", MemModel = "SH7055", ChecksumModule = "madesum" }, folded.Rom.RomId);
+    }
+
+    [Fact]
+    public void Fold_CopiesTheFileSize_FromTheFirstRomInTheChainThatGivesIt_AndTrimsTheId()
+    {
+        var baseRom = new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEBASE", FileSize = "1kb" } };
+        var middle = new DefinitionRom { Base = "MADEBASE", RomId = new DefinitionRomId { XmlId = "MADEMID", FileSize = " " } };
+        var rom = new DefinitionRom { Base = "MADEMID", RomId = new DefinitionRomId { XmlId = " MADE0001 " } };
+
+        FoldedDefinition folded = TableResolver.Fold([rom, middle, baseRom]);
+
+        Assert.Equal(new DefinitionRomId { XmlId = "MADE0001", FileSize = "1kb" }, folded.Rom.RomId);
+    }
+
+    [Fact]
+    public void Fold_KeepsTheRomsOwnFileSize_OverItsBases()
+    {
+        var baseRom = new DefinitionRom { RomId = new DefinitionRomId { XmlId = "MADEBASE", FileSize = "1kb" } };
+        var rom = new DefinitionRom { Base = "MADEBASE", RomId = new DefinitionRomId { XmlId = "MADE0001", FileSize = "2kb" } };
+
+        FoldedDefinition folded = TableResolver.Fold([rom, baseRom]);
+
+        Assert.Equal("2kb", folded.Rom.RomId!.FileSize);
+    }
+
+    // A scaling whose numbers are all fine, to change one of them in each test.
+    private static readonly DefinitionScaling FineScaling = new()
+    {
+        Expression = "x",
+        ToByte = "x",
+        Min = 0,
+        Max = 100,
+        FineIncrement = 1,
+        CoarseIncrement = 10,
+    };
+
+    public static TheoryData<DefinitionScaling> ScalingsWithANumberThatIsntFinite() => new()
+    {
+        FineScaling with { Min = double.NegativeInfinity },
+        FineScaling with { Max = double.PositiveInfinity },
+        FineScaling with { Max = double.NaN },
+        FineScaling with { FineIncrement = double.PositiveInfinity },
+        FineScaling with { CoarseIncrement = double.NaN },
+    };
+
+    [Theory]
+    [MemberData(nameof(ScalingsWithANumberThatIsntFinite))]
+    public void Fold_LeavesOutATable_WithANumberThatIsntFinite_InItsSecondScaling(DefinitionScaling secondScaling)
+    {
+        // Opening the ROM checks only the first scaling, so the second is where this would
+        // otherwise get through.
+        var rom = new DefinitionRom
+        {
+            Tables =
+            [
+                RowWithAnAxis("Not Finite") with { Scalings = [FineScaling, secondScaling] },
+                RowWithAnAxis("Fine") with { Scalings = [FineScaling, FineScaling] },
+            ],
+        };
+
+        FoldedDefinition folded = TableResolver.Fold([rom]);
+
+        Assert.Equal(["Fine"], folded.Rom.Tables.Select(table => table.Name));
+        Assert.Equal(["Not Finite: one of its scalings has a limit or step that isn't a number RomTrace can use."], folded.LeftOut);
+    }
+
+    [Fact]
+    public void Fold_LeavesOutATable_WhoseAxisHasANumberThatIsntFinite()
+    {
+        DefinitionTable table = RowWithAnAxis("Not Finite");
+        DefinitionTable axis = table.Tables![0] with { Scalings = [FineScaling with { FineIncrement = double.PositiveInfinity }] };
+        var rom = new DefinitionRom { Tables = [table with { Tables = [axis] }] };
+
+        FoldedDefinition folded = TableResolver.Fold([rom]);
+
+        Assert.Empty(folded.Rom.Tables);
+        Assert.Equal(["Not Finite: its axis \"Load\": one of its scalings has a limit or step that isn't a number RomTrace can use."], folded.LeftOut);
+    }
 }

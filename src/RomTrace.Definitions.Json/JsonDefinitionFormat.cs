@@ -1,11 +1,13 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using RomTrace.RomEditor;
 
 namespace RomTrace.Definitions.Json;
 
 /// <summary>
-/// Reads RomTrace's own definition files: JSON, a list of ROMs, each with its ID, the base it
-/// builds on and its tables.
+/// Reads and writes RomTrace's own definition files: JSON, a list of ROMs, each with its ID, the
+/// base it builds on and its tables.
 /// </summary>
 /// <remarks>
 /// The file looks like this:
@@ -16,6 +18,17 @@ namespace RomTrace.Definitions.Json;
 public sealed class JsonDefinitionFormat : IRomDefinitionFormat
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true, // easy to read and edit by hand
+        // What a definition doesn't give is left out, as in a file written by hand.
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // Units and formulas are written as they are, so °C stays °C and x+1 stays x+1, rather
+        // than \u00B0C and x\u002B1. Escaping is only needed for JSON put into a web page as
+        // HTML; this file is only ever read as JSON.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     // The layout of definition files this code understands.
     private const int SupportedFormatVersion = 1;
@@ -79,6 +92,50 @@ public sealed class JsonDefinitionFormat : IRomDefinitionFormat
             currentFileRoms = LoadRoms(otherFile);
             return RomIn(currentFileRoms, baseId);
         });
+    }
+
+    /// <summary>
+    /// The text of a definition file holding just this ROM, in the layout this code reads.
+    /// </summary>
+    /// <param name="rom">a ROM that builds on no base, with no table a reader found a problem with</param>
+    /// <exception cref="ArgumentException">the ROM builds on a base, or has a table with a problem</exception>
+    public string Write(DefinitionRom rom)
+    {
+        // The file has only this ROM, so a base it names couldn't be found from it.
+        if (rom.Base is not null)
+        {
+            throw new ArgumentException($"The ROM builds on {rom.Base}, so it can't be written to a file on its own.", nameof(rom));
+        }
+
+        // A table's problem isn't written, so it would open from the file as if nothing were
+        // wrong. Such tables must have been left out before this.
+        foreach (DefinitionTable table in rom.Tables)
+        {
+            if (HasAProblem(table))
+            {
+                throw new ArgumentException($"\"{table.Name}\" has a problem, so it can't be written.", nameof(rom));
+            }
+        }
+
+        var file = new DefinitionFile { FormatVersion = SupportedFormatVersion, Roms = [rom] };
+        return JsonSerializer.Serialize(file, WriteOptions);
+    }
+
+    // Whether the table, or one of its axes, has a problem.
+    private static bool HasAProblem(DefinitionTable table)
+    {
+        if (table.Problem is not null)
+        {
+            return true;
+        }
+        foreach (DefinitionTable axis in table.Tables ?? [])
+        {
+            if (axis.Problem is not null)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The ROM with this ID, or null. A null in the list (written by hand, say) is passed over.

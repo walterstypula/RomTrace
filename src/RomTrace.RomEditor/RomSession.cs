@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using RomTrace.Profiles;
 using RomTrace.Trace;
 
 namespace RomTrace.RomEditor;
@@ -31,6 +32,7 @@ public sealed partial class RomSession
     private readonly string? _recipesPath;
     private readonly ILogger _logger;
     private readonly RomDefinitionFinder _finder;
+    private readonly Func<DefinitionRom, string>? _writeDefinitionAsJson;
 
     private RomImage? _rom;                 // null until a ROM is opened
     private int _romNumber;                 // goes up by one each time a ROM is opened; 0 before the first
@@ -93,12 +95,18 @@ public sealed partial class RomSession
     /// the Subaru ones.
     /// </param>
     /// <param name="clock">the time now, for when each knock was heard; the computer's clock unless a test gives its own</param>
+    /// <param name="writeDefinitionAsJson">
+    /// Turns a definition into the text of a RomTrace JSON definition file, for saving the open
+    /// ROM's definition as JSON. Without it, that can't be done.
+    /// </param>
     public RomSession(Func<string> definitionFolder, IReadOnlyList<IRomDefinitionFormat> definitionFormats,
         IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
-        string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null)
+        string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null,
+        Func<DefinitionRom, string>? writeDefinitionAsJson = null)
     {
         _definitionFolder = definitionFolder;
         _finder = new RomDefinitionFinder(definitionFormats);
+        _writeDefinitionAsJson = writeDefinitionAsJson;
         _dialogs = dialogs;
         _recipesPath = recipesPath;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
@@ -277,6 +285,10 @@ public sealed partial class RomSession
                 SaveAs(command.File);
                 break;
 
+            case "rom.saveDefinitionAsJson":
+                SaveDefinitionAsJson();
+                break;
+
             case "rom.resetHeatMap":
                 _trace.ResetHeatMap();
                 _status = "The heat map is starting again.";
@@ -344,7 +356,7 @@ public sealed partial class RomSession
         _rom = loaded.Rom;
         _romNumber++;
         _romPath = path;
-        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File,
+        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File, found.Format, found.Chain,
             RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize));
         ChecksumReport checksums = _rom.CheckChecksums();
         _checksums = checksums.Text;
@@ -695,6 +707,128 @@ public sealed partial class RomSession
     }
 
     /// <summary>
+    /// Writes the open ROM's definition, with the bases it builds on folded in, as a new
+    /// RomTrace JSON file named after the ROM's ID, in the ECU definitions folder. A file that's
+    /// there already is never replaced: it may be one the user made or changed by hand.
+    /// </summary>
+    private void SaveDefinitionAsJson()
+    {
+        OpenedRom opened = _opened ?? throw new InvalidOperationException("Open a ROM first.");
+        Func<DefinitionRom, string> write = _writeDefinitionAsJson
+            ?? throw new InvalidOperationException("This RomTrace can't save definitions as JSON.");
+
+        // Saved again, it would only be a second copy of a file that's there already.
+        if (opened.DefinitionFormat == JsonFormatName)
+        {
+            throw new InvalidOperationException("This ROM's definition is already RomTrace JSON.");
+        }
+
+        string xmlId = opened.XmlId.Trim();
+        if (!IsSafeFileName(xmlId))
+        {
+            throw new InvalidOperationException(
+                $"The ROM's ID \"{xmlId}\" can't be used as a file name, so its definition wasn't saved. Only an ID of letters, digits, - and _ can.");
+        }
+
+        // The folder is asked for now, not when the ROM was opened, as it may have been changed
+        // in the settings since.
+        string folder = _definitionFolder();
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            SayTheDefinitionsFolderIsntThere(folder);
+            return;
+        }
+
+        FoldedDefinition folded = TableResolver.Fold(opened.Chain);
+        string fileName = xmlId + ".json";
+        string path = Path.Combine(folder, fileName);
+        if (!SafeFile.WriteNewText(path, write(folded.Rom)))
+        {
+            _status = $"There's already a {fileName} in the ECU definitions folder, so nothing was saved. Move or rename it first to save this one.";
+            return;
+        }
+
+        // Only file names go in the log: a full path holds the user's name.
+        _logger.LogInformation("Saved the definition of {XmlId} from {Definition} ({Format}) as {File}",
+            xmlId, Path.GetFileName(opened.DefinitionFile), opened.DefinitionFormat, fileName);
+        foreach (string problem in folded.LeftOut)
+        {
+            _logger.LogInformation("Left out of {File}: {Problem}", fileName, problem);
+        }
+
+        _status = $"Saved the definition as {path}. RomTrace uses it for this ROM from the next time it's opened. To go back to the original definition, delete {fileName}.";
+        if (folded.LeftOut.Count == 1)
+        {
+            _status += " 1 table couldn't be used, so it was left out (RomTrace's own log says which, and why).";
+        }
+        else if (folded.LeftOut.Count > 1)
+        {
+            _status += $" {folded.LeftOut.Count} tables couldn't be used, so they were left out (RomTrace's own log says which, and why).";
+        }
+    }
+
+    /// <summary>
+    /// Shows the user that the ECU definitions folder isn't there, naming it so they can see
+    /// which one is meant.
+    /// </summary>
+    /// <remarks>
+    /// Not thrown as an error, as an error's text goes into the log too, and the log never holds
+    /// a full path: it has the user's name in it.
+    /// </remarks>
+    private void SayTheDefinitionsFolderIsntThere(string folder)
+    {
+        string title = ErrorTitle("rom.saveDefinitionAsJson");
+        _logger.LogWarning("{Title}: the ECU definitions folder isn't there.", title);
+        _status = title + ".";
+        Post(new RomErrorMessage(title, $"The ECU definitions folder \"{folder}\" isn't there. Pick it in Settings."));
+    }
+
+    // The name the JSON format's reader gives itself, so a ROM opened from one is known.
+    private const string JsonFormatName = "RomTrace JSON";
+
+    // Longer IDs than this are refused: no real ROM has one, and a very long file name fails
+    // on some systems in a way that's hard to explain.
+    private const int LongestId = 100;
+
+    // Names Windows keeps for devices, even with ".json" after them. Writing to one would write
+    // nowhere, but look as if it had worked. Only these need listing: the character check
+    // already refuses the others, which use characters other than plain letters and digits.
+    private static readonly string[] DeviceNames =
+    [
+        "CON", "PRN", "AUX", "NUL",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+
+    /// <summary>
+    /// Whether a ROM's ID can be a file name as it is, on every system: only letters, digits, -
+    /// and _, so it can't name another folder or a file the system treats specially, and not
+    /// too long.
+    /// </summary>
+    private static bool IsSafeFileName(string id)
+    {
+        if (id.Length == 0 || id.Length > LongestId)
+        {
+            return false;
+        }
+        foreach (char c in id)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')
+            {
+                return false;
+            }
+        }
+        foreach (string device in DeviceNames)
+        {
+            if (string.Equals(id, device, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
     /// The file the user wants: the full path the page sent, or if it sent none, the one the
     /// user picks in the computer's own window. Null if they cancelled that window.
     /// </summary>
@@ -852,6 +986,7 @@ public sealed partial class RomSession
         "rom.open" => "Couldn't open the ROM",
         "rom.openTable" => "Couldn't show the table",
         "rom.saveAs" => "Couldn't save the ROM",
+        "rom.saveDefinitionAsJson" => "Couldn't save the definition as JSON",
         "rom.undo" => "Couldn't undo",
         "rom.redo" => "Couldn't redo",
         "rom.openCompare" => "Couldn't open the ROM to compare with",
@@ -871,7 +1006,7 @@ public sealed partial class RomSession
         if (_rom is not null && _opened is not null)
         {
             info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
-                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind));
+                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat);
             foreach (TableDefinition table in _rom.Tables)
             {
                 tables.Add(new RomTableInfo(table.Name, table.Category, TableMessages.KindName(table.Kind), _rom.IsModified(table), _compare?.StatusOf(_rom, table)));
@@ -1030,7 +1165,8 @@ public sealed partial class RomSession
     /// What was found out about the open ROM when it was opened.
     /// </summary>
     // SizeWarning: a sentence saying the file isn't the size its definition says, or "".
-    private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile, string SizeWarning);
+    private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile, string DefinitionFormat,
+        IReadOnlyList<DefinitionRom> Chain, string SizeWarning);
 
     /// <summary>
     /// A ROM file just read, with what its definition says about it.

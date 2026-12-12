@@ -93,7 +93,8 @@ public sealed class RomSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
 
         RomStateMessage state = LastState;
-        Assert.Equal(new OpenRomInfo("test.bin", RomPath("test.bin"), RomPath("test-changed.bin"), "TEST0001", "99 XDM Sample Testcar GT MT", "sample.json", "Checksums are good.", Unsaved: false), state.Rom);
+        Assert.Equal(new OpenRomInfo("test.bin", RomPath("test.bin"), RomPath("test-changed.bin"), "TEST0001", "99 XDM Sample Testcar GT MT", "sample.json", "Checksums are good.", Unsaved: false,
+            DefinitionFormat: "RomTrace JSON"), state.Rom);
         Assert.Contains(new RomTableInfo("Sample Timing", "Timing", "3D", Modified: false), state.Tables);
         Assert.Contains(new RomTableInfo("sample switch", "Switches", "Switch", Modified: false), state.Tables);
         Assert.False(state.Busy);
@@ -1656,5 +1657,244 @@ public sealed class RomSessionTests : IDisposable
         Assert.Contains(" 2 tables in the definition couldn't be used", LastState.Status);
         Assert.Contains(log.Lines, line => line.Contains("Left out of test.bin: Made Odd Size: line 4 of made.xml: sizey=\"two\" isn't a whole number."));
         Assert.Contains(log.Lines, line => line.Contains("Left out of test.bin: Made Swapped: it has swapxy=\"true\", which RomTrace can't show yet."));
+    }
+
+    // ---- Save as JSON ----
+
+    // The formats a session that saves as JSON reads: saving is for a definition that isn't
+    // JSON already, so these tests use one in RomRaider's format.
+    private static readonly IReadOnlyList<IRomDefinitionFormat> JsonAndRomRaider =
+        [new Definitions.Json.JsonDefinitionFormat(), new Definitions.RomRaider.RomRaiderDefinitionFormat()];
+
+    // A session that can save definitions as JSON, as the app's is.
+    private RomSession SessionThatSavesJson(LogLines? log = null)
+    {
+        var session = new RomSession(() => _testRom.DefinitionFolder, JsonAndRomRaider, loggerFactory: log,
+            writeDefinitionAsJson: new Definitions.Json.JsonDefinitionFormat().Write);
+        session.Send += _sent.Add;
+        return session;
+    }
+
+    // Puts a made-up RomRaider definition of the test ROM, as "sample.xml", in the JSON
+    // sample's place. It has one table that opens, and any others given.
+    private void WriteRomRaiderDefinition(string xmlId = "TEST0001", string moreTables = "")
+    {
+        File.Delete(Path.Combine(_testRom.DefinitionFolder, "sample.json"));
+        File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "sample.xml"), $"""
+            <roms>
+              <rom>
+                <romid>
+                  <xmlid>{xmlId}</xmlid>
+                  <internalidaddress>10</internalidaddress>
+                  <internalidstring>TEST0001</internalidstring>
+                </romid>
+                <table type="2D" name="Made Value" category="Made" storagetype="uint8" storageaddress="0x4">
+                  <scaling units="steps" expression="x" to_byte="x" format="0" />
+                </table>
+                {moreTables}
+              </rom>
+            </roms>
+            """);
+    }
+
+    // A table whose size can't be read, so it can't be used.
+    private const string TableThatCantBeUsed = """
+        <table type="2D" name="Made Odd Size" storagetype="uint8" storageaddress="0x8" sizey="two" />
+        """;
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_WritesTheRomsIdDotJson_AndSaysWhere_AndHowToGoBack()
+    {
+        WriteRomRaiderDefinition();
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        string saved = Path.Combine(_testRom.DefinitionFolder, "TEST0001.json");
+        Assert.Null(LastError);
+        Assert.True(File.Exists(saved));
+        Assert.Equal($"Saved the definition as {saved}. RomTrace uses it for this ROM from the next time it's opened. To go back to the original definition, delete TEST0001.json.",
+            LastState.Status);
+        Assert.Equal(["sample.xml", "TEST0001.json"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_WithOneTableLeftOut_SaysSo()
+    {
+        WriteRomRaiderDefinition(moreTables: TableThatCantBeUsed);
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Null(LastError);
+        Assert.EndsWith("delete TEST0001.json. 1 table couldn't be used, so it was left out (RomTrace's own log says which, and why).", LastState.Status);
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_LogsFileNames_NeverTheirFolders()
+    {
+        WriteRomRaiderDefinition(moreTables: TableThatCantBeUsed);
+        var log = new LogLines();
+        RomSession session = SessionThatSavesJson(log);
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        log.Lines.Clear();
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Contains(log.Lines, line => line.Contains("Saved the definition of TEST0001 from sample.xml (RomRaider) as TEST0001.json"));
+        Assert.Contains(log.Lines, line => line.Contains("Left out of TEST0001.json: Made Odd Size: "));
+        Assert.All(log.Lines, line => Assert.DoesNotContain(_testRom.Folder, line));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_WhenTheDefinitionIsJsonAlready_SaysSo_AndWritesNothing()
+    {
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("Couldn't save the definition as JSON", LastError!.Title);
+        Assert.Equal("This ROM's definition is already RomTrace JSON.", LastError.Text);
+        Assert.Equal(["sample.json"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_NeverReplacesAFileThatsThere()
+    {
+        WriteRomRaiderDefinition();
+        string taken = Path.Combine(_testRom.DefinitionFolder, "TEST0001.json");
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        File.WriteAllText(taken, "the user's own");
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Null(LastError);
+        Assert.Equal("There's already a TEST0001.json in the ECU definitions folder, so nothing was saved. Move or rename it first to save this one.", LastState.Status);
+        Assert.Equal("the user's own", File.ReadAllText(taken));
+        Assert.Equal(["sample.xml", "TEST0001.json"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Theory]
+    [InlineData("TEST 0001")]
+    [InlineData("../TEST0001")]
+    [InlineData("TEST.0001")]
+    [InlineData("NUL")]
+    [InlineData("A1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890")] // 101 characters
+    public async Task SaveDefinitionAsJson_RefusesAnIdThatCantBeAFileName(string xmlId)
+    {
+        WriteRomRaiderDefinition(xmlId);
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("Couldn't save the definition as JSON", LastError!.Title);
+        Assert.Contains($"The ROM's ID \"{xmlId}\" can't be used as a file name", LastError.Text);
+        Assert.Equal(["sample.xml"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+        Assert.Empty(Directory.GetFiles(_testRom.Folder, "*.json"));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_TakesAnIdOf100Characters()
+    {
+        string xmlId = new('A', 100);
+        WriteRomRaiderDefinition(xmlId);
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Null(LastError);
+        Assert.True(File.Exists(Path.Combine(_testRom.DefinitionFolder, xmlId + ".json")));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_WithNoRomOpen_SaysSo()
+    {
+        RomSession session = SessionThatSavesJson();
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("Open a ROM first.", LastError!.Text);
+        Assert.Equal(["sample.json"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task SaveDefinitionAsJson_RefusesAnEmptyId(string xmlId)
+    {
+        WriteRomRaiderDefinition(xmlId);
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("Couldn't save the definition as JSON", LastError!.Title);
+        Assert.Equal(["sample.xml"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveDefinitionAsJson_WithNoDefinitionsFolder_SaysSo_AndWritesNothing(bool folderNotSet)
+    {
+        WriteRomRaiderDefinition();
+        string folder = _testRom.DefinitionFolder;
+        var log = new LogLines();
+        var session = new RomSession(() => folder, JsonAndRomRaider, loggerFactory: log,
+            writeDefinitionAsJson: new Definitions.Json.JsonDefinitionFormat().Write);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        // The folder goes away, or is cleared in the settings, after the ROM was opened.
+        folder = folderNotSet ? "" : Path.Combine(_testRom.Folder, "gone");
+        log.Lines.Clear();
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("Couldn't save the definition as JSON", LastError!.Title);
+        Assert.Equal($"The ECU definitions folder \"{folder}\" isn't there. Pick it in Settings.", LastError.Text);
+        Assert.Equal("Couldn't save the definition as JSON.", LastState.Status);
+        // The page names the folder, but the log never holds a full path.
+        Assert.Contains(log.Lines, line => line.Contains("the ECU definitions folder isn't there"));
+        Assert.All(log.Lines, line => Assert.DoesNotContain(_testRom.Folder, line));
+        Assert.Equal(["sample.xml"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+        Assert.False(Directory.Exists(Path.Combine(_testRom.Folder, "gone")));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_WithoutAWriter_SaysSo()
+    {
+        WriteRomRaiderDefinition();
+        var session = new RomSession(() => _testRom.DefinitionFolder, JsonAndRomRaider);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Equal("This RomTrace can't save definitions as JSON.", LastError!.Text);
+        Assert.Equal(["sample.xml"], Directory.GetFiles(_testRom.DefinitionFolder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task SaveDefinitionAsJson_ANameThatDiffersOnlyInCapitals_NeverChangesTheUsersFile()
+    {
+        WriteRomRaiderDefinition();
+        RomSession session = SessionThatSavesJson();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        string theirs = Path.Combine(_testRom.DefinitionFolder, "test0001.json");
+        File.WriteAllText(theirs, "the user's own");
+
+        await session.RunAsync(new RomCommand("rom.saveDefinitionAsJson"));
+
+        Assert.Null(LastError);
+        Assert.Equal("the user's own", File.ReadAllText(theirs));
+        // On Windows and macOS it's the same file, so nothing is saved; on Linux it's another.
+        bool sameFile = Directory.GetFiles(_testRom.DefinitionFolder, "*.json").Length == 1;
+        Assert.StartsWith(sameFile ? "There's already a TEST0001.json" : "Saved the definition as", LastState.Status);
     }
 }

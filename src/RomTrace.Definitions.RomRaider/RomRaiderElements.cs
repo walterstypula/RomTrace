@@ -204,8 +204,8 @@ internal static class RomRaiderElements
         Expression = scaling.Attribute("expression")?.Value,
         ToByte = scaling.Attribute("to_byte")?.Value,
         Format = scaling.Attribute("format")?.Value,
-        FineIncrement = NumberIfReadable(scaling, "fineincrement"),
-        CoarseIncrement = NumberIfReadable(scaling, "coarseincrement"),
+        FineIncrement = Step(scaling, "fineincrement", file, problem),
+        CoarseIncrement = Step(scaling, "coarseincrement", file, problem),
         Min = Limit(scaling, "min", file, problem),
         Max = Limit(scaling, "max", file, problem),
     };
@@ -262,7 +262,8 @@ internal static class RomRaiderElements
 
     /// <summary>
     /// A scaling's min or max: the attribute as a number, like "0.5" or ".5", or null if the
-    /// element doesn't have it, or if it's there but isn't a number. Then a problem is noted.
+    /// element doesn't have it, or if it's there but isn't a number, or is infinity or NaN.
+    /// Then a problem is noted.
     /// </summary>
     private static double? Limit(XElement element, string name, string file, FirstProblem problem)
     {
@@ -271,32 +272,45 @@ internal static class RomRaiderElements
         {
             return null;
         }
-        if (TryReadNumber(text, out double value))
+        if (!TryReadNumber(text, out double value))
         {
-            return value;
+            // Dropping a limit would let a value be set past it, so a limit that can't be read
+            // is never passed over: the table is left out.
+            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number."));
+            return null;
         }
-
-        // Dropping a limit would let a value be set past it, so a limit that can't be read
-        // is never passed over: the table is left out.
-        problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number."));
-        return null;
+        if (!double.IsFinite(value))
+        {
+            // "1e999" reads as infinity. A limit of infinity, or NaN, isn't a limit, and the
+            // table couldn't be saved again, so it's left out too.
+            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number RomTrace can use."));
+            return null;
+        }
+        return value;
     }
 
     /// <summary>
-    /// The attribute as a number, or null if the element doesn't have it or it can't be read.
+    /// A scaling's step: the attribute as a number, or null if the element doesn't have it or
+    /// it can't be read. A step of infinity or NaN notes a problem.
     /// </summary>
     /// <remarks>
-    /// For a step the value moves by: one that can't be read is left to the usual step, as
-    /// it can't put a value anywhere it shouldn't be.
+    /// A step that can't be read is left to the usual step, as it can't put a value anywhere
+    /// it shouldn't be. But one that reads as infinity or NaN would turn any value it's added
+    /// to into infinity or NaN, so the table is left out.
     /// </remarks>
-    private static double? NumberIfReadable(XElement element, string name)
+    private static double? Step(XElement element, string name, string file, FirstProblem problem)
     {
         string? text = element.Attribute(name)?.Value;
-        if (text is not null && TryReadNumber(text, out double value))
+        if (text is null || !TryReadNumber(text, out double value))
         {
-            return value;
+            return null;
         }
-        return null;
+        if (!double.IsFinite(value))
+        {
+            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number RomTrace can use."));
+            return null;
+        }
+        return value;
     }
 
     private static bool TryReadNumber(string text, out double value) =>

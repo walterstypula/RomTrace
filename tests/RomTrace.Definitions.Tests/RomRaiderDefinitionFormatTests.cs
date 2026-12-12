@@ -445,6 +445,53 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
     }
 
     [Theory]
+    [InlineData("fineincrement=\"1e999\"")]
+    [InlineData("coarseincrement=\"NaN\"")]
+    [InlineData("min=\"-Infinity\"")]
+    public void LoadChain_ANumberThatIsntFinite_LeavesOnlyThatTableOut(string attribute)
+    {
+        // "1e999" reads as infinity. A limit or step like that is no use, and can't be saved.
+        string file = WriteFile("notfinite.xml", $"""
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="2D" name="Made" storageaddress="0" sizey="2">
+                  <scaling units="made" {attribute} />
+                </table>
+                <table type="2D" name="Made Fine" storageaddress="4" sizey="2" />
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
+        Assert.Equal([$"Made: line 5 of notfinite.xml: {attribute} isn't a number RomTrace can use."], resolved.LeftOut);
+    }
+
+    [Fact]
+    public void LoadChain_AMaxOfInfinity_InTheSecondScaling_LeavesTheTableOut()
+    {
+        // Only the first scaling is used to show the table, but every one is saved.
+        string file = WriteFile("secondscaling.xml", """
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="2D" name="Made" storageaddress="0" sizey="2">
+                  <scaling units="made" min="0" max="10" />
+                  <scaling units="other" max="Infinity" />
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal(["Made: line 6 of secondscaling.xml: max=\"Infinity\" isn't a number RomTrace can use."], resolved.LeftOut);
+    }
+
+    [Theory]
     [InlineData("1D")]
     [InlineData(" 1d ")]
     public void LoadChain_A1DTable_IsOneValue_WithItsScaling_AndAChangeSavesItsBytes(string type)

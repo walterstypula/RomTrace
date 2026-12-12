@@ -56,14 +56,16 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
 // The formats of ECU definition file that are read. When a ROM is in files of more than one,
 // the one earlier in the list is used.
-List<IRomDefinitionFormat> definitionFormats = [new JsonDefinitionFormat(), new RomRaiderDefinitionFormat(), new EcuFlashDefinitionFormat()];
+var jsonDefinitions = new JsonDefinitionFormat();
+List<IRomDefinitionFormat> definitionFormats = [jsonDefinitions, new RomRaiderDefinitionFormat(), new EcuFlashDefinitionFormat()];
 var romSession = new RomSession(
     () => AppSettings.ExpandPath(session.Settings.RomDefinitionFolder),
     definitionFormats,
     fileDialogs,
     loggerFactory,
     Path.Combine(AppSettings.ConfigFolder, Recipes.FileName),
-    () => session.Settings.Knock);
+    () => session.Settings.Knock,
+    writeDefinitionAsJson: jsonDefinitions.Write);
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
 // which in a log.

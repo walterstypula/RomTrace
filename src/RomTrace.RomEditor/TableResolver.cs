@@ -9,6 +9,12 @@ namespace RomTrace.RomEditor;
 public sealed record ResolvedTables(IReadOnlyList<TableDefinition> Tables, IReadOnlyList<string> LeftOut);
 
 /// <summary>
+/// A ROM made into one definition with no base, and the tables that were left out of it, each
+/// as "Name: why".
+/// </summary>
+public sealed record FoldedDefinition(DefinitionRom Rom, IReadOnlyList<string> LeftOut);
+
+/// <summary>
 /// Works out a ROM's tables from its definition and the bases it builds on.
 /// </summary>
 /// <remarks>
@@ -58,6 +64,120 @@ public static class TableResolver
         }
 
         return new ResolvedTables(tables, leftOut);
+    }
+
+    /// <summary>
+    /// The ROM and its bases made into one definition with no base, for writing to a file of
+    /// its own. It has only the tables this ROM has (the ones with an address) that RomTrace can
+    /// use; the others are in <see cref="FoldedDefinition.LeftOut"/>, with why.
+    /// </summary>
+    /// <remarks>
+    /// A table with a problem its definition's reader found is left out because the file can't
+    /// carry the reason: written without it, the table would open from that file as if nothing
+    /// were wrong. Any other table that couldn't be opened is left out too, so the file never
+    /// holds something RomTrace can't open. A table that runs past the end of this ROM's .bin
+    /// file is kept: that's about the .bin file, not the definition.
+    /// </remarks>
+    /// <param name="chain">The ROM first, then the base it builds on, then that one's base, and so on.</param>
+    public static FoldedDefinition Fold(IReadOnlyList<DefinitionRom> chain)
+    {
+        var tables = new List<DefinitionTable>();
+        var leftOut = new List<string>();
+        foreach (DefinitionTable table in MergeChain(chain))
+        {
+            // No address means this ROM doesn't have the table, as when resolving.
+            if (table.StorageAddress is null)
+            {
+                continue;
+            }
+
+            // Building it is only a check, the same one opening the ROM makes. Opening checks
+            // only the first scaling's limits, but every scaling is written to the file.
+            try
+            {
+                Build(table);
+                ThrowIfANumberIsntFinite(table);
+                tables.Add(table);
+            }
+            catch (FormatException ex)
+            {
+                leftOut.Add($"{table.Name ?? "(no name)"}: {ex.Message}");
+            }
+        }
+
+        DefinitionRomId romId = chain[0].RomId ?? new DefinitionRomId();
+        // The processor, the checksum code and the file size may come from a base. They're
+        // copied in, so the folded ROM is still known as 16-bit or 32-bit, still names its
+        // checksum code, and still warns about a .bin file of the wrong size. The ID is saved
+        // trimmed, as it's the file's name too.
+        romId = romId with
+        {
+            XmlId = romId.XmlId?.Trim(),
+            MemModel = FirstGiven(chain, id => id.MemModel),
+            ChecksumModule = FirstGiven(chain, id => id.ChecksumModule),
+            FileSize = FirstGiven(chain, id => id.FileSize),
+        };
+
+        var rom = new DefinitionRom { Base = null, RomId = romId, Tables = tables };
+        return new FoldedDefinition(rom, leftOut);
+    }
+
+    // The ROM's own value of one ID field, or failing that, the first base's that gives one.
+    private static string? FirstGiven(IReadOnlyList<DefinitionRom> chain, Func<DefinitionRomId, string?> field)
+    {
+        foreach (DefinitionRom rom in chain)
+        {
+            if (rom.RomId is null)
+            {
+                continue;
+            }
+            string? value = field(rom.RomId);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Throws <see cref="FormatException"/> if any scaling of the table, or of one of its axes,
+    /// has a limit or step that's infinity or NaN.
+    /// </summary>
+    /// <remarks>
+    /// JSON has no way to write infinity or NaN, so such a table can't be saved. And a limit or
+    /// step like that is no use to anyone.
+    /// </remarks>
+    private static void ThrowIfANumberIsntFinite(DefinitionTable table)
+    {
+        if (HasANumberThatIsntFinite(table))
+        {
+            throw new FormatException("one of its scalings has a limit or step that isn't a number RomTrace can use.");
+        }
+        foreach (DefinitionTable axis in table.Tables ?? [])
+        {
+            if (HasANumberThatIsntFinite(axis))
+            {
+                string axisName = axis.Name ?? axis.Type ?? "(no name)";
+                throw new FormatException($"its axis \"{axisName}\": one of its scalings has a limit or step that isn't a number RomTrace can use.");
+            }
+        }
+    }
+
+    private static bool HasANumberThatIsntFinite(DefinitionTable table)
+    {
+        foreach (DefinitionScaling scaling in table.Scalings ?? [])
+        {
+            double?[] numbers = [scaling.Min, scaling.Max, scaling.FineIncrement, scaling.CoarseIncrement];
+            foreach (double? number in numbers)
+            {
+                if (number is double value && !double.IsFinite(value))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>

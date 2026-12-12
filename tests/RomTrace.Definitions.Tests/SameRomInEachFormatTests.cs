@@ -245,6 +245,56 @@ public sealed class SameRomInEachFormatTests : IDisposable
         Assert.Same(totalTiming.Base.YAxis, knock.DownGoesBy);
     }
 
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public void Folding_GivesTheSameTables_AsTheChain(string formatFolder)
+    {
+        FoundDefinition found = FindIn(formatFolder);
+        int fileLength = RomBytes().Length;
+
+        ResolvedTables fromChain = TableResolver.Resolve(found.Chain, fileLength);
+        FoldedDefinition folded = TableResolver.Fold(found.Chain);
+        ResolvedTables fromFolded = TableResolver.Resolve([folded.Rom], fileLength);
+
+        Assert.Empty(folded.LeftOut);
+        Assert.Empty(fromFolded.LeftOut);
+        Assert.Equal(DescribeAll(fromChain.Tables), DescribeAll(fromFolded.Tables));
+    }
+
+    [Theory]
+    [MemberData(nameof(Formats))]
+    public void TheDefinitionSavedAsJson_ReadBack_OpensTheRomTheSame(string formatFolder)
+    {
+        FoundDefinition found = FindIn(formatFolder);
+        ResolvedTables fromChain = TableResolver.Resolve(found.Chain, RomBytes().Length);
+        var json = new JsonDefinitionFormat();
+        string savedFolder = Path.Combine(_folder, "Saved");
+        Directory.CreateDirectory(savedFolder);
+        File.WriteAllText(Path.Combine(savedFolder, "SAME0001.json"), json.Write(TableResolver.Fold(found.Chain).Rom));
+
+        FoundDefinition saved = Finder().Find(savedFolder, RomBytes());
+        ResolvedTables fromSaved = TableResolver.Resolve(saved.Chain, RomBytes().Length);
+
+        Assert.Equal("RomTrace JSON", saved.Format);
+        DefinitionRom savedRom = Assert.Single(saved.Chain);
+        Assert.Null(savedRom.Base);
+        Assert.Equal(found.EcuKind, saved.EcuKind);
+        Assert.Equal(found.ChecksumModule, saved.ChecksumModule);
+        Assert.Equal(found.RomId with { MemModel = "SH7058", ChecksumModule = "samesum" }, saved.RomId);
+        Assert.Empty(fromSaved.LeftOut);
+        Assert.Equal(DescribeAll(fromChain.Tables), DescribeAll(fromSaved.Tables));
+    }
+
+    private static List<string> DescribeAll(IReadOnlyList<TableDefinition> tables)
+    {
+        var lines = new List<string>();
+        foreach (TableDefinition table in tables)
+        {
+            lines.Add(Describe(table));
+        }
+        return lines;
+    }
+
     // The ROM saved with one cell changed, opened with this format's definition.
     private byte[] SaveWithOneChange(string formatFolder, string tableName, int cell, double value)
     {

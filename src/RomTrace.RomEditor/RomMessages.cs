@@ -20,6 +20,8 @@ namespace RomTrace.RomEditor;
 /// <item>rom.setSwitch (Table, State): put a switch in one of its states.</item>
 /// <item>rom.undo, rom.redo: undo or redo the last change.</item>
 /// <item>rom.saveAs (File): save the ROM as a new file, with its checksums fixed. It never overwrites a file.</item>
+/// <item>rom.saveDefinitionAsJson: save the open ROM's definition, with its bases folded in, as
+/// "&lt;ROM ID&gt;.json" in the definitions folder. It never overwrites a file.</item>
 /// <item>rom.resetHeatMap: start counting the open table's heat map again, and forget the knocks heard live.</item>
 /// <item>rom.openCompare (File): open a second ROM to compare with, and copy from. It's never changed.</item>
 /// <item>rom.closeCompare: stop comparing.</item>
@@ -119,8 +121,9 @@ public sealed record RomStateMessage(
 /// <param name="Unsaved">it has changes that aren't saved yet</param>
 /// <param name="SuggestedSavePath">the full path Save As suggests: "&lt;name&gt;-changed.bin", next to it</param>
 /// <param name="EcuKind">"16-bit" or "32-bit", from its definition, or null when the definition doesn't say</param>
+/// <param name="DefinitionFormat">the definition file's format: "RomTrace JSON", "RomRaider" or "EcuFlash"</param>
 public sealed record OpenRomInfo(string File, string Path, string SuggestedSavePath, string XmlId, string Car, string DefinitionFile, string Checksums, bool Unsaved,
-    string? EcuKind = null);
+    string? EcuKind = null, string? DefinitionFormat = null);
 
 /// <summary>
 /// The ROM opened to compare with.

@@ -1079,6 +1079,26 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.Equal("Made Value: line 4 of base.xml: min=\"none\" isn't a number.", Assert.Single(resolved.LeftOut));
     }
 
+    [Theory]
+    [InlineData("inc=\"1e999\"")]
+    [InlineData("inc=\"1e308\"")] // ten of these, the big step, is infinity
+    [InlineData("max=\"Infinity\"")]
+    [InlineData("min=\"NaN\"")]
+    public void ANumberThatIsntFinite_LeavesTheTableOut_NamingTheScalingsLine(string attribute)
+    {
+        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
+            romTables: """<table name="Made Value" address="20" />""",
+            baseTables: $"""
+                <scaling name="MadeLimited" units="u" toexpr="x" frexpr="x" {attribute} storagetype="uint8" />
+                <table name="Made Value" type="1D" scaling="MadeLimited" />
+                """);
+
+        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
+
+        Assert.Empty(resolved.Tables);
+        Assert.Equal($"Made Value: line 4 of base.xml: {attribute} isn't a number RomTrace can use.", Assert.Single(resolved.LeftOut));
+    }
+
     [Fact]
     public void AStepThatCantBeRead_IsLeftToTheUsualSteps()
     {
