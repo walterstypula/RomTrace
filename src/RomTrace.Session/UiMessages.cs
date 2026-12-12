@@ -27,7 +27,8 @@ namespace RomTrace.Session;
 /// its axes. Each is ticked once, in the units the table uses, so the table can show where the
 /// car is: now, or when an ECU is next connected. The same table sent again (the page reloaded,
 /// or another tab) is ignored. An empty list (the table was closed, or follows nothing) drops
-/// any values still waiting.</item>
+/// any values still waiting. When the ECU has no parameter for a value (by its ID, or by its
+/// name when the ID is empty), the status says so and why.</item>
 /// <item>quit: stop RomTrace.</item>
 /// </list>
 /// </remarks>
@@ -45,7 +46,10 @@ public sealed record Command(
 
 /// <summary>
 /// A logged value a ROM table's axis follows: the logger parameter's ID (e.g. "P8"), the
-/// axis's name, and the units the table uses for it.
+/// axis's name, and the units the table uses for it. The ID is "" when the table's definition
+/// doesn't say which logger parameter the axis is; then the parameter with the axis's name
+/// (ignoring capitals and spaces at the ends) is used. A name or units the page leaves out is
+/// taken as "".
 /// </summary>
 public sealed record TableValue(string Id, string Name, string Units);
 

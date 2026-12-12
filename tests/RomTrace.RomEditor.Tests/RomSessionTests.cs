@@ -810,6 +810,34 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task ShowLiveValues_AxesWithNoLogParam_FollowTheValuesOfTheirNames_LiveAndReplayed()
+    {
+        // As some definitions are: the axes have names, but don't say which logger parameter
+        // they are.
+        string definition = Path.Combine(_testRom.DefinitionFolder, "sample.json");
+        string text = File.ReadAllText(definition);
+        text = text.Replace("\"logParam\": \"P1\",", "").Replace("\"logParam\": \"P2\",", "");
+        File.WriteAllText(definition, text);
+        await OpenTimingAsync();
+        // Values from a log, which named the parameters but didn't know their IDs.
+        List<LiveValue> row =
+        [
+            new LiveValue("", "Coolant", "C", "80", 80),
+            new LiveValue("", "engine speed ", "rpm", "1750", 1750),
+            new LiveValue("", "Engine Load", "g/rev", "1.25", 1.25),
+        ];
+
+        _session.ShowLiveValues(row);
+        Assert.Equal(new TracePoint(1.5, 0.75, 2, 1), LastTrace.Position);
+        Assert.Equal(["Engine Load", "engine speed ", "Coolant"], LastTrace.Values.Select(value => value.Name));
+
+        _session.UseReplayedLogs([Log("drive.csv", row)]);
+        _session.ShowReplayedValues(row);
+        Assert.Equal(new TracePoint(1.5, 0.75, 2, 1), LastTrace.Position);
+        Assert.Equal([0, 0, 0, 0, 0, 1], LastTrace.Hits);
+    }
+
+    [Fact]
     public async Task ShowLiveValues_WithNoTableOpen_OrASwitch_SendsNothing()
     {
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));

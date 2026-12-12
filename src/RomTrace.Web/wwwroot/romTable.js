@@ -98,7 +98,7 @@ export function renderRomTable(message) {
     const followed = valuesToFollow();
     send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: followed });
     // A switch has no cells for the car to be in.
-    startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX, followed.map(value => value.id));
+    startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX, followed);
     closeTablePopups();
   }
 
@@ -162,11 +162,20 @@ function describeTable() {
   return text;
 }
 
-// The logged values the axes follow: { id, name, units } for each axis that says which.
+// The logged values the axes follow: { id, name, units } for each axis. Some definitions
+// don't say which logged value an axis is; then the id is "" and the logger looks for a
+// value with the axis's name instead. An axis with neither has nothing to follow.
 function valuesToFollow() {
   const values = [];
   for (const axis of [table.x, table.y]) {
-    if (axis?.logParam) values.push({ id: axis.logParam, name: axis.name, units: axis.units });
+    if (!axis) continue;
+    const logParam = (axis.logParam ?? "").trim();
+    const name = (axis.name ?? "").trim();
+    if (logParam !== "") {
+      values.push({ id: axis.logParam, name: axis.name, units: axis.units });
+    } else if (name !== "") {
+      values.push({ id: "", name: axis.name, units: axis.units });
+    }
   }
   return values;
 }

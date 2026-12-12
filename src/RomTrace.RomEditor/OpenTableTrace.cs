@@ -337,6 +337,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     }
 
     // What the trace needs to know about an axis. One with fixed labels has no values to follow.
+    // Its name goes too, for an axis whose definition doesn't say which logged value it is.
     private static TracedAxis? TracedAxisFor(RomImage rom, Axis? axis)
     {
         if (axis is null)
@@ -344,7 +345,7 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             return null;
         }
         List<double> values = axis.Values is null ? [] : rom.ReadAllValues(axis.Values);
-        return new TracedAxis(axis.LogParam, axis.Units, values);
+        return new TracedAxis(axis.LogParam, axis.Name, axis.Units, values);
     }
 
     /// <summary>

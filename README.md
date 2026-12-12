@@ -248,7 +248,10 @@ knocks (engine speed, load, boost, A/F and so on). Which values tell of knock, a
 shown with it, are in [Settings](#knock). The heat map counts from opening the table; **Reset
 heat map and knocks** (in the **View** menu, like the two switches) starts both again. The
 latest values are in tiles along the bottom, the ones the axes follow first, with a coloured edge.
-They take two rows at most; any more scroll inside those two.
+They take two rows at most; any more scroll inside those two. When the definition doesn't say
+which logged value an axis is (EcuFlash's never do), the value with the axis's name is followed
+(capitals and spaces at the ends don't matter), if its units match. When the ECU logs no value
+of that name, the Logger tab's status says so.
 
 The **Replay** tab, in the side bar, plays logs from the log folder on the open table instead.
 The logs are listed newest first, with when each was written, how long it runs and how big it

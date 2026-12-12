@@ -29,16 +29,27 @@ let columns = 0;                // how many columns it has
 let trail = [];                 // { x, y, time }: where the car has been, oldest first
 let lastTrace = null;           // the latest romTrace message for the table shown
 let lastTraceTime = 0;          // when it came, from Date.now()
-let axisIds = [];               // the logged values the table's axes follow, whose tiles are marked
+let axisIds = [];               // ids of the logged values the table's axes follow, whose tiles are marked
+let axesByName = [];            // { name, units } of axes followed by name, as their definition gives no id
 let lastKnocks = null;          // the latest romKnocks message, for whichever table it was for
 
 // A new table is shown: forget the last one's trace. key is "romNumber/name", or "" for a
-// switch or no table, which have nothing to trace. followed are the ids of the logged values
-// the table's axes follow.
+// switch or no table, which have nothing to trace. followed are the logged values the table's
+// axes follow: { id, name, units }, with id "" for an axis followed by its name.
 export function startTrace(key, columnCount, followed = []) {
   tracedTable = key;
   columns = columnCount;
-  axisIds = followed;
+  axisIds = [];
+  axesByName = [];
+  for (const value of followed) {
+    // Values that aren't logger parameters have an empty id too, so an empty id kept here
+    // would mark all of their tiles.
+    if (value.id.trim() !== "") {
+      axisIds.push(value.id);
+    } else {
+      axesByName.push({ name: value.name, units: value.units ?? "" });
+    }
+  }
   trail = [];
   lastTrace = null;
   $("traceValues").replaceChildren();
@@ -217,11 +228,12 @@ function middleOf(cell) {
 // The latest values along the bottom: a tile for each, with a big number to read at a glance
 // and its name small underneath. The tiles of the values the axes follow are marked.
 function showValues(values) {
+  const followed = valuesFollowedByAxes(values);
   const tiles = [];
   for (const value of values) {
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.classList.toggle("axis", axisIds.includes(value.id));
+    tile.classList.toggle("axis", followed.has(value));
     const number = document.createElement("div");
     number.className = "number";
     number.textContent = value.text;
@@ -233,6 +245,57 @@ function showValues(values) {
     tiles.push(tile);
   }
   $("traceValues").replaceChildren(...tiles);
+}
+
+// The values the axes follow, whose tiles are marked: those with an axis's id, and one value
+// for each axis followed by name.
+function valuesFollowedByAxes(values) {
+  const followed = new Set();
+  for (const value of values) {
+    if (axisIds.includes(value.id)) followed.add(value);
+  }
+  for (const axis of axesByName) {
+    const value = valueFollowedByName(axis, values);
+    if (value !== null) followed.add(value);
+  }
+  return followed;
+}
+
+// The one value an axis with no id follows: the first with its name and units. The logger
+// follows the ECU's value before a device's of the same name, so a value with an id (from the
+// ECU) comes first, and a device's value (no id) only when the ECU has none. Null when none match.
+function valueFollowedByName(axis, values) {
+  let deviceValue = null;
+  for (const value of values) {
+    if (!isSameName(axis.name, value.name)) continue;
+    // The units are checked too, so the same value logged in other units isn't marked.
+    if (!isSameUnits(axis.units, value.units ?? "")) continue;
+    if (value.id !== "") return value;
+    if (deviceValue === null) deviceValue = value;
+  }
+  return deviceValue;
+}
+
+// The logger matches an axis to a value by name like this: capitals and spaces at the ends
+// don't count.
+function isSameName(first, second) {
+  return first.trim().toLowerCase() === second.trim().toLowerCase();
+}
+
+// The logger matches units like this too. Definitions write units differently from the logger
+// ("Degrees F" for "F", "RPM" for "rpm"), so the logged units may also be one word of the
+// table's. A table with no units takes any.
+function isSameUnits(tableUnits, loggedUnits) {
+  const table = tableUnits.trim().toLowerCase();
+  const logged = loggedUnits.trim().toLowerCase();
+  if (table === "") return true;
+  if (table === logged) return true;
+  // e.g. "Degrees F" is the words "degrees" and "f", and "(F)" is just "f".
+  const words = table.split(/[ ()]+/);
+  for (const word of words) {
+    if (word !== "" && word === logged) return true;
+  }
+  return false;
 }
 
 export function setUpTrace() {

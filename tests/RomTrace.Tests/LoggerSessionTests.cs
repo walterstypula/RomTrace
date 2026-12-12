@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using RomTrace.Core;
 using RomTrace.Session;
@@ -1546,6 +1547,176 @@ public sealed class LoggerSessionTests : IDisposable
 
         Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
         Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_TicksTheParameterOfThatName()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        // Capitals and spaces at the ends don't matter.
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", " test SPEED ", "RPM")]));
+
+        Assert.Equal(["ecu/P103/rpm"], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.StartsWith("Ticked Test Speed (rpm) for the ROM table.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_InUnitsTheEcuCantLog_SaysSo()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Test Speed", "Hz")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.StartsWith("This ECU can't log Test Speed (Hz), so the ROM table can't show where the car is on that axis.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_ThatNoParameterHas_SaysTheDefinitionDoesntSay()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Made Up Axis", "rpm")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.StartsWith(
+            "The ROM table's definition doesn't say which logged value its axis \"Made Up Axis\" is, and this ECU logs nothing of that name, so the table can't show where the car is on that axis.",
+            LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueWithNoIdAndNoName_TicksNothingAndSaysSo()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "  ", "rpm")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.Contains("with no name", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_OneAxisFoundByName_AndOneThatIsNot_TicksTheFirstAndNamesTheSecond()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values:
+            [new TableValue("", "Test Speed", "rpm"), new TableValue("", "Made Up Axis", "kPa")]));
+
+        Assert.Equal(["ecu/P103/rpm"], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        Assert.StartsWith("Ticked Test Speed (rpm) for the ROM table.", LastState().Status);
+        Assert.Contains("\"Made Up Axis\"", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_ThatADeviceIsReading_SaysNothingAboutIt()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+        string statusBefore = LastState().Status;
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", " fake LEVEL", "%")]));
+
+        // The ECU has no value of that name, but the device's is followed instead.
+        Assert.Equal(statusBefore, LastState().Status);
+        Assert.Equal([level.Key], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
+        await UntickEverythingAsync(session);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_ADevicesInOtherUnits_StillSaysTheDefinitionDoesntSay()
+    {
+        TestPluginInstaller.Install(Path.Combine(_folder, "plugins"));
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        await session.RunAsync(new Command("connectDevice", Device: "Fake Device", Port: "COM9"));
+        ParameterInfo level = Assert.Single(LastState().Parameters, p => p.Source == "Fake Device");
+        await session.RunAsync(new Command("select", Key: level.Key, On: true));
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Fake Level", "kPa")]));
+
+        Assert.Contains("doesn't say which logged value its axis \"Fake Level\" is", LastState().Status);
+        await UntickEverythingAsync(session);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueWithNoNameProperty_IsTakenAsNoName()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        var pageJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
+        Command command = JsonSerializer.Deserialize<Command>(
+            """{ "type": "tickForTable", "values": [{ "id": "" }, { "id": "P101", "units": "kPa" }] }""", pageJson)!;
+
+        await session.RunAsync(command);
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.Contains("This ECU can't log kPa, so", LastState().Status);
+        Assert.Contains("its axis with no name is", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueGivenOnlyByName_WithNoUnits_TicksTheFirstAndNamesIt()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        // The simulator has its temperature in C and in F.
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Test Temperature", "")]));
+
+        ParameterInfo ticked = Assert.Single(LastState().Parameters, p => p.Selected);
+        Assert.StartsWith($"Ticked Test Temperature ({ticked.Units}) for the ROM table.", LastState().Status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AVeryLongAxisName_IsCutShortInTheStatus()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+        string longName = new string('A', 200);
+
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", longName, "rpm")]));
+
+        string status = LastState().Status;
+        Assert.DoesNotContain(longName, status);
+        Assert.Contains($"\"{new string('A', 79)}…\"", status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AnIdTheEcuCantLog_AndANameItDoesntKnow_SaysBoth()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        await session.RunAsync(new Command("tickForTable", Values:
+            [new TableValue("P101", "Engine Load", "kPa"), new TableValue("", "Made Up Axis", "rpm")]));
+
+        string status = LastState().Status;
+        Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", status);
+        Assert.Contains("The ROM table's definition doesn't say which logged value its axis \"Made Up Axis\" is", status);
+    }
+
+    [Fact]
+    public async Task TickForTable_AValueWithAnId_IsNotFoundByName()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        // The name is the simulator's engine speed, but the ID given is one it hasn't.
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P999", "Test Speed", "rpm")]));
+
+        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
+        Assert.StartsWith("This ECU can't log Test Speed (rpm), so", LastState().Status);
     }
 
     [Fact]

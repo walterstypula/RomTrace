@@ -3,10 +3,11 @@ namespace RomTrace.Trace;
 /// <summary>
 /// What a table's axis follows, so the trace can tell where the car is along it.
 /// </summary>
-/// <param name="LogParam">the logger parameter the axis follows, e.g. "P8" for engine speed, or null for none</param>
+/// <param name="LogParam">the logger parameter the axis follows, e.g. "P8" for engine speed, or null when the definition doesn't say</param>
+/// <param name="Name">the axis's name, e.g. "Engine Speed": with no logger parameter, the logged value of this name is followed</param>
 /// <param name="Units">the units the table uses for it, e.g. "rpm"</param>
 /// <param name="Labels">the axis's values, in order; empty for an axis with fixed labels (like "Low" and "High"), which can't be followed</param>
-public sealed record TracedAxis(string? LogParam, string Units, IReadOnlyList<double> Labels);
+public sealed record TracedAxis(string? LogParam, string Name, string Units, IReadOnlyList<double> Labels);
 
 /// <summary>
 /// Where a row of live values puts the car in a table.
@@ -92,8 +93,8 @@ public sealed class TableTrace
     /// </summary>
     public bool Follows(LiveValue value)
     {
-        return IsValueOf(value, _x?.LogParam, _x?.Units ?? "")
-            || IsValueOf(value, _y?.LogParam, _y?.Units ?? "")
+        return IsAxisValue(value, _x)
+            || IsAxisValue(value, _y)
             || IsValueOf(value, _valueLogParam, _valueUnits);
     }
 
@@ -127,8 +128,8 @@ public sealed class TableTrace
         // different values can read the same.
         var added = new bool[row.Count];
         var ordered = new List<LiveValue>();
-        AddOnce(ordered, added, row, IndexOfValue(row, _x?.LogParam, _x?.Units ?? ""));
-        AddOnce(ordered, added, row, IndexOfValue(row, _y?.LogParam, _y?.Units ?? ""));
+        AddOnce(ordered, added, row, IndexOfAxisValue(row, _x));
+        AddOnce(ordered, added, row, IndexOfAxisValue(row, _y));
         AddOnce(ordered, added, row, IndexOfValue(row, _valueLogParam, _valueUnits));
         for (int i = 0; i < row.Count; i++)
         {
@@ -150,7 +151,7 @@ public sealed class TableTrace
             return false;
         }
 
-        int index = IndexOfValue(row, axis.LogParam, axis.Units);
+        int index = IndexOfAxisValue(row, axis);
         if (index < 0)
         {
             return false;
@@ -162,6 +163,35 @@ public sealed class TableTrace
         }
         position = AxisPosition.Find(axis.Labels, number.Value);
         return true;
+    }
+
+    // Where the row has the value this axis follows, in units the table accepts. -1 when it
+    // hasn't, or there's no axis. When it's found by name, a device can have a value of the
+    // same name as the ECU's: the ECU's is used, as that's the one ticked for the table, and a
+    // device's only when the ECU has none.
+    private static int IndexOfAxisValue(IReadOnlyList<LiveValue> row, TracedAxis? axis)
+    {
+        for (int i = 0; i < row.Count; i++)
+        {
+            if (IsFromTheEcu(row[i]) && IsAxisValue(row[i], axis))
+            {
+                return i;
+            }
+        }
+        for (int i = 0; i < row.Count; i++)
+        {
+            if (!IsFromTheEcu(row[i]) && IsAxisValue(row[i], axis))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Only the ECU's values have an ID; a device's have none.
+    private static bool IsFromTheEcu(LiveValue value)
+    {
+        return value.Id.Length > 0;
     }
 
     // Where the row has the value of this logger parameter, in units the table accepts.
@@ -176,6 +206,22 @@ public sealed class TableTrace
             }
         }
         return -1;
+    }
+
+    // Whether the value is the one this axis follows, in units the table accepts. The logger
+    // parameter the definition gives always wins. Only when it gives none is the value found by
+    // the axis's name, as that's all such a definition says about it.
+    private static bool IsAxisValue(LiveValue value, TracedAxis? axis)
+    {
+        if (axis is null)
+        {
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(axis.LogParam))
+        {
+            return IsValueOf(value, axis.LogParam, axis.Units);
+        }
+        return NameMatch.Matches(axis.Name, value.Name) && UnitsMatch.Matches(axis.Units, value.Units);
     }
 
     // Whether the value is this logger parameter's, in units the table accepts.

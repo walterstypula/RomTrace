@@ -308,7 +308,7 @@ public sealed class LoggerSession : IDisposable
                     break;
                 }
                 _tickedForTable = command.Table;
-                _tableValues = command.Values ?? [];
+                _tableValues = WithoutMissingText(command.Values);
                 string? tableNote = TickTableValues();
                 if (tableNote is not null)
                 {
@@ -1231,17 +1231,31 @@ public sealed class LoggerSession : IDisposable
 
         var ticked = new List<string>();
         var cantLog = new List<string>();
+        var unknownAxes = new List<string>(); // axes given only by name, which no parameter has
         foreach (TableValue wanted in _tableValues)
         {
             List<Parameter> matches = ParametersInTableUnits(wanted);
-            if (matches.Count == 0)
+            if (matches.Count > 0)
+            {
+                // With no units given, more than one can match: the first is ticked, and the
+                // status names it, so the user can see which.
+                if (!AnyTicked(matches))
+                {
+                    Select(EcuKey(matches[0]), on: true);
+                    ticked.Add(matches[0].DisplayName);
+                }
+            }
+            else if (IsGivenOnlyByName(wanted) && IsReadFromADevice(wanted))
+            {
+                // The table follows the device's value of that name instead: nothing to say.
+            }
+            else if (IsGivenOnlyByName(wanted) && !HasParameterNamed(wanted.Name))
+            {
+                unknownAxes.Add(DescribeUnknownAxis(wanted));
+            }
+            else
             {
                 cantLog.Add(DescribeTableValue(wanted));
-            }
-            else if (!AnyTicked(matches))
-            {
-                Select(EcuKey(matches[0]), on: true);
-                ticked.Add(matches[0].DisplayName);
             }
         }
 
@@ -1265,24 +1279,103 @@ public sealed class LoggerSession : IDisposable
                 note = WithNote(note, cantLogNote);
             }
         }
+        if (unknownAxes.Count > 0)
+        {
+            string unknownNote = $"The ROM table's definition doesn't say which logged value its axis {string.Join(" or ", unknownAxes)} is, "
+                + "and this ECU logs nothing of that name, so the table can't show where the car is on that axis.";
+            if (note is null)
+            {
+                note = unknownNote;
+            }
+            else
+            {
+                note = WithNote(note, unknownNote);
+            }
+        }
         return note;
     }
 
     /// <summary>
     /// The connected ECU's parameters that are this value, in units the table accepts. A table
-    /// that gives no units accepts all of them.
+    /// that gives no units accepts all of them. A value given only by name is found by its name.
     /// </summary>
     private List<Parameter> ParametersInTableUnits(TableValue wanted)
     {
         var matches = new List<Parameter>();
         foreach (Parameter parameter in _ecuParameters)
         {
-            if (parameter.Id == wanted.Id && UnitsMatch.Matches(wanted.Units, parameter.Units))
+            if (IsTableValue(parameter, wanted) && UnitsMatch.Matches(wanted.Units, parameter.Units))
             {
                 matches.Add(parameter);
             }
         }
         return matches;
+    }
+
+    // Whether the parameter is the value the table wants, before its units are checked. Some
+    // definitions don't say which logger parameter an axis is, so then its name has to do.
+    private static bool IsTableValue(Parameter parameter, TableValue wanted)
+    {
+        if (IsGivenOnlyByName(wanted))
+        {
+            return NameMatch.Matches(wanted.Name, parameter.Name);
+        }
+        return parameter.Id == wanted.Id;
+    }
+
+    private static bool IsGivenOnlyByName(TableValue wanted)
+    {
+        return string.IsNullOrWhiteSpace(wanted.Id);
+    }
+
+    // Whether the connected ECU has a parameter of this name, in any units.
+    private bool HasParameterNamed(string name)
+    {
+        foreach (Parameter parameter in _ecuParameters)
+        {
+            if (NameMatch.Matches(name, parameter.Name))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether a device's value of this name, in units the table accepts, is being read. The
+    // table follows an ECU's value first, and a device's only when the ECU has none.
+    private bool IsReadFromADevice(TableValue wanted)
+    {
+        foreach (ILogParameter shown in _shownParameters)
+        {
+            if (shown is DeviceParameter && NameMatch.Matches(wanted.Name, shown.Name) && UnitsMatch.Matches(wanted.Units, shown.Units))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The page may leave out a value's name or units (an axis without them), so they're made
+    // "" here, and nothing after this has to think about null.
+    private static List<TableValue> WithoutMissingText(List<TableValue>? values)
+    {
+        var cleaned = new List<TableValue>();
+        foreach (TableValue value in values ?? [])
+        {
+            cleaned.Add(new TableValue(value.Id ?? "", value.Name ?? "", value.Units ?? ""));
+        }
+        return cleaned;
+    }
+
+    // An axis given only by name, as the status names it, e.g. "Engine Speed" in quotes.
+    private static string DescribeUnknownAxis(TableValue value)
+    {
+        string name = (value.Name ?? "").Trim();
+        if (name.Length == 0)
+        {
+            return "with no name";
+        }
+        return $"\"{ShortenForStatus(name)}\"";
     }
 
     /// <summary>
@@ -1291,19 +1384,34 @@ public sealed class LoggerSession : IDisposable
     /// </summary>
     private static string DescribeTableValue(TableValue value)
     {
-        if (value.Name.Length == 0 && value.Units.Length == 0)
+        string id = value.Id ?? "";
+        string name = ShortenForStatus(value.Name ?? "");
+        string units = value.Units ?? "";
+        if (name.Length == 0 && units.Length == 0)
         {
-            return value.Id;
+            return id;
         }
-        if (value.Name.Length == 0)
+        if (name.Length == 0)
         {
-            return value.Units;
+            return units;
         }
-        if (value.Units.Length == 0)
+        if (units.Length == 0)
         {
-            return value.Name;
+            return name;
         }
-        return $"{value.Name} ({value.Units})";
+        return $"{name} ({units})";
+    }
+
+    // A name comes from the user's definition file, so it can be any length. A very long one
+    // is cut short, so the status stays one readable line.
+    private static string ShortenForStatus(string name)
+    {
+        const int MostCharacters = 80;
+        if (name.Length <= MostCharacters)
+        {
+            return name;
+        }
+        return name.Substring(0, MostCharacters - 1) + "…";
     }
 
     private bool AnyTicked(List<Parameter> parameters)
