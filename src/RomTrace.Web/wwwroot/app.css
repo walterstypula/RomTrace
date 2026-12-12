@@ -978,6 +978,42 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 #replaySlider { flex: 1; min-width: 8em; }
 
 #romTablePane { min-width: 0; }
+
+/* The open tables' tabs, in one row that scrolls sideways when there are many. */
+#openTableTabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 2px; /* room for the focus outline, which the scrolling would cut off */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.open-table-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+}
+.open-table-tab.front { border-color: var(--accent); background: var(--selected); color: var(--text); }
+.open-table-tab button { min-height: 30px; border: none; background: transparent; }
+.open-table-name {
+  max-width: 15em; /* a long name is cut short */
+  padding: 4px 4px 4px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.open-table-tab.front .open-table-name { font-weight: 600; }
+/* The same dot as in the list, for changes not saved yet. */
+.open-table-tab.modified .open-table-name::before { content: "●"; margin-right: 6px; color: var(--changed); }
+.open-table-close { min-width: 28px; padding: 0 6px; }
+.open-table-tab button:hover:not(:disabled) { background: var(--panel-alt); }
+
 /* The name shares the row with the tools, so a long one is cut short to leave them room. The
    line about the table gives up its room first, as the name matters more. */
 .table-name { flex: 0 1 auto; min-width: 170px; gap: 10px; }
@@ -1367,6 +1403,8 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   #livePane { flex: 1 1 0; }
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
+  /* Shorter names, so more than one tab fits across. */
+  .open-table-name { max-width: 10em; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
   .analyze-side { overflow-y: auto; }

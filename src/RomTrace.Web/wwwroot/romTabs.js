@@ -1,0 +1,249 @@
+// The row of tabs above the ROM table, one for each open table, and the user's place in each:
+// where it was scrolled to, the picked cells, graphs on or off, and a value typed but not applied.
+//
+// RomTrace keeps the list of open tables, so every page shows the same tabs, with the same one
+// in front. From romState: romNumber, openTables (their names, in the order of the tabs),
+// openTable (the one in front, or null) and tables (for which have unsaved changes).
+// The places are kept here, so each page has its own, and loading the page again loses them.
+
+import { $ } from "./dom.js";
+import { send } from "./connection.js";
+
+let romNumber = null;       // the ROM the tabs are for
+let openTables = [];        // the open tables' names, in the order of their tabs
+let frontTable = null;      // the name of the one in front, or null
+let tabs = [];              // one per open table: { name, box, tabButton, closeButton }
+
+// The places in the open tables, by tableKey: whatever the caller gave keepPlace.
+const places = new Map();
+
+// Names a table together with its ROM, as another ROM can have a table of the same name.
+function tableKey(rom, name) {
+  return `${rom}/${name}`;
+}
+
+// Draws the tabs from a romState message.
+export function renderTabs(state) {
+  forgetClosedTables(state);
+
+  const sameTabs = romNumber === state.romNumber && openTables.join("\n") === state.openTables.join("\n");
+  const newInFront = !sameTabs || frontTable !== state.openTable;
+  romNumber = state.romNumber;
+  openTables = state.openTables;
+  frontTable = state.openTable;
+
+  // Only made again when they differ, so the keyboard's place in the row is kept.
+  if (!sameTabs) makeTabs();
+  $("openTableTabs").hidden = openTables.length === 0;
+  markTabs(state.tables);
+  if (newInFront) scrollToFrontTab();
+}
+
+// ---- The user's place in each table ----
+
+// Keeps the place in a table, to be given back when the user returns to it. A table that has
+// just been closed has no tab to return to, so its place isn't kept.
+export function keepPlace(rom, name, place) {
+  if (rom !== romNumber || !openTables.includes(name)) return;
+  places.set(tableKey(rom, name), place);
+}
+
+// The place kept for a table, or null when there's none, as for a tab just opened.
+export function placeIn(rom, name) {
+  return places.get(tableKey(rom, name)) ?? null;
+}
+
+// For when RomTrace goes out of touch: it may come back with another ROM under the same number.
+export function forgetPlaces() {
+  places.clear();
+}
+
+// Tables whose tabs have gone, closed on this page or another, or with their ROM: their places
+// are dropped, and the logger forgets the values it would have ticked for them. Each is named, as
+// other pages may have opened others meanwhile.
+function forgetClosedTables(state) {
+  for (const name of openTables) {
+    if (romNumber === state.romNumber && state.openTables.includes(name)) continue;
+    places.delete(tableKey(romNumber, name));
+    send("tickForTable", { table: tableKey(romNumber, name), values: [] });
+  }
+}
+
+// ---- The row ----
+
+// Each sends the ROM's number, so it's refused if another ROM has been opened since. The tab in
+// front is sent too: another tab clicked just before may not have come to the front yet.
+function bringForward(name) {
+  send("rom.openTable", { table: name, romNumber });
+}
+
+function closeTab(name) {
+  send("rom.closeTable", { table: name, romNumber });
+}
+
+// Makes the tabs afresh. If the keyboard was on one, it goes back to the same table's tab, or
+// to the one in front if that has gone.
+function makeTabs() {
+  const row = $("openTableTabs");
+  const focused = focusedTab();
+  const wasOnClose = focused !== null && document.activeElement === focused.closeButton;
+
+  tabs = openTables.map(makeTab);
+  row.replaceChildren(...tabs.map(tab => tab.box));
+
+  if (focused === null) return;
+  if (tabs.length === 0) {
+    focusSideBar();
+    return;
+  }
+  const sameTab = tabOf(focused.name);
+  if (sameTab !== null && wasOnClose) {
+    sameTab.closeButton.focus();
+  } else {
+    (sameTab ?? tabOf(frontTable))?.tabButton.focus();
+  }
+}
+
+// For when the last tab is closed, which would otherwise drop the keyboard's place to the start of
+// the page. It goes to the side bar, to open the next table from: to the tab picked there, or if
+// the side bar is folded away, to the button that brings it back.
+function focusSideBar() {
+  const pickedSideTab = document.querySelector('[data-side-choice][aria-selected="true"]');
+  pickedSideTab.focus();
+  if (document.activeElement !== pickedSideTab) $("sidebarToggle").focus();
+}
+
+// A tab with its close button beside it, as a button can't have another one inside it.
+function makeTab(name, number) {
+  const tabButton = document.createElement("button");
+  tabButton.type = "button";
+  tabButton.id = `openTableTab${number}`;
+  tabButton.className = "open-table-name";
+  tabButton.textContent = name;
+  tabButton.setAttribute("role", "tab");
+  tabButton.setAttribute("aria-controls", "grids");
+  tabButton.onclick = () => bringForward(name);
+
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "open-table-close";
+  closeButton.textContent = "×";
+  closeButton.title = `Close ${name}`;
+  closeButton.setAttribute("aria-label", `Close ${name}`);
+  closeButton.onclick = () => closeTab(name);
+
+  const box = document.createElement("div");
+  box.className = "open-table-tab";
+  box.setAttribute("role", "presentation");
+  box.append(tabButton, closeButton);
+  // The middle button closes it. Its usual jobs (scrolling by moving the mouse, or pasting on
+  // some computers) are stopped, as a paste could go into the table.
+  box.addEventListener("mousedown", event => {
+    if (event.button === 1) event.preventDefault();
+  });
+  box.addEventListener("auxclick", event => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    closeTab(name);
+  });
+  return { name, box, tabButton, closeButton };
+}
+
+// Marks the tab in front, and the tables with unsaved changes as they are in the list.
+function markTabs(tables) {
+  const modified = new Set();
+  for (const table of tables) {
+    if (table.modified) modified.add(table.name);
+  }
+  for (const tab of tabs) {
+    const isFront = tab.name === frontTable;
+    tab.box.classList.toggle("front", isFront);
+    tab.tabButton.setAttribute("aria-selected", String(isFront));
+    tab.box.classList.toggle("modified", modified.has(tab.name));
+    // The whole name, as a long one is cut short.
+    tab.tabButton.title = modified.has(tab.name) ? `${tab.name} (has unsaved changes)` : tab.name;
+  }
+  setTabStop(focusedTab() ?? tabOf(frontTable));
+  labelTable();
+}
+
+// The table is what the tab in front shows, and is named after it.
+function labelTable() {
+  const front = tabOf(frontTable);
+  if (front === null) {
+    $("grids").removeAttribute("role");
+    $("grids").removeAttribute("aria-labelledby");
+  } else {
+    $("grids").setAttribute("role", "tabpanel");
+    $("grids").setAttribute("aria-labelledby", front.tabButton.id);
+  }
+}
+
+function tabOf(name) {
+  return tabs.find(tab => tab.name === name) ?? null;
+}
+
+// The tab the keyboard is on, or on the close button of, or null.
+function focusedTab() {
+  return tabs.find(tab => tab.box.contains(document.activeElement)) ?? null;
+}
+
+// The Tab key stops at one tab and its close button, not at all of them: the arrow keys go
+// along the row.
+function setTabStop(stop) {
+  for (const tab of tabs) {
+    const index = tab === stop ? 0 : -1;
+    tab.tabButton.tabIndex = index;
+    tab.closeButton.tabIndex = index;
+  }
+}
+
+// Scrolls the row, and only the row, so the whole tab in front can be seen.
+function scrollToFrontTab() {
+  const front = tabOf(frontTable);
+  if (front === null) return;
+  const row = $("openTableTabs");
+  const rowEdge = row.getBoundingClientRect();
+  const tabEdge = front.box.getBoundingClientRect();
+  if (tabEdge.left < rowEdge.left) {
+    row.scrollLeft -= rowEdge.left - tabEdge.left;
+  } else if (tabEdge.right > rowEdge.right) {
+    row.scrollLeft += tabEdge.right - rowEdge.right;
+  }
+}
+
+// Left, Right, Home and End move along the tabs, and Delete closes the one the keyboard is on.
+// Enter and Space press a button anyway. Keys held with Ctrl or Alt are the browser's own.
+function onKeyDown(event) {
+  const focused = focusedTab();
+  if (focused === null || event.ctrlKey || event.altKey || event.metaKey) return;
+  const here = tabs.indexOf(focused);
+  if (event.key === "Delete") {
+    // Held down, it would go on to close the tabs after this one.
+    if (!event.repeat) closeTab(focused.name);
+  } else if (event.key === "ArrowLeft") {
+    tabs[(here + tabs.length - 1) % tabs.length].tabButton.focus();
+  } else if (event.key === "ArrowRight") {
+    tabs[(here + 1) % tabs.length].tabButton.focus();
+  } else if (event.key === "Home") {
+    tabs[0].tabButton.focus();
+  } else if (event.key === "End") {
+    tabs[tabs.length - 1].tabButton.focus();
+  } else {
+    return;
+  }
+  event.preventDefault();
+}
+
+export function setUpTabs() {
+  const row = $("openTableTabs");
+  row.addEventListener("keydown", onKeyDown);
+  row.addEventListener("focusin", () => setTabStop(focusedTab()));
+  // Coming back to the row later starts at the tab in front.
+  row.addEventListener("focusout", event => {
+    if (!row.contains(event.relatedTarget)) setTabStop(tabOf(frontTable));
+  });
+  // A narrower window can leave the tab in front out of sight, and nothing can be scrolled
+  // while another page is showing.
+  new ResizeObserver(scrollToFrontTab).observe(row);
+}

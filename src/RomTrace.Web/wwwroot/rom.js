@@ -1,9 +1,11 @@
 // The ROM tab's side bar: the open ROM with Open, Save as and Save definition as JSON, the ROM's
 // tables by category, and the ROM to compare with. Undo and Redo (above the table) are here too,
-// as they undo changes anywhere in the ROM. The table being shown is drawn by romTable.js.
+// as they undo changes anywhere in the ROM. The open tables' tabs are drawn by romTabs.js, and the
+// table in front by romTable.js.
 //
-// From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
-// canUndo, canRedo, busy, status, otherRecipes }. compare is the ROM being compared with, or
+// From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTables,
+// openTable, canUndo, canRedo, busy, status, otherRecipes }. openTables are the names of the open
+// tables, and openTable the one in front, or null. compare is the ROM being compared with, or
 // null. Each table is { name, category, kind, modified, compare, combined, unavailable, recipe,
 // recipeKind, compareProblem }, where compare is "same", "differs", "missing" or null, and
 // compareProblem says why the other ROM can't work out a combined table ("missing"), or is
@@ -15,6 +17,7 @@
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { clearRomTable, setRomTableBusy } from "./romTable.js";
+import { renderTabs } from "./romTabs.js";
 import { setCompareRom } from "./romCompare.js";
 import { showSideTab } from "./sideTabs.js";
 import { openNewCombined, openCombinedToChange, builderSeesRomState } from "./romCombinedBuilder.js";
@@ -67,6 +70,7 @@ export function renderRomState(state) {
   if (compare === null) $("differentOnly").checked = false;
 
   renderTableList(state.tables, state.openTable, rom !== null);
+  renderTabs(state);
   if (state.openTable === null) clearRomTable();
   builderSeesRomState(state);
 
@@ -330,7 +334,8 @@ function makeTableItem(table, group) {
       openCombinedToChange(item.recipe, item.recipeKind, item.unavailable);
     };
   } else {
-    button.onclick = () => send("rom.openTable", { table: table.name });
+    // With the ROM's number, so it's refused if another ROM was opened meanwhile (on another page).
+    button.onclick = () => send("rom.openTable", { table: table.name, romNumber: romState.romNumber });
   }
   return item;
 }

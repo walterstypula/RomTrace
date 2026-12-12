@@ -222,6 +222,17 @@ let drawingOtherTable = false;
 // Where each grid was scrolled to last, to tell which way it moved: { left, top } by its id.
 const lastScroll = { romGrid: { left: 0, top: 0 }, compareGrid: { left: 0, top: 0 } };
 
+// Lines the other ROM's grid up at once with the open one, which has just been scrolled to a new
+// place by the page. Where both are is noted, so the scrolls this sends don't count as the user's:
+// a shorter grid would otherwise pull the open one back.
+export function lineUpOtherTable() {
+  const open = $("romGrid");
+  const other = $("compareGrid");
+  if (!other.hidden) matchScroll(open, other, true, true);
+  lastScroll.romGrid = { left: open.scrollLeft, top: open.scrollTop };
+  lastScroll.compareGrid = { left: other.scrollLeft, top: other.scrollTop };
+}
+
 function followScroll(from, to) {
   // Only the way the grid moved is copied. The two can be scrolled to different places the other
   // way (one can't go as far as the other), and copying that too would make the other jump.

@@ -9,7 +9,7 @@
 //   { type: "error", title, text }  something the user should see straight away.
 //   { type: "replayError", title, text }  the same, about replaying or analysing a log.
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
-//       tab; see rom.js, romTable.js and romTrace.js.
+//       tab; see rom.js, romTabs.js, romTable.js and romTrace.js.
 //   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
 //       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -26,6 +26,7 @@ import { openSettings, setUpSettingsDialog, showTheme, setCanPickFolders, folder
 import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
+import { setUpTabs, forgetPlaces } from "./romTabs.js";
 import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBuilder } from "./romCombinedBuilder.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
@@ -212,6 +213,7 @@ setUpSettingsDialog();
 setUpErrorDialog();
 setUpSideTabs();
 setUpRomButtons();
+setUpTabs();
 setUpRomGrid();
 setUpCombinedBuilder();
 setUpTrace();
@@ -222,4 +224,5 @@ connect(receive, () => {
   stopWaitingForFolder();
   stopWaitingForLog();
   builderLostTouch();
+  forgetPlaces();
 });

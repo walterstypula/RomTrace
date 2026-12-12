@@ -13,6 +13,9 @@
 // xFollowNote and yFollowNote are what there is to say about following the car along each axis:
 // { text, canFollow }, or null for nothing. canFollow is false when text says why it can't be.
 //
+// When another table comes to the front, the page connects, or a replay opens or closes, one comes
+// that isn't for a row: position is null and values is empty, and hits is the heat map so far.
+//
 // And when a table is shown, and whenever the knocks change:
 //   { type: "romKnocks", romNumber, table, version, marks }
 // version goes up by one with each, so one that arrives after a newer one is ignored. marks are
@@ -32,7 +35,7 @@ let tracedTable = "";           // "romNumber/name" of the table shown, or "" wh
 let columns = 0;                // how many columns it has
 let trail = [];                 // { x, y, time }: where the car has been, oldest first
 let lastTrace = null;           // the latest romTrace message for the table shown
-let lastTraceTime = 0;          // when it came, from Date.now()
+let lastTraceTime = 0;          // when the latest row of values came, from Date.now(), or 0 for none yet
 let followedAxes = [];          // { id, name, units } of the value each axis follows, whose tiles are marked
 let lastKnocks = null;          // the latest romKnocks message, for whichever table it was for
 
@@ -60,7 +63,8 @@ export function showTrace(message) {
   if (`${message.romNumber}/${message.table}` !== tracedTable) return;
 
   lastTrace = message;
-  lastTraceTime = Date.now();
+  // Only a row has values. A heat map by itself doesn't mean rows are coming in.
+  lastTraceTime = message.values.length > 0 ? Date.now() : 0;
   if (message.position) addToTrail(message.position);
   drawTrace();
   showValues(message.values);

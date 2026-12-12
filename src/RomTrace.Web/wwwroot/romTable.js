@@ -1,7 +1,8 @@
-// The ROM tab's right side: the open table as a grid, with its axes, and the ways to change it:
-// the toolbar above it, the keys, and the menu a right-click on the cells opens.
+// The ROM tab's right side: the table in front as a grid, with its axes, and the ways to change
+// it: the toolbar above it, the keys, and the menu a right-click on the cells opens.
 //
-// From RomTrace: { type: "romTable", romNumber, name, kind, category, description, units,
+// From RomTrace, only for the table in front:
+// { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
 // coarseIncrement, compare, combined, typedValues, shownAt, breakdown, recipe, recipeKind,
 // combinedNumber, compareProblem, xFollowNote, yFollowNote }. An axis is { name, units, labels,
@@ -36,18 +37,20 @@
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { startTrace, drawTrace, showFollowNotes, rowsAreComing } from "./romTrace.js";
-import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling } from "./romCompare.js";
+import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling, lineUpOtherTable } from "./romCompare.js";
 import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
 import { setUpPopup, openPopupAt, closePopup } from "./popups.js";
 import { openCombinedToChange, askToRemoveCombined } from "./romCombinedBuilder.js";
 import { showTypedValueBoxes } from "./romTypedValues.js";
+import { keepPlace, placeIn } from "./romTabs.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
 let selection = null;    // { part, startCol, startRow, endCol, endRow }: start is where it began
 let dragging = false;    // the mouse button is down, picking cells
 let busy = false;        // RomTrace is opening a ROM, or waiting in an Open or Save As window
+let pressedTable = null; // the table shown when the mouse was last pressed on the toolbar
 
 // While RomTrace is busy, the table stays on show but can't be changed: a change would only
 // be made after the busy command, which may have opened another ROM.
@@ -68,14 +71,17 @@ function sendChange(type, fields) {
 }
 
 export function renderRomTable(message) {
-  // Another ROM can have a table of the same name, so the ROM must match too.
-  const sameTable = table?.romNumber === message.romNumber && table?.name === message.name;
+  const sameTable = isSameTable(table, message);
   // A combined table's parts or typed values changed (in another tab, say): its totals are
   // different now, so a number typed against the old ones mustn't be sent at the new ones.
   const totalsChanged = sameTable && message.combined && table.combinedNumber !== message.combinedNumber;
   // The notes about following the car differ for the same table once logger.json has changed.
   const notesChanged = sameTable
     && (table.xFollowNote?.text !== message.xFollowNote?.text || table.yFollowNote?.text !== message.yFollowNote?.text);
+  if (!sameTable && table !== null) {
+    keepPlaceInTable();
+    stopChangingTable();
+  }
   table = message;
   closeValueBox();
   if (totalsChanged) {
@@ -111,11 +117,12 @@ export function renderRomTable(message) {
     send("tickForTable", { table: `${table.romNumber}/${table.name}`, values: followed });
     // A switch has no cells for the car to be in.
     startTrace(isSwitch ? "" : `${table.romNumber}/${table.name}`, table.sizeX, followed);
-    closeTablePopups();
   }
 
-  // Keep what was selected when the same table comes back after a change.
-  if (!sameTable || !selectionFits()) {
+  // What was selected stays when the same table comes back after a change.
+  const place = sameTable ? null : placeIn(table.romNumber, table.name);
+  if (!sameTable) bringBackPlace(place);
+  if (!selectionFits()) {
     selection = isSwitch ? null : { part: "cells", startCol: 0, startRow: 0, endCol: 0, endRow: 0 };
   }
 
@@ -127,14 +134,24 @@ export function renderRomTable(message) {
   }
   showSelectionInfo();
   showCompareWithSelection();
+  // Last, as drawing the grids can move them.
+  if (!sameTable) scrollToPlace(place);
+}
+
+// Whether two romTable messages are for the same table, so that what the user picked or typed
+// in one still goes with the other. Another ROM can have a table of the same name, and a combined
+// table can be made again at another size.
+function isSameTable(first, second) {
+  return first?.romNumber === second?.romNumber && first?.name === second?.name
+    && first?.sizeX === second?.sizeX && first?.sizeY === second?.sizeY;
 }
 
 export function clearRomTable() {
-  // Drop what a closed table was still waiting to have ticked.
-  if (table !== null) send("tickForTable", { values: [] });
+  if (table !== null) stopChangingTable();
   table = null;
   selection = null;
   closeValueBox();
+  $("editValue").value = "";
   $("tableTitle").textContent = "No table open";
   $("tableTitle").title = "";
   $("tableInfo").textContent = "";
@@ -155,6 +172,77 @@ export function clearRomTable() {
   startTrace("", 0);
   showFollowNotes(null, null);
   showCompare(null);
+}
+
+// ---- Going from one table to another ----
+
+// Another table is about to be shown, perhaps picked on another page while the user is typing
+// here. The boxes close and the keyboard leaves everything that can change a table, so the next
+// keys, or the rest of a drag, can't change or pick anything in the new one.
+function stopChangingTable() {
+  dragging = false;
+  closeValueBox();
+  closeTablePopups();
+  const focused = document.activeElement;
+  if (focused?.closest(".table-toolbar, #typedValues, #grids")) focused.blur();
+}
+
+// Keeps where the user is in the table being shown, for when they come back to it.
+function keepPlaceInTable() {
+  keepPlace(table.romNumber, table.name, {
+    sizeX: table.sizeX,
+    sizeY: table.sizeY,
+    combinedNumber: table.combinedNumber,
+    selection,
+    graphs: $("showGraphs").checked,
+    typed: $("editValue").value,
+    scrollLeft: scrollingGrid().scrollLeft,
+    scrollTop: scrollingGrid().scrollTop,
+  });
+}
+
+// Puts back the picked cells, the graphs switch and the typed value for the table just opened.
+// place is null for a new tab, which has nothing typed, and graphs as they are now.
+function bringBackPlace(place) {
+  selection = null;
+  $("editValue").value = "";
+  if (place === null) return;
+  $("showGraphs").checked = place.graphs;
+
+  // At another size, the same places are other cells. What was typed was for the cells picked
+  // then, so it goes with them.
+  if (place.sizeX !== table.sizeX || place.sizeY !== table.sizeY) return;
+  selection = place.selection;
+  if (!selectionFits()) return;
+  // A combined table's totals are different once its parts or typed values have changed, so a
+  // number typed against the old ones goes too.
+  if (place.combinedNumber === table.combinedNumber) $("editValue").value = place.typed;
+}
+
+// Scrolls the table just opened to where it was left, or to its start for a new tab.
+function scrollToPlace(place) {
+  scrollingGrid().scrollLeft = place?.scrollLeft ?? 0;
+  scrollingGrid().scrollTop = place?.scrollTop ?? 0;
+  lineUpOtherTable();
+}
+
+// With the other ROM's table below this one, the space around both scrolls, not this grid.
+function scrollingGrid() {
+  return $("grids").classList.contains("below") ? $("grids") : $("romGrid");
+}
+
+// A press on a button above the table counts when the mouse button is let go. If another table
+// came to the front in between, it would change a table the user didn't mean, so it's dropped.
+function ignorePressesAcrossTables() {
+  const toolbar = document.querySelector(".table-toolbar");
+  toolbar.addEventListener("mousedown", () => { pressedTable = table; }, true);
+  toolbar.addEventListener("click", event => {
+    // A button pressed with the keyboard has no mouse press before it (its detail is 0).
+    if (event.detail === 0 || isSameTable(pressedTable, table)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    $("romStatus").textContent = "Another table came to the front meanwhile, so nothing was done.";
+  }, true);
 }
 
 // Closes whichever of the table's pop-ups is open: they're about the table that was shown, and
@@ -610,8 +698,9 @@ async function copyToClipboard() {
 }
 
 async function pasteFromClipboard() {
-  // Kept now: the browser can ask the user first, and another table can be opened meanwhile.
-  const asked = { romNumber: table.romNumber, name: table.name };
+  // Kept now: the browser can ask the user first, and another table can be opened or a
+  // combined table's totals can change meanwhile.
+  const asked = table;
   let text;
   try {
     text = await navigator.clipboard.readText();
@@ -619,8 +708,8 @@ async function pasteFromClipboard() {
     $("romStatus").textContent = "The browser wouldn't let the page paste. Use Ctrl+V.";
     return;
   }
-  if (table?.romNumber !== asked.romNumber || table?.name !== asked.name || !selection) {
-    $("romStatus").textContent = "Another table was opened meanwhile, so nothing was pasted.";
+  if (!isSameTable(table, asked) || table.combinedNumber !== asked.combinedNumber || !selection) {
+    $("romStatus").textContent = "The table changed while the browser was asking, so nothing was pasted.";
     return;
   }
   pasteText(text);
@@ -736,6 +825,7 @@ function onKeyDown(event) {
 }
 
 export function setUpRomGrid() {
+  ignorePressesAcrossTables();
   const grid = $("romGrid");
   grid.addEventListener("mousedown", onMouseDown);
   grid.addEventListener("mouseover", onMouseOver);

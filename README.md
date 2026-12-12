@@ -188,9 +188,17 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    address (a `ramoffset` other than 0) isn't opened.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
+   Each table opens in a tab of its own above the grid, up to 12 at a time, all from the open
+   ROM. Picking one that's already open brings its tab to the front. The **×** on a tab, or a
+   middle-click, closes it; the changes you made stay in the ROM. With the keyboard, the left and
+   right arrows (or Home and End) move along the tabs, Enter brings one to the front and Delete
+   closes it. Going back to a tab, it's as you left it: where it was scrolled to, the picked
+   cells, graphs on or off, and a number typed in the box above the table. Loading the page again
+   keeps the tabs but not those. Opening another ROM closes every tab.
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
    the table uses, so it can show where the car is; the Logger tab's status says what it ticked.
-   It does this once, so a value you untick stays unticked.
+   It does this once for each table, so a value you untick stays unticked until you open another
+   table that follows it.
 3. Change values in the grid:
    - Click or drag to pick cells (Shift+click or Shift+arrows to stretch the selection). The
      axes can be picked and changed the same way, when the definition allows it.
@@ -205,7 +213,8 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    - The **=**, **+** and **×** buttons above the table set, add or multiply by the number in
      the box next to them: multiplying by 1.1 makes them 10% bigger.
    - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
-   - Ctrl+Z and Ctrl+Y undo and redo, as do the arrows above the table.
+   - Ctrl+Z and Ctrl+Y undo and redo, as do the arrows above the table. They undo the last
+     change to the ROM, whichever table it was in.
    - Right-click the picked cells for a menu of the most used of these. The **?** button above
      the table lists the keys.
 
@@ -254,9 +263,10 @@ knock. Knock is kept from when RomTrace starts, not just while a table is open (
 logs are being replayed), and shows on any table whose axes were logged: timing, fuel, MAF
 scaling, whatever is open. Hover over a mark for how many times, and the values at the latest
 knocks (engine speed, load, boost, A/F and so on). Which values tell of knock, and which are
-shown with it, are in [Settings](#knock). The heat map counts from opening the table; **Reset
-heat map and knocks** (in the **View** menu, like the two switches) starts both again. The
-latest values are in tiles along the bottom, the ones the axes follow first, with a coloured edge.
+shown with it, are in [Settings](#knock). The heat map counts from opening the table, also while
+its tab is behind another; **Reset heat map and knocks** (in the **View** menu, like the two
+switches) starts both again for every tab. The latest values are in tiles along the bottom, the
+ones the axes follow first, with a coloured edge.
 They take two rows at most; any more scroll inside those two. When the definition doesn't say
 which logged value an axis is (EcuFlash's never do), the value with the axis's name is followed
 (capitals and spaces at the ends don't matter), if its units match. When the ECU logs no value
@@ -722,10 +732,11 @@ list, never by file name.
 | `RomSession.cs`             | What each ROM tab command does, without the UI. **Read this one first.** |
 | `RomSession.CombinedTables.cs` | The same class: combined tables' recipes, checking, saving and removing them, and the typed values. |
 | `RomSession.Compare.cs`     | The same class: opening a ROM to compare with, and copying from it.  |
-| `OpenTableTrace.cs`         | Follows the car across the open table, on the reader's thread.       |
+| `OpenTables.cs`             | The open tables, in the order of their tabs, and which is in front.  |
+| `OpenTableTrace.cs`         | Follows the car across every open table, on the reader's thread.     |
 | `AxisFollowing.cs`          | Says why the car can't be followed along a table's axis.             |
 | `KnownLoggedValues.cs`      | Every value logger.json says can be logged, read again when it changes. |
-| `TableMessages.cs`          | Builds the message for the table being shown.                        |
+| `TableMessages.cs`          | Builds the message for the table in front.                           |
 | `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |
 | `DefinitionModel.cs`        | A definition, from any format, as records.                           |
 | `IRomDefinitionFormat.cs`   | What each format of definition file can do: say which files are its own, list their ROMs, read one. |
@@ -789,7 +800,9 @@ whatever RomTrace sends back:
 - a **state** message with everything on screen, whenever any of it changes,
 - a **row** message for each row of live values,
 - an **error** message when something goes wrong,
-- **romState** and **romTable** messages for the ROM tab (`rom.js` and `romTable.js`, with
+- a **romState** message for the ROM tab, with the open tables and which is in front, and a
+  **romTable** message with the one in front (`rom.js` and `romTable.js`, with `romTabs.js`
+  for the tabs and the user's place in each,
   `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
   `romTypedValues.js` the boxes for a combined table's typed values, `romGraph.js` its graphs,
   `romCompare.js` for comparing with another ROM, and `romCombinedBuilder.js` for making and
@@ -799,8 +812,9 @@ whatever RomTrace sends back:
 - a **romCombinedDone** message saying whether saving or removing a combined table worked, for
   the page that asked (`romCombinedBuilder.js`),
 - a **romTrace** message for each row of live (or replayed) values, showing where the car is
-  in the open table (`romTrace.js`),
-- a **romKnocks** message with the knock marks for the open table, each time a table is drawn and
+  in the table in front, and its heat map. One with no place and no values comes when another
+  table comes to the front, a page connects, or a replay opens or closes (`romTrace.js`),
+- a **romKnocks** message with the knock marks for the table in front, each time a table is drawn and
   when they change (`romTrace.js`),
 - a **folderPicked** message with the answer from the folder window (`settings.js`),
 - **replayState** messages for replaying logs (`replay.js`),
