@@ -25,9 +25,116 @@ file formats, threads, and risks.
 
 ## In progress
 
+Nothing right now.
+
+## Planned
+
+### Try the file windows on a real Mac and a real Linux desktop
+
+**The problem.** The macOS and Linux Open, Save and folder windows were built and committed
+(2026-11-14), but have only been tested in code, never on a real Mac or a real Linux desktop.
+Someone opening or saving a ROM there must get the computer's own window, or a plain way to
+type the path.
+
+**Done means.**
+- On a real Mac, from a release package: **Open ROM...**, **Save as...**, **Compare with...**
+  and **Browse...** in Settings each show the Mac's own window, and what's picked is used.
+- On Ubuntu with GNOME, from the Linux release package: the same, through the desktop's own
+  windows.
+- Cancelling a window leaves everything as it was, with no error.
+- Saving over a file that's there: if the window asks to replace it, RomTrace still doesn't
+  overwrite it, and says so.
+- Started over SSH, or on Linux with no desktop or no file chooser portal, RomTrace asks for
+  the path to be typed, and its application log says why.
+- What was found (which systems and versions were tried) is noted in this entry; anything
+  that doesn't work becomes a fix.
+
+**Left out.** Other Linux desktops, like KDE; the other kind of Mac (Intel or Apple Silicon)
+from the one the user has.
+
+**Questions.**
+1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
+   you have) and one Linux desktop, Ubuntu with GNOME being the most common.
+   **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
+
+## Later
+
+Smaller steps and ideas that came out of finished work. Not started.
+
+### Find the checksum table in the ROM itself when an EcuFlash definition gives none
+
+**The problem.** EcuFlash's definitions of 32-bit ROMs don't say where the checksum table is
+or how big it is, as EcuFlash finds it itself. So a ROM opened with one says its checksums
+weren't checked or fixed, and the flashing tool must fix them.
+
+**Done means.**
+- A 32-bit ROM opened with an EcuFlash definition has its checksums checked on opening and
+  fixed on saving, as with a RomRaider definition.
+- If RomTrace can't find the table with certainty, it says so and does what it does today. It
+  never guesses.
+
+**Left out.** 16-bit ROMs: their checksums are never checked or fixed.
+
+**Questions.** How should RomTrace be sure it found the right table? Recommendation: only
+accept a table whose checksums come out right on the unchanged ROM, and check that against the
+user's real ROMs first (it needs the architect).
+
+### A setting to ignore a definition's limits when they're clearly wrong
+
+**The problem.** A check against real ROMs found that EcuFlash definitions often give min and
+max limits that the stock values fall outside, and a few tables have min equal to max.
+RomTrace never changes those values by itself, and an edit can only move one back inside the
+limits, so a tuner can't enter the value they want.
+
+**Done means.**
+- A setting (off by default) makes RomTrace ignore a definition's min and max limits.
+- With it on, a value is still kept inside what the table's storage type can hold.
+- The ROM's details say when limits are being ignored.
+
+**Left out.** Deciding automatically which limits are wrong, or fixing them per table.
+
+**Questions.** One setting for all tables, or a choice per ROM? Recommendation: one setting
+for all, first.
+
+### Say why a table can't follow the car, on the table itself
+
+**The problem.** When an EcuFlash table's axis names no logged value that matches, the reason
+shows only in the Logger tab's status while an ECU is connected. During replay, or with no ECU,
+the table just doesn't follow the car and says nothing.
+
+**Done means.**
+- The table says plainly why it can't follow the car, also during replay and with no ECU
+  connected.
+
+**Left out.** Letting the user pick which logged value an axis is.
+
+### Finish checking saving against real ROMs
+
+**The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
+user.
+
+**Done means.**
+- A table changed in RomRaider and saved, with a `.change.json` beside it, matches RomTrace's
+  save of the same change byte for byte.
+- A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
+  is wrong; and what RomTrace says about its checksums is true.
+- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
+
+### Two small gaps in following the car
+
+- With a table whose axis has a logged-value ID, the page marks every tile with that ID,
+  whatever its units.
+- The heat map's knock list can include a device value that has the axis's name.
+
+## Done
+
 ### Open EcuFlash and RomRaider definitions directly
 
-Started 2026-12-10. Questions A and B are answered (below); building follows the Design.
+Done 2026-12-12 (started 2026-12-10). Built in ten commits, from 1bffe13 to 50fb7ff, and
+checked against "Done means", the README and the tests. Questions A and B are answered (below).
+What was left for later is in the Later section: checksums for EcuFlash's 32-bit ROMs, saying
+why a table can't follow the car on the table itself, a setting for wrong limits, and two small
+gaps.
 
 **The problem.** To open a ROM, a user must first convert their definitions to RomTrace's JSON
 with a separate command-line tool, and that tool reads only RomRaider's. Most people tuning
@@ -57,7 +164,8 @@ just work", and the JSON is then only something to keep if they want it.
   flashing tool must fix them. It never guesses where the table is.
 - Following the car (table trace and replay) works on EcuFlash tables when an axis name matches
   a live value's name exactly (capitals and spaces at the ends ignored, units checked); when
-  none does, the table says plainly why it can't follow the car.
+  none does, the Logger tab's status says so while an ECU is connected. (Replay, or no ECU,
+  shows no reason: see "Say why a table can't follow the car, on the table itself".)
 - Combined tables (such as total timing) are found in an EcuFlash definition even if its tables
   are named differently; where they can't be matched, they are listed faded with the reason,
   as today.
@@ -405,15 +513,20 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
 
 ### Check saving against real ROMs
 
-Started 2026-12-07. It comes before "Compare and copy combined tables": there are release
-packages now, combined tables add more ways to write the base table, and the check needs the
-user's ROMs and almost no code.
+Done 2026-12-12 (started 2026-12-07), as far as it can be done without the user's own
+RomRaider saves and a flashing tool. What's left is in the Later section ("Finish checking
+saving against real ROMs").
 
-**Progress (2026-12-10).** The opt-in test was run on 16 of the user's ROMs, with their
-converted definitions. All 14 that had a definition are 32-bit, across several ECU families:
-each opened with its checksums all good and, saved unchanged, matched the original byte for
-byte. Two had no definition with their ID and were skipped. Still to do: a 16-bit ROM, and
-changes made in RomRaider with a `.change.json` beside each, to compare with RomTrace's.
+**Results (counts only).**
+- 2026-12-10: the opt-in test ran on 16 of the user's ROMs with their converted definitions.
+  All 14 that had a definition are 32-bit, across several ECU families: each opened with its
+  checksums all good and, saved unchanged, matched the original byte for byte. Two had no
+  definition and were skipped.
+- 2026-12-12: 12 real ROMs were checked with each of RomRaider's definitions and EcuFlash's
+  metric and standard definitions. Opened and saved unchanged, all came out byte for byte
+  identical. With RomRaider's definitions, all 8 of the 32-bit ROMs had correct checksums. The
+  16-bit ROMs' checksums weren't checked. No `.change.json` files were given, so nothing was
+  compared with RomRaider's own saves.
 
 **The problem.** ROM saving has only been tested with a made-up ROM. Before anyone flashes a
 ROM saved by RomTrace, it must be shown not to change a single byte it shouldn't, or break a
@@ -537,38 +650,6 @@ Fix" table is what RomRaider goes by, and the ECU's kind is the safety check on 
   mismatch is looked into first, not taken as a RomTrace bug straight away.
 - It's the one exception to "tests run without the user's own files". As it's skipped unless
   switched on, `dotnet test` still runs with no user files.
-
-## Planned
-
-### Try the file windows on a real Mac and a real Linux desktop
-
-**The problem.** The macOS and Linux Open, Save and folder windows were built and committed
-(2026-11-14), but have only been tested in code, never on a real Mac or a real Linux desktop.
-Someone opening or saving a ROM there must get the computer's own window, or a plain way to
-type the path.
-
-**Done means.**
-- On a real Mac, from a release package: **Open ROM...**, **Save as...**, **Compare with...**
-  and **Browse...** in Settings each show the Mac's own window, and what's picked is used.
-- On Ubuntu with GNOME, from the Linux release package: the same, through the desktop's own
-  windows.
-- Cancelling a window leaves everything as it was, with no error.
-- Saving over a file that's there: if the window asks to replace it, RomTrace still doesn't
-  overwrite it, and says so.
-- Started over SSH, or on Linux with no desktop or no file chooser portal, RomTrace asks for
-  the path to be typed, and its application log says why.
-- What was found (which systems and versions were tried) is noted in this entry; anything
-  that doesn't work becomes a fix.
-
-**Left out.** Other Linux desktops, like KDE; the other kind of Mac (Intel or Apple Silicon)
-from the one the user has.
-
-**Questions.**
-1. *Which Mac and which Linux desktop can you try it on?* Recommendation: one Mac (whichever
-   you have) and one Linux desktop, Ubuntu with GNOME being the most common.
-   **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
-
-## Done
 
 ### Log files: never overwrite, always close
 
@@ -849,5 +930,5 @@ car is, live or from logs, so they know which cells to change.
 - A list of ROMs from a ROM folder set in Settings, as first planned. **Open ROM...** opens
   one from anywhere in the computer's file window instead. The user agreed to leave it out.
 - Comparing and copying combined tables. Done since: see "Compare and copy combined tables".
-- The check against real ROMs hasn't been done yet: see "Check saving against real ROMs"
-  under In progress. Tested only with a made-up ROM so far.
+- The check against real ROMs was done since: see "Check saving against real ROMs"
+  under Done, and what is left of it under Later.
