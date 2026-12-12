@@ -31,9 +31,9 @@ public sealed record ChecksumReport(ChecksumStatus Status, string Text);
 /// </remarks>
 public static class SubaruChecksum
 {
-    private const uint Total = 0x5AA5A55A;
+    internal const uint Total = 0x5AA5A55A;
 
-    private const int EntrySize = 12;
+    internal const int EntrySize = 12;
 
     public static ChecksumReport Check(byte[] bytes, IReadOnlyList<TableDefinition> checksumTables)
     {
@@ -96,7 +96,7 @@ public static class SubaruChecksum
     private static bool IsTurnedOff(byte[] bytes, int firstEntry) =>
         ReadWord(bytes, firstEntry) == 0 && ReadWord(bytes, firstEntry + 4) == 0 && ReadWord(bytes, firstEntry + 8) == Total;
 
-    private static bool IsRight(byte[] bytes, int entry)
+    internal static bool IsRight(byte[] bytes, int entry)
     {
         uint start = ReadWord(bytes, entry);
         uint end = ReadWord(bytes, entry + 4);
@@ -107,7 +107,7 @@ public static class SubaruChecksum
     // A range inside the ROM. (0 to 0 is the empty range.) Words are read from the start for as
     // long as they start before the end, so the last word can reach a little past the end,
     // but it mustn't reach past the end of the ROM.
-    private static bool IsInside(byte[] bytes, uint start, uint end)
+    internal static bool IsInside(byte[] bytes, uint start, uint end)
     {
         if (start > end)
         {
@@ -128,5 +128,5 @@ public static class SubaruChecksum
         return sum;
     }
 
-    private static uint ReadWord(byte[] bytes, int address) => BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(address, 4));
+    internal static uint ReadWord(byte[] bytes, int address) => BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(address, 4));
 }

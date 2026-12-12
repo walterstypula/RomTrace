@@ -133,4 +133,208 @@ public sealed class RealRomTests(ITestOutputHelper output)
         output.WriteLine(report.Summary());
         Assert.True(report.Failures.Count == 0, report.Summary());
     }
+
+    /// <summary>
+    /// Proof that finding the checksum table in the ROM matches real ROMs: for every 32-bit ROM
+    /// whose RomRaider definition says where its table is (and whose checksums are good), the
+    /// search finds exactly that one table, with the same real entries. It also counts what the
+    /// search finds for ROMs whose EcuFlash definition leaves the table out. Each ROM is named
+    /// only by its number in the list, and the lines hold only counts and addresses, so the
+    /// output names no car.
+    /// </summary>
+    [RealRomsFact]
+    public void RealRoms_TheChecksumTableFoundInTheRom_IsRomRaidersTable()
+    {
+        var romRaider = new RomDefinitionFinder([new Definitions.RomRaider.RomRaiderDefinitionFormat()]);
+        var ecuFlash = new RomDefinitionFinder([new Definitions.EcuFlash.EcuFlashDefinitionFormat()]);
+        var lines = new List<string>();
+        var failures = new List<string>();
+        int compared = 0;
+        int ecuFlashFound = 0;
+        int ecuFlashNone = 0;
+        int ecuFlashMoreThanOne = 0;
+
+        List<string> romFiles = RealRomFiles(RealRomFolders.Roms!);
+        for (int i = 0; i < romFiles.Count; i++)
+        {
+            string rom = $"ROM {i + 1}";
+            byte[] bytes = File.ReadAllBytes(romFiles[i]);
+
+            TableDefinition? romRaiderTable = GoodRomRaiderChecksumTable(romRaider, bytes);
+            if (romRaiderTable is not null)
+            {
+                compared++;
+                string? problem = HowFoundDiffersFrom(romRaiderTable, bytes);
+                if (problem is null)
+                {
+                    lines.Add($"{rom} (RomRaider): found its table at 0x{romRaiderTable.SwitchAddress:X}, {RealEntries(bytes, romRaiderTable).Count} real entries.");
+                }
+                else
+                {
+                    failures.Add($"{rom} (RomRaider): {problem}");
+                }
+            }
+
+            IReadOnlyList<TableDefinition>? found = SearchedWithEcuFlash(ecuFlash, bytes);
+            if (found is not null)
+            {
+                string addresses = string.Join(", ", found.Select(table => $"0x{table.SwitchAddress:X} ({table.SwitchSize / SubaruChecksum.EntrySize} entries)"));
+                lines.Add($"{rom} (EcuFlash): found {found.Count}. {addresses}");
+                if (found.Count == 0)
+                {
+                    ecuFlashNone++;
+                }
+                else if (found.Count == 1)
+                {
+                    ecuFlashFound++;
+                }
+                else
+                {
+                    ecuFlashMoreThanOne++;
+                }
+            }
+        }
+
+        string summary = $"{romFiles.Count} ROMs. RomRaider tables compared: {compared}, wrong: {failures.Count}. "
+            + $"EcuFlash-defined ROMs searched: one found {ecuFlashFound}, none {ecuFlashNone}, more than one {ecuFlashMoreThanOne}.";
+        output.WriteLine(summary);
+        foreach (string line in failures.Concat(lines))
+        {
+            output.WriteLine(line);
+        }
+        // With only EcuFlash definitions given, the counts are the result; a run that looked at
+        // nothing at all mustn't pass.
+        int ecuFlashSearched = ecuFlashFound + ecuFlashNone + ecuFlashMoreThanOne;
+        Assert.True(compared > 0 || ecuFlashSearched > 0,
+            "No ROM had a RomRaider definition with a checksum table and good checksums, or an EcuFlash one that was searched, so nothing was checked. " + summary);
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    // Every original ROM file in the folder and its subfolders, in name order, so the numbers
+    // stay the same from run to run. Files saved by RomRaider (with a change file) and files too
+    // big to be a ROM are left out.
+    private static List<string> RealRomFiles(string folder)
+    {
+        var romFiles = new List<string>();
+        foreach (string file in RealRomChecker.RomFilesIn(folder))
+        {
+            if (!File.Exists(file + RealRomChecker.ChangeFileEnding) && new FileInfo(file).Length <= RomFiles.MaxRomFileLength)
+            {
+                romFiles.Add(file);
+            }
+        }
+        return romFiles;
+    }
+
+    /// <summary>
+    /// The checksum table the ROM's RomRaider definition gives, when it's a 32-bit ROM whose
+    /// checksums are good with it, or null. Wrong or turned-off checksums can't be found.
+    /// </summary>
+    private static TableDefinition? GoodRomRaiderChecksumTable(RomDefinitionFinder finder, byte[] bytes)
+    {
+        FoundDefinition found;
+        try
+        {
+            found = finder.Find(RealRomFolders.Definitions!, bytes);
+        }
+        catch (RomDefinitionException)
+        {
+            return null;
+        }
+        if (found.EcuKind == EcuKind.SixteenBit)
+        {
+            return null;
+        }
+
+        ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
+        List<TableDefinition> tables = resolved.Tables.Where(table => table.IsChecksum && table.Kind == TableKind.Switch).ToList();
+        if (tables.Count != 1 || SubaruChecksum.Check(bytes, tables).Status != ChecksumStatus.Good)
+        {
+            return null;
+        }
+        return tables[0];
+    }
+
+    // What's wrong if the search doesn't find exactly the given table, or null if it does.
+    private static string? HowFoundDiffersFrom(TableDefinition romRaiderTable, byte[] bytes)
+    {
+        IReadOnlyList<TableDefinition> found = SubaruChecksumFinder.Find(bytes);
+        if (found.Count != 1)
+        {
+            string addresses = string.Join(", ", found.Select(table => $"0x{table.SwitchAddress:X}"));
+            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but {found.Count} were found. {addresses}"
+                + WhyNotFoundAt(romRaiderTable, bytes);
+        }
+        if (found[0].SwitchAddress != romRaiderTable.SwitchAddress)
+        {
+            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but one was found at 0x{found[0].SwitchAddress:X}."
+                + WhyNotFoundAt(romRaiderTable, bytes);
+        }
+
+        List<(uint Start, uint End)> theirs = RealEntries(bytes, romRaiderTable);
+        List<(uint Start, uint End)> ours = RealEntries(bytes, found[0]);
+        if (!theirs.SequenceEqual(ours))
+        {
+            return $"its table at 0x{romRaiderTable.SwitchAddress:X} has {theirs.Count} real entries, but the one found has {ours.Count}, or they differ.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Which of the search's rules refused RomRaider's table, then what each of its entries is
+    /// (and the ones just before and after it), on lines of their own. Words, offsets and counts
+    /// only, never the ROM's bytes.
+    /// </summary>
+    private static string WhyNotFoundAt(TableDefinition romRaiderTable, byte[] bytes)
+    {
+        int entries = romRaiderTable.SwitchSize / SubaruChecksum.EntrySize;
+        string why = SubaruChecksumFinder.WhyNoTableAt(bytes, romRaiderTable.SwitchAddress)
+            ?? "no rule refuses it there, so it was found but something else is different";
+        var lines = new List<string> { $"Why not at 0x{romRaiderTable.SwitchAddress:X} ({entries} entries in RomRaider's table): {why}." };
+        if (romRaiderTable.SwitchAddress >= SubaruChecksum.EntrySize)
+        {
+            lines.Add("  The 12 bytes before it: " + SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress - SubaruChecksum.EntrySize, 1).FirstOrDefault());
+        }
+        foreach (string entry in SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress, entries))
+        {
+            lines.Add("  " + entry);
+        }
+        lines.Add("  The 12 bytes after it: " + SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress + entries * SubaruChecksum.EntrySize, 1).FirstOrDefault());
+        return Environment.NewLine + string.Join(Environment.NewLine, lines);
+    }
+
+    // The ranges of the table's entries that cover something.
+    private static List<(uint Start, uint End)> RealEntries(byte[] bytes, TableDefinition table)
+    {
+        var entries = new List<(uint Start, uint End)>();
+        for (int entry = table.SwitchAddress; entry + SubaruChecksum.EntrySize <= table.SwitchAddress + table.SwitchSize; entry += SubaruChecksum.EntrySize)
+        {
+            uint start = SubaruChecksum.ReadWord(bytes, entry);
+            uint end = SubaruChecksum.ReadWord(bytes, entry + 4);
+            if (start < end)
+            {
+                entries.Add((start, end));
+            }
+        }
+        return entries;
+    }
+
+    /// <summary>
+    /// What the search found for a ROM whose EcuFlash definition leaves its checksum table out,
+    /// just as opening it would, or null if it has no such definition or isn't searched.
+    /// </summary>
+    private static IReadOnlyList<TableDefinition>? SearchedWithEcuFlash(RomDefinitionFinder finder, byte[] bytes)
+    {
+        FoundDefinition found;
+        try
+        {
+            found = finder.Find(RealRomFolders.Definitions!, bytes);
+        }
+        catch (RomDefinitionException)
+        {
+            return null;
+        }
+        ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
+        return RomSession.FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
+    }
 }

@@ -372,6 +372,7 @@ public sealed partial class RomSession
         _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
         // Straight after the opening sentence, so it's read before anything else.
         _status += ChecksumsNotChecked(_rom, checksums);
+        _status += ChecksumTableFoundInRom(_rom);
         if (resolved.LeftOut.Count > 0)
         {
             _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (RomTrace's own log says which, and why).";
@@ -402,6 +403,15 @@ public sealed partial class RomSession
             return UnusedChecksumTable(rom) + " " + checksums.Text;
         }
         return "";
+    }
+
+    /// <summary>
+    /// A sentence for the status when the checksum table being fixed was found in the ROM, not
+    /// given by its definition, or "". A tuner about to flash the ROM should know that.
+    /// </summary>
+    private static string ChecksumTableFoundInRom(RomImage rom)
+    {
+        return rom.FoundChecksumTableInUse is null ? "" : " RomTrace found its checksum table in the ROM itself.";
     }
 
     /// <summary>
@@ -494,9 +504,72 @@ public sealed partial class RomSession
         LogUnreadable(found.Unreadable);
 
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
+        IReadOnlyList<TableDefinition>? foundChecksumTables = FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
+        LogChecksumSearch(file, foundChecksumTables);
         // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
         // and whether the checksums are checked and fixed.
-        return new LoadedRom(path, bytes.Length, new RomImage(file, bytes, resolved.Tables, found.EcuKind, found.ChecksumModule), found, resolved);
+        var rom = new RomImage(file, bytes, resolved.Tables, found.EcuKind, found.ChecksumModule, foundChecksumTables);
+        return new LoadedRom(path, bytes.Length, rom, found, resolved);
+    }
+
+    // The checksum module some definitions name for Subaru's 32-bit checksums, where the
+    // flashing tool finds the checksum table itself.
+    private const string SubaruChecksumModule = "subarudbw";
+
+    /// <summary>
+    /// Looks in the ROM's own bytes for its checksum table, when its definition has none but
+    /// says the ROM uses Subaru's 32-bit checksums. Null when it isn't looked for.
+    /// </summary>
+    /// <remarks>
+    /// It goes by the checksum module, not by the definition's format: a definition saved as
+    /// JSON from one that names the module is searched too, and one that names nothing gives no
+    /// reason to think its ROM has this kind of table. It's searched on every opening and
+    /// never kept, so two ROMs with the same ID each get their own table.
+    /// </remarks>
+    internal static IReadOnlyList<TableDefinition>? FindChecksumTablesIfNeeded(byte[] bytes, FoundDefinition found, IReadOnlyList<TableDefinition> tables)
+    {
+        if (found.EcuKind == EcuKind.SixteenBit)
+        {
+            return null; // a 16-bit ECU's checksums are never checked or fixed
+        }
+        if (!string.Equals(found.ChecksumModule, SubaruChecksumModule, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        foreach (TableDefinition table in tables)
+        {
+            if (table.IsChecksum && table.Kind == TableKind.Switch)
+            {
+                return null; // the definition says where it is
+            }
+        }
+        return SubaruChecksumFinder.Find(bytes);
+    }
+
+    /// <summary>
+    /// Writes what looking for the checksum table in the ROM came to, with every address, as
+    /// the message the user sees names only the first few.
+    /// </summary>
+    private void LogChecksumSearch(string file, IReadOnlyList<TableDefinition>? foundChecksumTables)
+    {
+        if (foundChecksumTables is null)
+        {
+            return;
+        }
+
+        var tables = new List<string>();
+        foreach (TableDefinition table in foundChecksumTables)
+        {
+            tables.Add($"0x{table.SwitchAddress:X} ({table.SwitchSize / SubaruChecksum.EntrySize} checksums)");
+        }
+        string which = foundChecksumTables.Count switch
+        {
+            0 => "none",
+            1 => "one, which is used",
+            _ => $"{foundChecksumTables.Count}, so none is used",
+        };
+        _logger.LogInformation("Looked in {File} for its checksum table, as its definition has none: found {Which}. {Tables}",
+            file, which, string.Join(", ", tables));
     }
 
     /// <summary>

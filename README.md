@@ -232,8 +232,12 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    definition doesn't say where the checksum table is (it never guesses): opening and saving
    the ROM say so, and your flashing tool must fix them. EcuFlash's definitions never say,
    as EcuFlash fixes the checksums itself: opening names the checksum module they give it.
-   Checksums turned off in the ROM
-   aren't fixed either, and opening and saving say that too.
+   When that module is `subarudbw`, RomTrace looks for the table in the ROM itself, and uses
+   it only if exactly one table there has every checksum right. Opening says where it found
+   it, and saving fixes that table's checksums: only that one table is checked, not every
+   checksum the ROM might have. If it finds none, or more than one, or an edit changed the
+   table's own ranges, it says so and leaves the checksums to your flashing tool. Checksums
+   turned off in the ROM aren't fixed either, and opening and saving say that too.
    Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by
    RomTrace yet.
 
@@ -599,8 +603,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 
 ### Checking saving against real ROMs
 
-One test in `RomTrace.RomEditor.Tests` checks saving against real ROMs. No real ROM is in this
-repository, so the test skips itself unless two environment variables name folders that are
+Two tests in `RomTrace.RomEditor.Tests` check RomTrace against real ROMs. No real ROM is in this
+repository, so the tests skip themselves unless two environment variables name folders that are
 there, both outside the repository (it refuses a folder inside it, so real ROMs can't be
 committed by accident):
 
@@ -657,6 +661,12 @@ file at all it can pass, but says that nothing was compared with RomRaider's. Wh
 differ, the message says how many bytes, the first few, and whether they're inside the table.
 Before blaming RomTrace, check the change file (the cell counted as RomTrace shows the table)
 and whether RomRaider rounded the typed value to another stored value.
+
+The second test checks finding the checksum table in the ROM itself. For each 32-bit ROM whose
+RomRaider definition gives its checksum table, with good checksums, the table RomTrace finds
+must be that one, with the same checksums. It also counts the ROMs with an EcuFlash definition
+for which it found one table, none or more than one. It names ROMs only by their number in the
+list, never by file name.
 
 ## Where to look in RomTrace.Core
 
@@ -719,6 +729,7 @@ and whether RomRaider rounded the typed value to another stored value.
 | `CombinedTableText.cs`      | A combined table's boxes, "Shown at" line, hover text and description, for the page. |
 | `ValueColours.cs`           | The colours of a table's values, blue (lowest) to red (highest).     |
 | `SubaruChecksum.cs`         | Checks and fixes the checksums.                                      |
+| `SubaruChecksumFinder.cs`   | Finds the checksum table in the ROM, when its definition doesn't say where it is. |
 | `EcuKind.cs`                | Whether the ECU is 16-bit or 32-bit, from the definition's memModel. |
 | `IFileDialogs.cs`           | The computer's Open, Save As and folder windows, where it has them. |
 

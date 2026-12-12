@@ -25,7 +25,7 @@ file formats, threads, and risks.
 
 ## In progress
 
-Nothing right now.
+(Nothing.)
 
 ## Planned
 
@@ -60,24 +60,6 @@ from the one the user has.
 ## Later
 
 Smaller steps and ideas that came out of finished work. Not started.
-
-### Find the checksum table in the ROM itself when an EcuFlash definition gives none
-
-**The problem.** EcuFlash's definitions of 32-bit ROMs don't say where the checksum table is
-or how big it is, as EcuFlash finds it itself. So a ROM opened with one says its checksums
-weren't checked or fixed, and the flashing tool must fix them.
-
-**Done means.**
-- A 32-bit ROM opened with an EcuFlash definition has its checksums checked on opening and
-  fixed on saving, as with a RomRaider definition.
-- If RomTrace can't find the table with certainty, it says so and does what it does today. It
-  never guesses.
-
-**Left out.** 16-bit ROMs: their checksums are never checked or fixed.
-
-**Questions.** How should RomTrace be sure it found the right table? Recommendation: only
-accept a table whose checksums come out right on the unchanged ROM, and check that against the
-user's real ROMs first (it needs the architect).
 
 ### A setting to ignore a definition's limits when they're clearly wrong
 
@@ -127,6 +109,149 @@ user.
 - The heat map's knock list can include a device value that has the axis's name.
 
 ## Done
+
+### Find the checksum table in the ROM itself when an EcuFlash definition gives none
+
+Done 2026-12-12 (started 2026-12-12). Checked against "Done means", the README and the tests.
+Real-ROM check (opt-in, run outside the repository): with RomRaider's definitions, every one
+of the 8 RomRaider checksum tables was found at its address, none wrong; with EcuFlash's two
+definition sets, exactly one table was found in every 32-bit ROM (7 of 7 and 8 of 8), none
+missed and none ambiguous; every unchanged save was byte for byte the same.
+
+**The problem.** EcuFlash's definitions of 32-bit ROMs don't say where the checksum table is
+or how big it is, as EcuFlash finds it itself. So a ROM opened with one says its checksums
+weren't checked or fixed, and the flashing tool must fix them.
+
+**Done means.**
+- A 32-bit ROM opened with an EcuFlash definition has its checksums checked on opening and
+  fixed on saving, as with a RomRaider definition.
+- If RomTrace can't find the table with certainty, it says so and does what it does today. It
+  never guesses.
+
+**Left out.** 16-bit ROMs: their checksums are never checked or fixed. Writing the found table
+into **Save as JSON...**'s file. A ROM whose checksums are wrong or turned off when opened (no
+table can be proved right, so none is found).
+
+**Questions.** How should RomTrace be sure it found the right table?
+**Answer:** Only accept a table whose checksums come out right on the unchanged ROM. If none is
+found, or more than one, do as today and say so. Search on each opening; never change a
+definition file.
+
+**Design.**
+
+*What the table looks like* (from `SubaruChecksum`): a run of 12-byte entries, each three
+big-endian 32-bit words: start, end (just past the last byte), stored. An entry is right when
+the 32-bit words from start to end, added with wrap-round, plus stored, come to `0x5AA5A55A`.
+Unused entries are `0, 0, 0x5AA5A55A` (right, covering nothing). File offsets are ECU addresses
+(the ROM starts at 0), as `SubaruChecksum` already assumes.
+
+*Where it goes.* A new `SubaruChecksumFinder` (static) in `RomTrace.RomEditor`, beside
+`SubaruChecksum`, using its entry layout. No interface and no new project: the AGENTS.md rule
+is for outside *file* formats, and this is a fact about Subaru ROM bytes, not about EcuFlash's
+XML. The EcuFlash reader doesn't change. `SubaruChecksum`'s private helpers (`IsInside`,
+`ReadWord`, the constants) become `internal` so the finder shares them, rather than copying.
+
+*The search*, `IReadOnlyList<TableDefinition> SubaruChecksumFinder.Find(byte[] bytes)`, returns
+every candidate (the caller decides what 0, 1 or more mean):
+1. One pass makes running totals of the ROM's 32-bit words (`total[i]` = words 0..i-1, with
+   wrap-round), so any 4-aligned range's sum is one subtraction. Without this, ROMs full of
+   in-ROM addresses (pointer tables) make thousands of candidates each summing up to 1 MB.
+2. At every 4-aligned offset, an entry is a *real entry* when: start is 4-aligned, start < end,
+   the range is inside the ROM (`IsInside`'s rule), and sum + stored = `0x5AA5A55A`.
+3. A candidate table starts at a real entry whose previous 12 bytes aren't a right entry (the
+   start of a run), and is: at least **2** real entries one after another, or exactly 1 real
+   entry followed straight away by at least **4** unused entries (some real ROMs use only one
+   checksum); then any more real or unused entries, up to the first entry that's neither. Its
+   size is all of those.
+4. Refused if any entry's range covers the table's own bytes: such a table can never be fixed
+   (its stored numbers are in its own sum). Also refused if the 12 bytes just before or just
+   after it look like an entry (start < end, inside the ROM, 4-aligned or not) but aren't right:
+   it's most likely part of a table whose checksums are wrong. And refused if the 12 bytes just
+   after it are right in any shape (`SubaruChecksum.IsRight`), as they may be the rest of the
+   table, cut short. Searching and `WhyNoTableAt` go through the same rule list, so they agree.
+5. It's a `TableDefinition` like a definition's: `Kind = Switch`, name `"Checksum Fix (found in
+   the ROM)"` (so `IsChecksum` is true), `SwitchAddress`, `SwitchSize` = entries x 12, no states.
+The ROM's length must be a multiple of 4, or nothing is found. No size limit (later ROMs are
+bigger than 1 MB). It's O(ROM size), a few milliseconds and one extra MB for the totals.
+
+*When it runs.* In `RomSession.MakeLoadedRom` (so opening and opening to compare both get it),
+only when all three hold: the ECU kind isn't 16-bit, the resolved tables have no checksum table,
+and `found.ChecksumModule` is `subarudbw` (ignoring capitals). Going by the module, not the
+format, means a JSON definition saved from an EcuFlash one (it keeps `checksumModule` and has
+no table) gets the search too, and a RomRaider definition without a table doesn't (nothing says
+its ROM uses this checksum). Other module names keep today's text.
+
+*What it's given to.* `RomImage` gets one more optional constructor argument,
+`IReadOnlyList<TableDefinition>? foundChecksumTables` (null = not searched), kept and passed on
+by `CopyAsItIsNow`. It is **not** added to `Tables`: the table list, compare, copy, combined
+tables and **Save as JSON...** (which folds the chain, not `Tables`) never see it.
+`ChecksumTables()` returns the definition's tables as now; when there are none and exactly one
+table was found, it returns that one, so `Check`, `Fix` and `SaveAs`'s check-after-fixing work
+unchanged. `CheckChecksumsOf` picks the text:
+- *Found one:* status `Good`, text "This ROM's definition doesn't say where the checksum table
+  is, so RomTrace looked in the ROM and found one (at 0xNNNNN, N checksums). The checksums in
+  that table are good, and RomTrace fixes them on saving." The open status adds one sentence:
+  "RomTrace found its checksum table in the ROM itself." (a tuner flashing it should know it
+  wasn't from the definition). After a save, the last sentence is "RomTrace fixed the checksums
+  in that table." instead.
+- *Found one, but an edit changed its ranges:* the table's bytes as opened are kept. If any
+  start or end word now differs from them, the table isn't used: `NoTable`, "An edit changed
+  the checksum table RomTrace found in the ROM (at 0x...), so RomTrace didn't check or fix the
+  checksums. Your flashing tool must fix them." An edit to only its stored numbers is fine, as
+  those are put right on saving.
+- *None found:* `NoTable`, today's module sentence with "and RomTrace couldn't find its checksum
+  table in the ROM (it can't when they're wrong or turned off)" before "so RomTrace didn't
+  check or fix them".
+- *More than one:* `NoTable`, "... and RomTrace found N tables in the ROM that could be its
+  checksum table (at 0x..., 0x...; the first five), so it didn't check or fix them rather than
+  guess." The log lists all of them.
+`NoTable` keeps the "checksums were NOT fixed" save status and the opening sentence, as today.
+Opening logs which case it was, with the addresses.
+
+*Messages, settings, files.* None new. Only `OpenRomInfo.Checksums`' text and the status
+change. **The page needs no change.** No file format changes; nothing is written to a definition.
+
+*Threads.* The search runs on the command's thread, inside the session's one-at-a-time lock,
+on the bytes just read; nothing shared. Opening is a few ms slower.
+
+*Risks.*
+- A wrong table would make saving rewrite bytes that aren't checksums. Guarded by: every entry
+  right on the unchanged ROM, at least 2 real entries (or 1 with at least 4 unused after it), no
+  wrong-looking neighbour, nothing that adds up just after it, no self-covering, exactly one candidate, and `SaveAs`'s check after
+  fixing. The opt-in real-ROM test below must pass before this is done: it's the proof the rules
+  match real ROMs (the minimum entries and the 4-aligned start are the assumptions it checks).
+- Fixing a found table only rewrites stored words of entries already proved right, so an extra
+  unused entry at the end is harmless (its stored word stays `0x5AA5A55A`). If an edit changes
+  the table's own ranges, they were never proved right, so nothing is fixed (see above).
+- Two ROMs with the same ID but different tables: each opening searches its own bytes, nothing
+  is cached, so one customer's ROM never gets another's table.
+
+*Tests (made-up bytes only)*, `SubaruChecksumFinderTests`: a seeded-random 512 KB and 1 MB ROM
+with a made-up table (3 real entries and 2 unused, stored numbers worked out by the test):
+found once, right address and size, also at a 4- but not 12-aligned offset and at the ROM's
+end. Nothing found for: no table; one stored number off by one; a single real entry; the first
+entry unused (turned off); a range covering the table; end past the ROM or start > end (and no
+exception); a length not a multiple of 4; a right entry of another shape just after; a wrong
+entry, 4-aligned or not, just before or after. Two tables: two found. Find and `WhyNoTableAt`
+agree. An edit to the table's ranges: nothing fixed, and the message says why. A ROM dense with in-ROM
+address pairs finishes within 5 s. `RomSession`/`SaveAs` tests with a made-up EcuFlash
+definition (`checksummodule` subarudbw, no Checksum Fix): found, the details and status say so,
+an edit then **Save as...** gives a file whose checksums are right and which differs from the
+original only in the edited bytes and the table's stored words; none and more-than-one give
+today's behaviour with the new text and save writes the bytes untouched; a definition with a
+Checksum Fix table, a 16-bit ROM, or another module name never searches; **Save as JSON...**
+after a found table writes no Checksum Fix. Opt-in `RealRomTests` (`ROMTRACE_REAL_ROMS`): for
+every 32-bit ROM with a RomRaider "Checksum Fix", the finder finds exactly one table, at that
+address, whose real entries are RomRaider's; and the summary counts EcuFlash-defined ROMs found,
+none and more-than-one, without naming cars.
+
+*Steps for the back end.*
+1. `SubaruChecksumFinder` and its tests; share `SubaruChecksum`'s helpers.
+2. `RomImage`: the found tables argument, `ChecksumTables()` and the three texts.
+3. `RomSession.MakeLoadedRom`: when to search; the open status sentence and the log line.
+4. Session and save tests; the opt-in real-ROM check; README (the ROM editing part's checksum
+   paragraph).
+5. The real-ROM check was run; its result is above.
 
 ### Open EcuFlash and RomRaider definitions directly
 

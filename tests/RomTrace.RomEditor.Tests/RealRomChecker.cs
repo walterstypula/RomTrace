@@ -226,7 +226,7 @@ public sealed class RealRomChecker
 
     // Every .bin and .hex file in the folder and its subfolders, in name order, so the report
     // is in the same order every time.
-    private static List<string> RomFilesIn(string folder)
+    internal static List<string> RomFilesIn(string folder)
     {
         var romFiles = new List<string>();
         foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
@@ -479,7 +479,9 @@ public sealed class RealRomChecker
         {
             FoundDefinition found = _finder.Find(_definitionFolder, bytes);
             ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-            rom = new RomImage(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind, found.ChecksumModule);
+            // Looked for in the ROM just as opening it does, so the two say the same about its checksums.
+            IReadOnlyList<TableDefinition>? foundChecksumTables = RomSession.FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
+            rom = new RomImage(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind, found.ChecksumModule, foundChecksumTables);
         }
         catch (RomDefinitionException)
         {
@@ -528,7 +530,7 @@ public sealed class RealRomChecker
         switch (status)
         {
             case ChecksumStatus.Good:
-                return kind + ", checksums good";
+                return kind + (rom.FoundChecksumTableInUse is null ? ", checksums good" : ", checksums good, with the table found in the ROM");
             case ChecksumStatus.Off:
                 return kind + ", checksums turned off";
             case ChecksumStatus.NoTable:
@@ -732,6 +734,12 @@ public sealed class RealRomChecker
             {
                 ranges.Add(new ByteRange(table.SwitchAddress, table.SwitchAddress + table.SwitchSize));
             }
+        }
+        // A table found in the ROM, when its definition has none, is fixed on saving too.
+        TableDefinition? found = rom.FoundChecksumTableInUse;
+        if (found is not null)
+        {
+            ranges.Add(new ByteRange(found.SwitchAddress, found.SwitchAddress + found.SwitchSize));
         }
         return ranges;
     }
