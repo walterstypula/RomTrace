@@ -49,17 +49,28 @@ nothing is committed until you ask.
    side, then the front-end developer builds the page, one after the other, so they never
    change the same files at once.
 4. QA tests it and fills in the missing tests.
-5. If it touches file handling, logging, the web server, saving ROMs or a dependency, the
-   auditor checks it.
+5. If it changes file handling, logging, the web server, saving ROMs, what values can be
+   written into one, or a dependency, the auditor checks it. Only then: a change that just
+   sits near those doesn't need it.
 6. The senior developer reviews the whole change. Then the product manager checks it against
    "Done means", and marks it done once you agree.
 
-**A small change** (a fix or a tweak) needs only the developer, QA and the review, plus the
-auditor if it touches any of the things in step 5.
+**A small change** (a fix or a tweak) needs only the developer, who writes its tests, and the
+review. QA doesn't run: the lead does the full build and test run itself. Add the auditor only
+if it changes any of the things in step 5. If the page changed, the lead also gives you the
+developer's short list of what to look at, since the page has no automated tests. Several
+small changes go together in one round of developer and review, not one round each.
 
-**Findings you agree to** go back to the developer whose code it is (back end first, if both),
-then QA and the review run again. The same goes when the page needs something new from the
-back end after the back end is finished.
+**Findings you agree to** go back to the developer whose code it is (back end first, if both).
+The same goes when the page needs something new from the back end after the back end is
+finished. Then:
+- If a fix changes what the code does, QA and the review run again (for a small change, only
+  the review).
+- If the fixes are only wording, comments, the README, tests added or made stricter, or names
+  used only inside the code, they don't: the lead reads the diff of the fixes and does the
+  full build and test run itself. The lead may also make such small fixes itself, without a
+  developer. A name that's saved to a file or sent to the page isn't one of these: changing
+  it can break old files or the page.
 
 **Keep the cost down.** Each agent's file says which model it runs on: the developers, the
 architect and the senior developer on the strongest; QA, the product manager and the auditor
@@ -70,9 +81,10 @@ on a cheaper one. Also:
 - When QA and the review run again after fixes, the lead's brief names the fixes, and they
   look at those first. The review still reads the whole change, since a fix can break code
   it doesn't touch, and QA still runs every test.
-- For a small change, QA writes no plan for trying it by hand unless the page changed.
 - The person you're working with starts a new Claude Code session for each new feature. The
   roadmap and the git history hold what it needs.
+- The lead says how it's going at milestones (a design done, a change committed), not after
+  every agent's report. Questions, review findings and failing tests don't wait for one.
 
 `docs/ROADMAP.md` is the one list of what's planned, being built and done.
 
@@ -104,8 +116,8 @@ what it does and why. So:
   that's what's shipped, and some things differ in a Debug build (like the simulator being
   shown). After it, `dotnet build-server shutdown`, so no build process is left running and
   holding files. If a tool under `Tools` changed, run its own solution's tests too.
-  - **QA** runs the whole solution like that, every round. That run is the final check, and
-    where build warnings are caught.
+  - **QA** runs the whole solution like that, every round, or the lead does when QA doesn't
+    run. That run is the final check, and where build warnings are caught.
   - **Developers** run only the test projects that use the code they changed
     (`dotnet test tests/<project> -c Release --nologo -v q`), so the full run isn't done
     twice.
