@@ -1,6 +1,6 @@
-// The ROM tab's side bar: the open ROM with Open and Save as, the ROM's tables by category, and
-// the ROM to compare with. Undo and Redo (above the table) are here too, as they undo changes
-// anywhere in the ROM. The table being shown is drawn by romTable.js.
+// The ROM tab's side bar: the open ROM with Open, Save as and Save definition as JSON, the ROM's
+// tables by category, and the ROM to compare with. Undo and Redo (above the table) are here too,
+// as they undo changes anywhere in the ROM. The table being shown is drawn by romTable.js.
 //
 // From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTable,
 // canUndo, canRedo, busy, status, otherRecipes }. compare is the ROM being compared with, or
@@ -45,13 +45,15 @@ export function renderRomState(state) {
   $("romBadge").textContent = rom ? `${rom.xmlId} · ${carAndKind(rom)}` : "No ROM open";
   $("romBadge").classList.toggle("ok", rom !== null);
   $("romInfo").textContent = rom
-    ? `${rom.path}${rom.unsaved ? " (unsaved changes)" : ""}. Definition: ${rom.definitionFile}. ${rom.checksums}`
+    ? `${rom.path}${rom.unsaved ? " (unsaved changes)" : ""}. Definition: ${describeDefinition(rom)}. ${rom.checksums}`
     : "";
 
   $("romOpen").disabled = !idle;
   $("romUndo").disabled = !idle || !state.canUndo;
   $("romRedo").disabled = !idle || !state.canRedo;
   $("romSaveAs").disabled = !idle || !rom;
+  $("romDefinitionTools").hidden = !canSaveDefinitionAsJson(rom);
+  $("romSaveDefinitionAsJson").disabled = !idle;
   setRomTableBusy(state.busy);
 
   const compare = state.compare;
@@ -78,6 +80,20 @@ export function renderRomState(state) {
 function carAndKind(rom) {
   if (rom.ecuKind === null || rom.ecuKind === undefined) return rom.car;
   return `${rom.car} · ${rom.ecuKind}`;
+}
+
+// The definition's file name with its format after it, e.g. "32BITBASE.xml (EcuFlash)", as the
+// same ROM's definition can be in more than one format.
+function describeDefinition(rom) {
+  if (!rom.definitionFormat) return rom.definitionFile;
+  return `${rom.definitionFile} (${rom.definitionFormat})`;
+}
+
+// A definition that's RomTrace JSON already is a file in the folder, so saving it again would
+// only make a second copy. Without a format given, nothing is offered, rather than guessing.
+function canSaveDefinitionAsJson(rom) {
+  if (!rom || !rom.definitionFormat) return false;
+  return rom.definitionFormat !== "RomTrace JSON";
 }
 
 // True if the open ROM has changes that would be lost by opening another one, or quitting.
@@ -360,6 +376,9 @@ export function setUpRomButtons() {
   $("romUndo").onclick = () => send("rom.undo", { romNumber: romState.romNumber });
   $("romRedo").onclick = () => send("rom.redo", { romNumber: romState.romNumber });
   $("romSaveAs").onclick = saveAs;
+  // Always saved in the ECU definitions folder, under the ROM's ID, so there's nothing to ask.
+  // With the ROM's number, so it's refused if another ROM was opened meanwhile (in another tab).
+  $("romSaveDefinitionAsJson").onclick = () => send("rom.saveDefinitionAsJson", { romNumber: romState.romNumber });
   $("compareOpen").onclick = openCompare;
   $("compareClose").onclick = () => send("rom.closeCompare");
   $("tableFilter").oninput = applyTableFilter;

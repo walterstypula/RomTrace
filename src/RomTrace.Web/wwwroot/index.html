@@ -140,6 +140,9 @@
             <span class="spacer"></span>
             <button id="romSaveAs" type="button" class="primary" disabled>Save as...</button>
           </div>
+          <div id="romDefinitionTools" class="toolbar" hidden>
+            <button id="romSaveDefinitionAsJson" type="button" title="Save this ROM's definition as a RomTrace JSON file in the ECU definitions folder" disabled>Save definition as JSON</button>
+          </div>
         </div>
 
         <div id="tablesPart" class="side-part" role="tabpanel">
@@ -491,7 +494,7 @@
           <p class="muted">Changes count from the next time RomTrace starts.</p>
         </div>
         <div class="setting">
-          <label for="romDefinitionFolder">ECU definitions (JSON files)</label>
+          <label for="romDefinitionFolder">ECU definitions (RomTrace JSON, RomRaider or EcuFlash)</label>
           <div class="folder">
             <input id="romDefinitionFolder" type="text" required>
             <button type="button" class="browse" data-folder-for="romDefinitionFolder">Browse...</button>

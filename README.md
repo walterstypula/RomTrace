@@ -163,8 +163,16 @@ definitions (RomRaider's `ecu_defs.xml` and the like, or EcuFlash's folder of a 
 and the bases they include, see [Credits](#credits)) in the ECU definitions folder
 (`~\.romtrace\ecu` unless you change it in [Settings](#settings)): RomTrace reads them as they
 are. It also reads RomTrace JSON, made from them with the RomDefsXmlToJson tool
-([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)). When a ROM is in more
-than one format, the JSON is used first, then RomRaider's.
+([Tools/RomDefsXmlToJson/README.md](Tools/RomDefsXmlToJson/README.md)) or, one ROM at a time,
+with **Save definition as JSON** (below). When a ROM is in more than one format, the JSON is
+used first, then RomRaider's.
+
+**Save definition as JSON** (in the **ROM** tab, for a ROM whose definition isn't RomTrace JSON
+already) writes the open ROM's definition, with its bases folded in, as `<ROM ID>.json` in the
+ECU definitions folder. It never overwrites a file. From then on RomTrace uses it for that ROM;
+delete it to go back to the original. Tables RomTrace can't use are left out, and the status
+says how many. If RomTrace stops in the middle of a save, a file whose name starts with `.` and
+ends in `.tmp` may be left in the folder: it can be deleted.
 
 1. **Open ROM...** opens a ROM file (`.bin` or `.hex`) from anywhere, in the computer's usual
    Open window (see [File windows](#file-windows)). RomTrace finds its definition by the ID in
@@ -563,8 +571,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 |-------------------|------------------------------------------------------------------------|
 | `RomTrace.Core`   | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
 | `RomTrace.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
-| `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
-| `RomTrace.Definitions.Json` | Reads RomTrace's own JSON definition files. Uses RomEditor. |
+| `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it, and can save the open ROM's definition as RomTrace JSON. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
+| `RomTrace.Definitions.Json` | Reads and writes RomTrace's own JSON definition files. Uses RomEditor. |
 | `RomTrace.Definitions.RomRaider` | Reads RomRaider's XML definition files. Uses RomEditor. |
 | `RomTrace.Definitions.EcuFlash` | Reads EcuFlash's XML definition files. Uses RomEditor. |
 | `RomTrace.Definitions.Tests` | Tests for reading each format of definition file, with made-up files. |
@@ -579,7 +587,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
-| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings and the combined tables use too. |
+| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
