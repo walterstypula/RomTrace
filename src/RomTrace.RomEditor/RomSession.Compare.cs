@@ -57,7 +57,8 @@ public sealed partial class RomSession
             List<int> indexes = PickedIndexes(command, "copy");
             result = TableCopier.CopySelection(rom, table, Required(command.Part, "part"), indexes, compare, theirs, command.Interpolate);
         }
-        _status = $"From {otherFile}: {Describe(result)}";
+        // A copy never keeps to the definition's min and max, whatever the setting says.
+        _status = $"From {otherFile}: {Describe(result, limitsIgnored: true)}";
     }
 
     /// <summary>
@@ -110,6 +111,7 @@ public sealed partial class RomSession
         typed.AddRange(CombinedTableText.TheirOwnBoxes(combined, theirs, _typedValues, rom.EcuKind));
         string totalsMatch = typed.Count == 0 ? "the totals match theirs" : $"the totals match at {CombinedTableText.ValuesInWords(typed)}";
         string onlyTheBase = $"Only {combined.Base.Name} was changed; {totalsMatch}.";
-        _status = $"From {compare.Rom.FileName}: {Describe(result, afterChanged: onlyTheBase)}";
+        // A copy never keeps to the definition's min and max, whatever the setting says.
+        _status = $"From {compare.Rom.FileName}: {Describe(result, afterChanged: onlyTheBase, limitsIgnored: true)}";
     }
 }

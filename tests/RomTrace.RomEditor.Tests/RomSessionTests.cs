@@ -1256,6 +1256,56 @@ public sealed class RomSessionTests : IDisposable
         Assert.Null(LastTable.Compare);
     }
 
+    [Theory]
+    [InlineData("rom.copyFromCompare")]
+    [InlineData("rom.copyTableFromCompare")]
+    public async Task ACopiedValueTheRomCantStore_IsPutDownToTheRom_NotTheDefinitionsLimits(string command)
+    {
+        // The other ROM's cells are stored x*2, so its last, stored as 70, is 140 degrees. The
+        // most this one can store is 117.5. Its definition's max of 30 isn't kept to by a copy.
+        _testRom.WriteDefinitions("other.json", romMemModel: null, id: "TEST0002");
+        string otherDefinition = Path.Combine(_testRom.DefinitionFolder, "other.json");
+        string json = File.ReadAllText(otherDefinition);
+        const string TimingFormulas = "\"expression\": \"(x*.5)-10\", \"toByte\": \"(x+10)/.5\"";
+        Assert.Contains(TimingFormulas, json);
+        File.WriteAllText(otherDefinition, json.Replace(TimingFormulas, "\"expression\": \"x*2\", \"toByte\": \"x/2\""));
+        GiveTimingAMaxOf30();
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        await OpenTimingAsync();
+        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        await _session.RunAsync(new RomCommand(command, Table: "Sample Timing", Part: "cells", Indexes: [5]));
+
+        Assert.Null(LastError);
+        Assert.Equal("117.5", LastTable.Cells[5]);
+        Assert.Contains("went as far as the ROM can store, and no further.", LastState.Status);
+        Assert.DoesNotContain("definition allows", LastState.Status);
+    }
+
+    [Fact]
+    public async Task ACopiedValueTheRomCantStore_SaysTheSameWhenLimitsAreIgnored()
+    {
+        _testRom.WriteDefinitions("other.json", romMemModel: null, id: "TEST0002");
+        string otherDefinition = Path.Combine(_testRom.DefinitionFolder, "other.json");
+        string json = File.ReadAllText(otherDefinition);
+        const string TimingFormulas = "\"expression\": \"(x*.5)-10\", \"toByte\": \"(x+10)/.5\"";
+        File.WriteAllText(otherDefinition, json.Replace(TimingFormulas, "\"expression\": \"x*2\", \"toByte\": \"x/2\""));
+        GiveTimingAMaxOf30();
+        _ignoreLimits = true;
+        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
+        RomSession session = SessionThatCanIgnoreLimits();
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        await session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
+
+        await session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Sample Timing", Part: "cells", Indexes: [5]));
+
+        Assert.Null(LastError);
+        Assert.Equal("117.5", LastTable.Cells[5]);
+        Assert.Contains("went as far as the ROM can store, and no further.", LastState.Status);
+        Assert.DoesNotContain("definition allows", LastState.Status);
+    }
+
     [Fact]
     public async Task CopyTableFromCompare_IsOneStepForUndo()
     {
