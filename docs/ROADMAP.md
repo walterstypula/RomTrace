@@ -29,6 +29,149 @@ file formats, threads, and risks.
 
 ## Planned
 
+### Several tables open at once, in tabs
+
+**The problem.** Today one table is open at a time. Tuning means moving between fuel, timing
+and boost tables, and each move loses where you were. The user asks to open several at once;
+tabs are the plain answer. Underneath: keep your place in each table, and never get confused
+about which ROM a tab belongs to.
+
+**Done means.**
+- A row of tabs above the table, one per open table, each showing the table's name. The tab in
+  front is marked. All tabs are the open ROM's, as RomTrace has one ROM open at a time.
+- Clicking a table in the list opens it in a new tab and brings it to the front. Clicking one
+  that's already open just brings its tab to the front: never two tabs for one table of one ROM.
+- Each tab has a close button (and middle-click closes it). Closing the front tab brings
+  forward the tab the user had in front before it. Closing the last one shows the empty state
+  as today.
+- Going back to a tab shows it as it was left: scroll position, picked cells, graphs on or
+  off, and a value typed in the box above the table but not yet applied. A cell being typed in
+  closes without changing anything, as it does today when left.
+- Undo and redo are the ROM's, as now (one history per ROM), and work from any of its tabs. A
+  change in one table updates every open tab of that ROM at once, including the tab behind.
+- Tabs behind keep following the car, and keep collecting their heat map and knock marks, so
+  the picture is complete when the user comes back. Tabs of the same ROM that can't follow
+  say why, as the front table does today.
+- Compare, combined tables and switches work in a tab as they do in the front table today.
+  Compare and Replay stay one setting for the whole ROM editor, not per tab.
+- Opening another ROM closes all the tabs, after the usual "unsaved changes" question. If the
+  user cancels, or the new ROM can't be opened, the tabs stay.
+- Many tabs or a narrow window: the row scrolls sideways, the front tab is always scrolled
+  into view, and a tab's name is shortened with the full name shown on hover.
+- At most 12 tabs. Opening a 13th says so in plain words and opens nothing; the user closes
+  one first.
+- After a page reload or a dropped connection the tabs come back, with the same one in front,
+  as the open table does today. Only the scroll position, picked cells, graphs on or off, and
+  a typed value not yet applied are lost.
+- No ROM open, or a table that can't be shown: as today, nothing in the tab row breaks.
+
+**Left out.** Side by side windows or split views; dragging tabs to reorder or out into new
+windows; pinned tabs; remembering tabs when RomTrace restarts; a tab count setting; a per-tab
+Compare or Replay; having several ROMs open at once, which would be a feature of its own.
+
+**Questions.** The user asked not to be prompted, so each recommendation below was taken as
+the answer.
+1. *Tabs or side by side windows?* Recommendation: tabs. A laptop in the car has no room for
+   two tables, and tabs keep the side bar and the table big. **Answer:** Tabs (recommendation
+   taken).
+2. *Open from the list: new tab or replace?* Recommendation: new tab; closing is one click.
+   **Answer:** New tab (recommendation taken).
+3. *Do tabs behind keep following the car and collecting heat map and knock marks?*
+   Recommendation: yes, or the picture is wrong on return. **Answer:** Yes (recommendation
+   taken).
+4. *Undo per tab or per ROM?* Recommendation: per ROM, as it is: one history, simplest, and
+   matches the saved file. **Answer:** Per ROM (recommendation taken).
+5. *A limit?* Recommendation: 12, so the page stays quick and the row readable.
+   **Answer:** 12 (recommendation taken).
+6. *Remember tabs after a reload?* **Answer:** Yes after a page reload, as the open table
+   already comes back today; no when RomTrace restarts (corrected while designing).
+
+**Design.** RomTrace keeps the list of tabs, the page keeps the user's place in each. No new
+project, setting or file format. The C# side comes first.
+
+*The list (RomEditor).* A small plain class `OpenTables` in a new file replaces
+`RomSession._openTable`. It holds the names in tab order, and the same names in the order they
+were last in front (the last one is in front). It can open or bring forward, close, rename and
+clear. Every tab was in front once, so closing the front one always finds the one before it.
+
+*Messages.*
+- `romState` gains `openTables`: the names in tab order. `openTable` stays the one in front.
+- `rom.openTable` (Table) opens a tab or brings it forward. New `rom.closeTable` (Table);
+  closing one that isn't open does nothing, as another page may have closed it. The page sends
+  `romNumber` with both, so a late click never opens a table in another ROM.
+- `romTable`, `romTrace` and `romKnocks` don't change, and are only sent for the front table.
+  Bringing a tab forward builds its table afresh, so it always shows the ROM as it is.
+
+*Rules in `RomSession`* (all under its one-command-at-a-time lock, as now):
+- 13th tab: if the table is already open, bring it forward; if there's no such table, the error
+  is as today; else refuse, saying to close one first, and change nothing.
+- Opening a ROM clears the tabs where `_openTable` is cleared now, so only when it worked. A
+  changed definition only counts when a ROM is opened, so needs nothing more.
+- If the front table can't be built, close its tab, say why, and try the next one in front.
+- Combined tables: saving a new one opens it. With 12 open it's still saved, and the status
+  says why it wasn't opened. Renaming one renames its tab in place and brings it forward; if
+  the new name has a tab already, the old tab goes. Removing one, or a change that leaves
+  others unable to be worked out, closes their tabs, in front or behind, and the status names
+  each one (except the one just removed).
+- **An edit must only land in the table the user saw.** Edits already name their table and
+  `romNumber` (and `combinedNumber`) and are done to that table, never to "the front one".
+  Keep it so: a late edit for a tab now behind goes to that tab's table.
+
+*The trace (`OpenTableTrace`).* One `TracedTable` per tab instead of one in all.
+- After each command `RomSession` gives it the whole list in one call: each table with its axes
+  and notes, and which is in front. It updates the axes of those it has, adds new ones and drops
+  the rest. So an edit, an undo or a shared axis reaches tabs behind without working out which
+  changed. Read the ROM before taking the trace's lock. Keep a trace only while the ROM number,
+  the name and the table's definition are the same, or a combined table rebuilt at another size
+  would keep hits that don't fit. Switches have no trace.
+- A live row is added to every trace (12 cell look-ups: nothing), but only the front one's
+  message is built and sent, outside the lock. A replayed row only places the car in the front.
+- A replay's rows are counted for the front tab when the logs open. Tabs behind are marked "not
+  counted", and counted when they come forward: counting a big log 12 times under the lock
+  would hold up reading the ECU. Opening or closing a replay resets every trace.
+- When another tab comes forward, or a page connects, send its heat map (a `romTrace` without a
+  row) **after** its `romTable`, as the page ignores a trace for a table it isn't showing.
+- **Reset heat map and knocks** resets every tab, as the knocks are already shared.
+
+*Ticking what the axes follow (`LoggerSession`).* It remembers only the last table, so with two
+tabs opened before connecting, only the second's values get ticked, and going back would tick
+again what the user has unticked. Keep them per table: a table already there is ignored; on
+connecting, the values waiting for every table are ticked once. An empty list with a table
+forgets that table, and without one forgets them all. The page sends that when a tab goes.
+
+*The page.* A new `romTabs.js` has the tab row (in `#romTablePane`, above the toolbar; hidden
+with no tabs) and the places, by ROM number and name.
+- A place is the scroll position, picked cells, graphs on or off, and the text in `#editValue`.
+  `renderRomTable` saves it before drawing another table and puts it back after the grids are
+  drawn. It's dropped when the tab goes. Cells that no longer fit aren't picked, and the typed
+  text goes with them. A new tab has an empty box, and graphs as they are now.
+- Heat map, knock marks and **Their table** stay one choice for all tabs. The car's fading line
+  starts again on going back.
+- When the front table changes, even from another page, close the cell editor and quick boxes
+  and take the focus out of `#editValue` and the typed-value boxes first, so keys being typed
+  can't change the new table. "The same table" also needs the same size.
+- Two pages on one RomTrace share the tabs and the front one, as they share the open table
+  today. Each keeps its own places.
+- Opening or closing a tab asks nothing: changes are in the ROM, not the tab. A table with
+  unsaved changes has the same mark on its tab as in the list.
+- Keyboard: `role="tablist"` holding `role="tab"` buttons with `aria-selected`; the table is the
+  `tabpanel`. Left, Right, Home and End move the focus, Enter or Space brings forward, Delete
+  closes. The close button is beside the tab, not inside it, labelled "Close" and the name.
+  Leave Ctrl+Tab and Ctrl+W to the browser. Redraw the row only when it changes, to keep the
+  focus, and scroll the front tab into view only when it's a different one.
+
+*Tests.* `OpenTables`: order, no doubles, closing in front and behind, rename, the limit.
+`RomSession`: every rule above, an edit for a tab behind, a wrong `romNumber`, undo reaching a
+tab behind, a page connecting again. `OpenTableTrace`: tabs behind counting, changed axes and
+size, only the front sent, a replay counted late, reset, rows arriving while tabs change.
+`LoggerSession`: two tables waiting, unticked stays unticked, closed and opened again. The page:
+a list to try by hand (places, typing while the other page changes tab, a narrow window).
+
+*Commits.* 1. `OpenTables`. 2. `OpenTableTrace` for several tables, once the work going on in
+that file is committed. 3. Ticking per table. 4. `RomSession`, the messages and the README's
+list of them. 5. The tab row. 6. The places. Each has its tests, and 5 and 6 the README for
+users. Don't release between 4 and 5: tabs would pile up with no way to close them.
+
 ### Try the file windows on a real Mac and a real Linux desktop
 
 **The problem.** The macOS and Linux Open, Save and folder windows were built and committed
