@@ -53,7 +53,8 @@ var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
 // so a change in the Settings window counts straight away. The user's own combined tables, if
 // any, are in the configuration folder. Which values say the ECU heard knock, and whether to
-// ignore a definition's min and max, are in the settings too.
+// ignore a definition's min and max, are in the settings too. logger.json says which values can
+// be logged, so a table can say why it can't follow the car.
 IFileDialogs? fileDialogs = PickFileDialogs(loggerFactory.CreateLogger("RomTrace.FileWindows"));
 // The formats of ECU definition file that are read. When a ROM is in files of more than one,
 // the one earlier in the list is used.
@@ -67,7 +68,8 @@ var romSession = new RomSession(
     Path.Combine(AppSettings.ConfigFolder, Recipes.FileName),
     () => session.Settings.Knock,
     writeDefinitionAsJson: jsonDefinitions.Write,
-    ignoreDefinitionLimits: () => session.Settings.IgnoreDefinitionLimits);
+    ignoreDefinitionLimits: () => session.Settings.IgnoreDefinitionLimits,
+    loggerDefinitionsPath: () => session.Settings.FindDefinitionsFile());
 
 // Replaying logs on the ROM tab, from the logger's log folder. logger.json tells which value is
 // which in a log.

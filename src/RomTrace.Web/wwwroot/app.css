@@ -996,7 +996,7 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
    there are many or the window is narrow. Under them, what the table is shown at. */
 .typed-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .typed-value input { width: 5em; }
-.shown-at { margin: 0 0 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.shown-at, .follow-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 /* The one row of tools above the table, in groups with a line between them. */
 .table-toolbar { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }

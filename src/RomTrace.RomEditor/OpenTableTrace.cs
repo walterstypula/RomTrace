@@ -42,7 +42,8 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     /// <param name="romNumber">which ROM the table is in, so a table of the same name in another ROM counts as another</param>
     /// <param name="name">the name of the table being shown: this one's, or a combined table's</param>
     /// <param name="table">the table whose axes the car is followed across</param>
-    public void Follow(int romNumber, string name, RomImage rom, TableDefinition table)
+    /// <param name="notes">what to say about following the car along its axes, as far as is known before any values are read</param>
+    public void Follow(int romNumber, string name, RomImage rom, TableDefinition table, FollowNotes notes)
     {
         if (table.Kind == TableKind.Switch)
         {
@@ -58,13 +59,14 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             if (_traced is not null && _traced.RomNumber == romNumber && _traced.Name == name)
             {
                 _traced.Trace.ChangeAxes(x, y);
+                _traced = _traced with { X = x, Y = y, Notes = notes };
             }
             else
             {
                 string units = table.Cells?.Scaling.Units ?? "";
                 var trace = new TableTrace(table.SizeX, table.SizeY, x, y, table.LogParam, units);
                 CountReplayedRows(trace);
-                _traced = new TracedTable(romNumber, name, trace);
+                _traced = new TracedTable(romNumber, name, trace, x, y, notes);
             }
             // Another table, or this one drawn again after a change that may have moved its
             // axis values: either way the knocks can fall in other cells.
@@ -129,8 +131,9 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             }
             TableTrace trace = _traced.Trace;
             TracePoint? point = trace.Add(row);
+            FollowNotes notes = NotesForRow(_traced, row, "isn't being read, or has no value right now.");
             // The hits are copied: the next row changes them while this message waits to be sent.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
             if (heardKnock)
             {
                 knocks = BuildKnocksMessage(_traced);
@@ -171,7 +174,8 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             }
             TableTrace trace = _traced.Trace;
             TracePoint? point = trace.Locate(row);
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row));
+            FollowNotes notes = NotesForRow(_traced, row, "isn't in this log, or has no value here.");
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, point, trace.Hits.ToList(), trace.InTableOrder(row), notes.X, notes.Y);
         }
         send(message);
     }
@@ -196,7 +200,9 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
             _traced.Trace.ResetHits();
             CountReplayedRows(_traced.Trace);
             // Sent with no place and no values, so the page shows the new heat map straight away.
-            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), []);
+            // No row has been looked at, so the notes are the ones known without any.
+            message = new RomTraceMessage(_traced.RomNumber, _traced.Name, null, _traced.Trace.Hits.ToList(), [],
+                _traced.Notes.X, _traced.Notes.Y);
             knocks = BuildKnocksMessage(_traced);
         }
         send(message);
@@ -249,6 +255,23 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
         _lastLiveRowTime = now;
         string when = clock.GetLocalNow().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         return _liveKnocks.Add(row, when, knockSettings());
+    }
+
+    // What to say about each axis after a row of values: nothing when the row places the car
+    // along it, else why it doesn't. Only called while holding _lock.
+    private static FollowNotes NotesForRow(TracedTable traced, IReadOnlyList<LiveValue> row, string whyNotInRow)
+    {
+        FollowNote? x = null;
+        if (!traced.Trace.CanPlaceAlongX(row))
+        {
+            x = AxisFollowing.NoteForRow(traced.X, traced.Notes.X, whyNotInRow);
+        }
+        FollowNote? y = null;
+        if (!traced.Trace.CanPlaceAlongY(row))
+        {
+            y = AxisFollowing.NoteForRow(traced.Y, traced.Notes.Y, whyNotInRow);
+        }
+        return new FollowNotes(x, y);
     }
 
     // Only called while holding _lock.
@@ -309,11 +332,12 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     private static List<LiveValue> ValuesToShow(TableTrace trace, KnockEvent knock, KnockSettings settings)
     {
         var shown = new List<LiveValue>();
-        foreach (LiveValue value in trace.InTableOrder(knock.Values))
+        List<LiveValue> ordered = trace.InTableOrder(knock.Values);
+        for (int i = 0; i < ordered.Count; i++)
         {
-            if (trace.Follows(value) || settings.IsWorthShowing(value.Name))
+            if (trace.Follows(ordered, i) || settings.IsWorthShowing(ordered[i].Name))
             {
-                shown.Add(value);
+                shown.Add(ordered[i]);
             }
         }
         return shown;
@@ -349,9 +373,10 @@ internal sealed class OpenTableTrace(Action<RomMessage> send, Func<KnockSettings
     }
 
     /// <summary>
-    /// The table the car is being followed across, and which ROM it's in.
+    /// The table the car is being followed across, which ROM it's in, its axes, and what was
+    /// said about following them when it was shown.
     /// </summary>
-    private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace);
+    private sealed record TracedTable(int RomNumber, string Name, TableTrace Trace, TracedAxis? X, TracedAxis? Y, FollowNotes Notes);
 
     /// <summary>
     /// A cell where knock was heard, while the knocks message is being built.

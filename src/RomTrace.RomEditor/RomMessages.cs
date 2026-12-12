@@ -247,6 +247,11 @@ public sealed record RomTableMessage(
     double FineIncrement,
     double CoarseIncrement,
     CompareTableInfo? Compare,              // the same table in the ROM being compared with; null if there's none, or it can't work out this combined table
+    // What to say about following the car along each axis, as far as is known before any values
+    // are read, or null for nothing. They aren't in X and Y, as an axis the definition doesn't
+    // give is null there, and that has a note too.
+    FollowNote? XFollowNote = null,
+    FollowNote? YFollowNote = null,
     bool Combined = false,                  // worked out from other tables (a base, with other tables put together with it), not stored in the ROM
     // The rest are only for a combined table, and null for any other.
     // The boxes above its grid, in order; empty when it needs none. While comparing, the boxes
@@ -311,13 +316,26 @@ public sealed record DifferentValue(string Part, int Index, string Theirs);
 public sealed record RomAxisInfo(string Name, string Units, IReadOnlyList<string> Labels, IReadOnlyList<string> Colours, bool Editable, string? LogParam);
 
 /// <summary>
+/// Something to tell the user about following the car along an axis.
+/// </summary>
+/// <param name="Text">one sentence, e.g. "Engine Load (g/rev) isn't being read, or has no value right now."</param>
+/// <param name="CanFollow">false when it says why the car can't be followed; true when it can be, and this is only something to know</param>
+public sealed record FollowNote(string Text, bool CanFollow);
+
+/// <summary>
 /// Where the latest row of live values puts the car in the table being shown. Sent for every row.
 /// </summary>
 /// <param name="Table">the table's name; with RomNumber, it says which table this is for</param>
 /// <param name="Position">null when the row doesn't say (an axis's value isn't being read)</param>
 /// <param name="Hits">how many rows have fallen in each cell since the table was opened (or the heat map was reset), row by row like the cells</param>
 /// <param name="Values">the row's values: what the axes follow first, then the table's own value, then the rest</param>
-public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values)
+/// <param name="XFollowNote">
+/// why the row can't place the car across the table; null when it can. In a message sent without
+/// a row, it's what was said about the axis when the table was shown.
+/// </param>
+/// <param name="YFollowNote">the same for the axis down the side</param>
+public sealed record RomTraceMessage(int RomNumber, string Table, TracePoint? Position, IReadOnlyList<int> Hits, IReadOnlyList<LiveValue> Values,
+    FollowNote? XFollowNote = null, FollowNote? YFollowNote = null)
     : RomMessage("romTrace");
 
 /// <summary>

@@ -34,6 +34,8 @@ public sealed partial class RomSession
     private readonly RomDefinitionFinder _finder;
     private readonly Func<DefinitionRom, string>? _writeDefinitionAsJson;
     private readonly Func<bool>? _ignoreDefinitionLimits;
+    // What can be logged, for saying why a table can't follow the car. Only used inside _gate.
+    private readonly KnownLoggedValues _knownLoggedValues;
     // Whether limits were being ignored when that was last written to the log, so a change is
     // written once, not on every state sent.
     private bool _limitsIgnoredAsLogged;
@@ -109,10 +111,16 @@ public sealed partial class RomSession
     /// counts from the next one; call <see cref="SettingsChangedAsync"/> too, so the ROM's details
     /// follow it. Without it, the limits are always kept to.
     /// </param>
+    /// <param name="loggerDefinitionsPath">
+    /// The full path of logger.json, or null when there is none. It lists the values that can be
+    /// logged, so a table can say when none of them is its axis. Asked again each time a table is
+    /// shown. Without it, a table only says what its definition alone tells.
+    /// </param>
     public RomSession(Func<string> definitionFolder, IReadOnlyList<IRomDefinitionFormat> definitionFormats,
         IFileDialogs? dialogs = null, ILoggerFactory? loggerFactory = null,
         string? recipesPath = null, Func<KnockSettings>? knockSettings = null, TimeProvider? clock = null,
-        Func<DefinitionRom, string>? writeDefinitionAsJson = null, Func<bool>? ignoreDefinitionLimits = null)
+        Func<DefinitionRom, string>? writeDefinitionAsJson = null, Func<bool>? ignoreDefinitionLimits = null,
+        Func<string?>? loggerDefinitionsPath = null)
     {
         _definitionFolder = definitionFolder;
         _finder = new RomDefinitionFinder(definitionFormats);
@@ -122,6 +130,7 @@ public sealed partial class RomSession
         _dialogs = dialogs;
         _recipesPath = recipesPath;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<RomSession>();
+        _knownLoggedValues = new KnownLoggedValues(loggerDefinitionsPath ?? (() => null), _logger);
         if (knockSettings is null)
         {
             var subaru = new KnockSettings();
@@ -1325,8 +1334,10 @@ public sealed partial class RomSession
         CombinedTable? combined = FindCombined(name);
         if (combined is not null)
         {
-            _trace.Follow(_romNumber, combined.Name, rom, combined.Base);
-            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber, _compare);
+            // Its axes are its base table's, so what there is to say about them is too.
+            FollowNotes baseNotes = AxisFollowing.Notes(combined.Base, _knownLoggedValues.Read());
+            _trace.Follow(_romNumber, combined.Name, rom, combined.Base, baseNotes);
+            return TableMessages.ForCombinedTable(rom, combined, _romNumber, _typedValues, _combinedNumber, _compare, baseNotes);
         }
 
         TableDefinition? table = rom.FindTable(name);
@@ -1334,8 +1345,9 @@ public sealed partial class RomSession
         {
             return null;
         }
-        _trace.Follow(_romNumber, table.Name, rom, table);
-        return TableMessages.ForTable(rom, table, _romNumber, _compare);
+        FollowNotes notes = AxisFollowing.Notes(table, _knownLoggedValues.Read());
+        _trace.Follow(_romNumber, table.Name, rom, table, notes);
+        return TableMessages.ForTable(rom, table, _romNumber, _compare, notes);
     }
 
     /// <summary>

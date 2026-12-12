@@ -1114,6 +1114,24 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task AKnock_ListsTheEcusValueForAnAxis_AndNotADevicesOfTheSameName()
+    {
+        var settings = new KnockSettings { FallingValues = ["Feedback Knock Correction"], RisingValues = [], DetailValues = [] };
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, knockSettings: () => settings);
+        session.Send += _sent.Add;
+        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
+        // Its axes have names, but no logger parameters.
+        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Advance"));
+        var deviceLoad = new LiveValue("", "Engine Load", "g/rev", "1.4", 1.4);
+
+        session.ShowLiveValues([deviceLoad, .. KnockRow(load: 0.5, speed: 1000, correction: 0)]);
+        session.ShowLiveValues([deviceLoad, .. KnockRow(load: 0.5, speed: 1000, correction: -1.4)]);
+
+        KnockDetail knock = Assert.Single(Assert.Single(LastKnocks.Marks).Latest);
+        Assert.Equal(["P1", "P2", "P20"], knock.Values.Select(value => value.Id));
+    }
+
+    [Fact]
     public async Task ChangedKnockSettings_AreUsedForTheLogsBeingReplayed()
     {
         var settings = new KnockSettings { FallingValues = [], RisingValues = [], DetailValues = [] };

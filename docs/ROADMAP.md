@@ -61,18 +61,6 @@ from the one the user has.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### Say why a table can't follow the car, on the table itself
-
-**The problem.** When an EcuFlash table's axis names no logged value that matches, the reason
-shows only in the Logger tab's status while an ECU is connected. During replay, or with no ECU,
-the table just doesn't follow the car and says nothing.
-
-**Done means.**
-- The table says plainly why it can't follow the car, also during replay and with no ECU
-  connected.
-
-**Left out.** Letting the user pick which logged value an axis is.
-
 ### Finish checking saving against real ROMs
 
 **The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
@@ -85,13 +73,175 @@ user.
   is wrong; and what RomTrace says about its checksums is true.
 - Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
 
+### Small gaps in saying why a table can't follow the car
+
+- A device value with the axis's name but no number yet: the table still says no logged value
+  has that name, though its tile is there. It should say the value has no number.
+- A log's column gets the ID of the first value in logger.json with its name. When the axis is
+  a second value of that name, the replay can't place the car, and the table says the value
+  isn't in the log when it is.
+- Opening a log fails when logger.json has an entry with neither an ID nor a name
+  (`ParameterDatabase.LoadIdsByName`). The entry should be left out, as it is for the notes.
+
+## Done
+
+### Say why a table can't follow the car, on the table itself
+
+Done 2026-12-12 (started 2026-12-12). Checked against "Done means", the README and the tests.
+Not yet tried in a browser.
+
+**The problem.** When an EcuFlash table's axis names no logged value that matches, the reason
+shows only in the Logger tab's status while an ECU is connected. During replay, or with no ECU,
+the table just doesn't follow the car and says nothing.
+
+**Done means.**
+- The table says plainly why it can't follow the car, also during replay and with no ECU
+  connected.
+
+**Left out.** Letting the user pick which logged value an axis is.
+
+**Design.**
+
+*Where it's decided today.*
+- `TableTrace` (`RomTrace.Trace`) places the car along each axis from a row of values:
+  `IsAxisValue` takes the axis's logger ID when the definition gives one, else the value whose
+  name `NameMatch` matches, in units `UnitsMatch` accepts. An axis one cell long always has the
+  car; one with fixed labels, or with fewer values than cells, never does. When it can't
+  place the car, `Locate` returns null and says nothing about why.
+- `OpenTableTrace` (`RomTrace.RomEditor`) makes the `TableTrace` for the table shown, and
+  sends a `romTrace` message for each live or replayed row, whose `position` is then null.
+- `LoggerSession.TickTableValues` (`RomTrace.Session`) is the only place a reason is put into
+  words: on `tickForTable`, and only with an ECU connected, it checks the axes against the
+  ECU's parameters and adds "This ECU can't log ..." or "... doesn't say which logged value its
+  axis ... is, and this ECU logs nothing of that name" to the Logger tab's status.
+- On the page (`romTrace.js`), following shows only while rows come in: a ring on the car's
+  cell, a fading line, the heat map, knock marks, and a coloured edge on the tiles of the
+  values the axes follow. Nothing on the table says it isn't following, or why.
+
+*Where the reason is worked out.* In `RomTrace.RomEditor`, from the definition and the
+values logger.json lists (for any ECU), whenever the table is shown, so it's there with no
+ECU and no replay. Then each row checks it again, so a value that's known but not being read
+(or not in the log) is said too, and a device value of the axis's name, which logger.json
+doesn't know, clears it.
+- `RomTrace.Core`: `ParameterDatabase.LoadLoggableValues(string definitionsPath)` returns
+  `List<LoggableValue>`, a new `record LoggableValue(string Id, string Name, string Units)`:
+  one for each conversion of each standard and extended parameter that has an address (as
+  `Load` keeps), and each switch in `on/off`, whatever the ECU. Distinct by ID and units.
+- `RomTrace.RomEditor`, new `KnownLoggedValues.cs`: keeps that list, read again only when
+  logger.json's path, length or last write time has changed (one look at the file per table
+  shown). No logger.json, or one it can't read: null, and the warning goes to the application
+  log once for that file and time. `RomSession` gets one more optional argument,
+  `Func<string?>? loggerDefinitionsPath` (null = no list, so tests and other callers are
+  unchanged); `Program.cs` passes `() => session.Settings.FindDefinitionsFile()`, as the
+  replay does.
+- `RomTrace.RomEditor`, new `AxisFollowing.cs`, `internal static`:
+  the note for each axis, or null when there's nothing to say. Uses `NameMatch` and
+  `UnitsMatch`, so it agrees with the trace. A note is
+  `record FollowNote(string Text, bool CanFollow)`: `CanFollow` is true only for reason 6,
+  which isn't a failure. Both axes' notes travel as `record FollowNotes(FollowNote? X, FollowNote? Y)`.
+- `RomSession.ShowOpenTable` works out the notes once (for a combined table, from its base)
+  and passes them to `OpenTableTrace.Follow`, which keeps them with the table, and to
+  `TableMessages.ForTable` / `ForCombinedTable` (an optional argument; the builder's preview
+  passes none).
+- `TableTrace` gets `bool CanPlaceAlongX(row)` and `CanPlaceAlongY(row)`, from
+  `TryFindPosition`. In `ShowLiveRow` and `ShowReplayedRow`, `OpenTableTrace` gives each axis:
+  null when it can place the car; else the kept note; else "isn't being read" (live) or "isn't
+  in this log, or has no value here" (replay). The message `UseReplayedLogs` sends with no row
+  carries the kept notes.
+
+*The reasons, in plain words.* Each is one sentence naming the axis as the grid does, e.g.
+"Engine Load (g/rev)", or as "the axis across the top" or "the axis down the side" when it has
+no name. The first that applies is used. An axis one cell long gets none. When the definition
+gives no axis but the table is longer than one cell that way: "The definition doesn't give the
+axis across the top, so the car can't be placed along it."
+1. Fixed labels, or fewer values than cells: "The Gear axis has labels, not numbers, so the car
+   can't be placed along it."
+2. No logger ID and no name: the definition doesn't say which logged value the axis across the
+   top (or down the side) is, and gives it no name.
+3. No logger ID, and no logged value of that name: "The definition doesn't say which logged
+   value the Engine Load axis is, and no logged value is called "Engine Load"."
+4. A logged value of that name or ID, but none in the axis's units: "Engine Load is logged in
+   g/rev and %, not in the table's units (kg/rev)."
+5. A logger ID logger.json doesn't have: "The definition says the Engine Load axis is logged
+   value P999, but logger.json has no value with that ID that RomTrace can log."
+6. More than one logged value (different IDs) with that name and units. This one isn't a
+   failure, so it's a note: "Two logged values are called "Engine Load" in g/rev; the table
+   follows the first one read."
+7. From a row only: "Engine Load (g/rev) isn't being read, or has no value right now."
+   (live) / "Engine Load (g/rev) isn't in this log, or has no value here." (replay).
+Without a logger.json list, only 1, 2 and 7 can be said.
+
+*Messages.* No new type; two fields, both optional, so an older page ignores them:
+- `RomTableMessage.XFollowNote` and `YFollowNote` (`FollowNote?`) in `romTable`.
+- `RomTraceMessage.XFollowNote` and `YFollowNote` (`FollowNote?`) in `romTrace`.
+The page shows the table's notes until a row comes, then each row's. While rows come, an edit
+that draws the table again leaves the row's notes there, so the line doesn't flicker. When rows stop (the ECU disconnected, the replay paused), the last
+row's notes stay, which were true when read.
+
+*On the page.* One muted line under the table's tools, beside **Shown at**:
+`<p id="followNote" class="follow-note" hidden>`, starting "Can't follow the car:" then the
+sentences (or just the sentence for the note in 6). Hidden for a switch, with no table open,
+and when both notes are null. It shows with no ECU and no replay too: a tuner opening a table
+sees straight away that it won't follow. The Logger tab's status stays as it is: it's about
+what was ticked.
+
+*Threads.* The notes and the logger.json list are worked out on the ROM command's thread,
+inside `_gate`; `KnownLoggedValues` is only used there. A slow disk or a big logger.json holds
+up only that command (logger.json is read only when it changes). Rows come on the logger's
+reader thread or the replay's tick; the notes are kept with the traced table and read under
+`OpenTableTrace`'s lock, as the rest of it is. `CanPlaceAlong` runs on the same row
+`Locate` does, so the cost per row is small.
+
+*Files people keep.* logger.json is only read, shared with other readers. No format changes.
+
+*Risks.*
+- *Saying it can't follow when it can.* A device value of the axis's name isn't in
+  logger.json, so with no rows the note says 3; the first row with that value clears it. The
+  README says so.
+- *A wrong logger.json for the car.* The list is for any ECU, so 3 to 5 say what no ECU can
+  log; what this ECU can't is said by 7, once rows come.
+- *Agreeing with the trace.* Both use `NameMatch` and `UnitsMatch`; the tests check a table
+  with each note against `TableTrace` on a row of the known values.
+
+*Tests.*
+- `RomTrace.Tests` (Core): `LoadLoggableValues` on `sample-logger.json` has every conversion,
+  extended parameters and switches, whatever the ECU, and leaves out ones with no address.
+- `RomTrace.RomEditor.Tests`: `AxisFollowing.Note` for each reason 1 to 6, for an axis one
+  cell long (none), and with no list (only 1 and 2). `KnownLoggedValues` reads again after the
+  file changes, gives null for a missing or broken file, and doesn't throw.
+- `RomSessionTests`, with a made-up logger.json in a temporary folder: a table's message has
+  the note with no ECU; a combined table has its base's; a live row without the axis's value
+  gives "isn't being read", a replayed one "isn't in this log"; a row with a device value of
+  the axis's name gives no note; `UseReplayedLogs`'s message has the kept notes.
+- `RomTrace.Trace.Tests`: `CanPlaceAlongX/Y` agree with `Locate`.
+- By hand, with an EcuFlash table and the simulator: notes with no ECU, while connected, and
+  while replaying a log.
+
+*Steps for the back end.*
+1. `LoggableValue` and `ParameterDatabase.LoadLoggableValues`, with tests.
+2. `TableTrace.CanPlaceAlongX` and `CanPlaceAlongY`, with tests.
+3. `KnownLoggedValues` and `AxisFollowing`, with tests.
+4. `XFollowNote` / `YFollowNote` on `RomTableMessage` and `RomTraceMessage`; `RomSession`'s new
+   argument; the notes through `ShowOpenTable`, `TableMessages` and `OpenTableTrace`; tests.
+5. `Program.cs`: pass `FindDefinitionsFile`.
+6. README: the paragraph on following by name says the table itself now says why it can't.
+
+*Steps for the page* (after the back end).
+1. `index.html` and `app.css`: the `followNote` line, styled like `shown-at`.
+2. `romTable.js`: fill it from `xFollowNote` and `yFollowNote` when a table is drawn; hide it for a
+   switch and in `clearRomTable`.
+3. `romTrace.js`: in `showTrace`, for the table shown, fill it from `xFollowNote` and
+   `yFollowNote`.
+4. README: where the note shows.
+
 ### Two small gaps in following the car
+
+Done 2026-12-12. The tiles now need the axis's units too, and the knock list has only the value
+each axis follows.
 
 - With a table whose axis has a logged-value ID, the page marks every tile with that ID,
   whatever its units.
 - The heat map's knock list can include a device value that has the axis's name.
-
-## Done
 
 ### A setting to ignore a definition's limits when they're clearly wrong
 

@@ -89,14 +89,26 @@ public sealed class TableTrace
     }
 
     /// <summary>
-    /// Whether this value is one an axis follows, or the table's own value.
+    /// Whether the row's value at <paramref name="index"/> is the one an axis follows, or the
+    /// table's own value. The whole row is needed, as another value in it may be the one
+    /// followed: a device's value with an axis's name isn't, when the ECU has one too.
     /// </summary>
-    public bool Follows(LiveValue value)
+    public bool Follows(IReadOnlyList<LiveValue> row, int index)
     {
-        return IsAxisValue(value, _x)
-            || IsAxisValue(value, _y)
-            || IsValueOf(value, _valueLogParam, _valueUnits);
+        return index == IndexOfAxisValue(row, _x)
+            || index == IndexOfAxisValue(row, _y)
+            || index == IndexOfValue(row, _valueLogParam, _valueUnits);
     }
+
+    /// <summary>
+    /// Whether this row of live values says where the car is across the table.
+    /// </summary>
+    public bool CanPlaceAlongX(IReadOnlyList<LiveValue> row) => TryFindPosition(_x, _sizeX, row, out _);
+
+    /// <summary>
+    /// Whether this row of live values says where the car is down the table.
+    /// </summary>
+    public bool CanPlaceAlongY(IReadOnlyList<LiveValue> row) => TryFindPosition(_y, _sizeY, row, out _);
 
     /// <summary>
     /// Where this row of live values puts the car in the table, without counting it in the heat

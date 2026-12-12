@@ -162,6 +162,58 @@ public class ParameterTests
     }
 
     [Fact]
+    public void LoadLoggableValues_HasEveryValueThatCanBeLogged_WhateverTheEcu()
+    {
+        List<LoggableValue> values = ParameterDatabase.LoadLoggableValues(DefinitionsPath);
+
+        // P190 is calculated from others, so it isn't there.
+        Assert.Equal(
+        [
+            new LoggableValue("P101", "Test Load", "%"),
+            new LoggableValue("P102", "Test Temperature", "C"),
+            new LoggableValue("P102", "Test Temperature", "F"),
+            new LoggableValue("P103", "Test Speed", "rpm"),
+            new LoggableValue("E101", "Test Float Value", "%"),
+            new LoggableValue("S101", "Test Switch", "on/off"),
+        ], values);
+    }
+
+    [Fact]
+    public void LoadLoggableValues_LeavesOutEntriesWithNoId_AndUsesTheIdForAMissingName()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            // A made-up file with mistakes in it: each kind of value with no ID, then with no name.
+            File.WriteAllText(path, """
+                { "formatVersion": 1, "protocols": [ { "id": "SSM",
+                  "parameters": [
+                    { "ecuByteIndex": 8, "ecuBit": 0, "addresses": ["0x000001"], "conversions": [ { "units": "%" } ] },
+                    { "id": " ", "name": "Blank ID", "ecuByteIndex": 8, "ecuBit": 0, "addresses": ["0x000001"], "conversions": [ { "units": "%" } ] },
+                    { "id": "P1", "ecuByteIndex": 8, "ecuBit": 0, "addresses": ["0x000001"], "conversions": [ { "units": "%" } ] } ],
+                  "ecuParams": [
+                    { "name": "No ID", "ecus": [ { "addresses": ["0x000002"] } ], "conversions": [ { "units": "%" } ] },
+                    { "id": "E1", "name": null, "ecus": [ { "addresses": ["0x000002"] } ], "conversions": [ { "units": "%" } ] } ],
+                  "switches": [
+                    { "byte": "0x000003", "bit": 1 },
+                    { "id": "S1", "byte": "0x000003", "bit": 1 } ]
+                } ] }
+                """);
+
+            Assert.Equal(
+            [
+                new LoggableValue("P1", "P1", "%"),
+                new LoggableValue("E1", "E1", "%"),
+                new LoggableValue("S1", "S1", "on/off"),
+            ], ParameterDatabase.LoadLoggableValues(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void LoadIdsByName_KnowsEveryParameter_WhateverTheEcu()
     {
         Dictionary<string, string> ids = ParameterDatabase.LoadIdsByName(DefinitionsPath);

@@ -8,7 +8,8 @@ internal static class TableMessages
 {
     /// <param name="romNumber">which ROM the table is in, as the page knows it</param>
     /// <param name="compare">the ROM being compared with, or null</param>
-    public static RomTableMessage ForTable(RomImage rom, TableDefinition table, int romNumber, ComparedRom? compare)
+    /// <param name="followNotes">what to say about following the car along its axes, or null for nothing</param>
+    public static RomTableMessage ForTable(RomImage rom, TableDefinition table, int romNumber, ComparedRom? compare, FollowNotes? followNotes = null)
     {
         var changed = new List<ChangedValue>();
         List<string> cells = ShowAll(rom, table.Cells, "cells", changed);
@@ -36,7 +37,9 @@ internal static class TableMessages
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
             FineIncrement: scaling.FineIncrement,
             CoarseIncrement: scaling.CoarseIncrement,
-            Compare: compare?.Describe(rom, table));
+            Compare: compare?.Describe(rom, table),
+            XFollowNote: followNotes?.X,
+            YFollowNote: followNotes?.Y);
     }
 
     /// <summary>
@@ -48,10 +51,11 @@ internal static class TableMessages
     /// <param name="typedValues">the values typed in, by key; the IAM is a share of the advance: 1 is all of it, 0 none</param>
     /// <param name="combinedNumber">goes up whenever a recipe or a typed value changes</param>
     /// <param name="compare">the ROM being compared with, or null</param>
+    /// <param name="followNotes">what to say about following the car along the base table's axes, or null for nothing</param>
     public static RomTableMessage ForCombinedTable(RomImage rom, CombinedTable combined, int romNumber, IReadOnlyDictionary<string, double> typedValues,
-        int combinedNumber, ComparedRom? compare = null)
+        int combinedNumber, ComparedRom? compare = null, FollowNotes? followNotes = null)
     {
-        RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null);
+        RomTableMessage baseMessage = ForTable(rom, combined.Base, romNumber, compare: null, followNotes);
         Scaling scaling = combined.Base.Cells!.Scaling;
         List<double> totals = combined.Totals(rom, combined.ShownAs(rom, typedValues));
 
@@ -94,7 +98,8 @@ internal static class TableMessages
         }
 
         // Everything not set here stays as the base table's: its kind, size, units, whether it
-        // can be changed, its axes' labels, and how far each step goes.
+        // can be changed, its axes' labels, what's said about following the car along them, and
+        // how far each step goes.
         return baseMessage with
         {
             Name = combined.Name,

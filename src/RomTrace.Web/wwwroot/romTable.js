@@ -4,8 +4,12 @@
 // From RomTrace: { type: "romTable", romNumber, name, kind, category, description, units,
 // editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
 // coarseIncrement, compare, combined, typedValues, shownAt, breakdown, recipe, recipeKind,
-// combinedNumber, compareProblem }. An axis is { name, units, labels, colours, editable,
-// logParam }. compare is the same table in the ROM being compared with (see romCompare.js);
+// combinedNumber, compareProblem, xFollowNote, yFollowNote }. An axis is { name, units, labels,
+// colours, editable, logParam }, or null when the definition doesn't give it.
+// xFollowNote and yFollowNote are what there is to say about following the car along each axis,
+// before any values are read: { text, canFollow }, or null for nothing. One whose axis is null
+// can still say why the car can't be followed.
+// compare is the same table in the ROM being compared with (see romCompare.js);
 // compareProblem says why the other ROM can't work out a combined table, or is null.
 // combined is true for a table worked out from a base and other tables. Then typedValues are
 // the values it's worked out at, which the user types in: { key, name, units, label, value,
@@ -31,7 +35,7 @@
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
-import { startTrace, drawTrace } from "./romTrace.js";
+import { startTrace, drawTrace, showFollowNotes, rowsAreComing } from "./romTrace.js";
 import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling } from "./romCompare.js";
 import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
 import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
@@ -69,6 +73,9 @@ export function renderRomTable(message) {
   // A combined table's parts or typed values changed (in another tab, say): its totals are
   // different now, so a number typed against the old ones mustn't be sent at the new ones.
   const totalsChanged = sameTable && message.combined && table.combinedNumber !== message.combinedNumber;
+  // The notes about following the car differ for the same table once logger.json has changed.
+  const notesChanged = sameTable
+    && (table.xFollowNote?.text !== message.xFollowNote?.text || table.yFollowNote?.text !== message.yFollowNote?.text);
   table = message;
   closeValueBox();
   if (totalsChanged) {
@@ -91,6 +98,11 @@ export function renderRomTable(message) {
   $("tableViewTools").hidden = isSwitch;
   showTypedValueBoxes(table, sendChange);
   showShownAt();
+  // While rows are coming in, the latest row's notes stay on show. Putting the table's own back
+  // after every edit, only until the next row, would make them flicker.
+  if (!sameTable || notesChanged || !rowsAreComing()) {
+    showFollowNotes(table.xFollowNote, table.yFollowNote);
+  }
   showCombinedTools();
   // A table just opened: ask the logger to tick what its axes follow, so it can show where
   // the car is.
@@ -141,6 +153,7 @@ export function clearRomTable() {
   stopWatchingGraphs("open");
   setGridTabStop(false);
   startTrace("", 0);
+  showFollowNotes(null, null);
   showCompare(null);
 }
 

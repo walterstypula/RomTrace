@@ -262,6 +262,13 @@ which logged value an axis is (EcuFlash's never do), the value with the axis's n
 (capitals and spaces at the ends don't matter), if its units match. When the ECU logs no value
 of that name, the Logger tab's status says so.
 
+When the table can't follow the car, a line above it says why, with or without an ECU or a
+replay: the definition doesn't give the axis, say, or no logged value has its name, or it's only
+logged in other units, or it isn't being read, or has no value right now (or isn't in the log being
+replayed). What can be logged comes from `logger.json`, which doesn't list the values of
+[external devices](#external-devices-plugins). So a table whose axis has the name of a device's
+value may say there's no such value, until the first values come in.
+
 The **Replay** tab, in the side bar, plays logs from the log folder on the open table instead.
 The logs are listed newest first, with when each was written, how long it runs and how big it
 is; one too big to replay is greyed out. Tick one or more and click **Replay**: the first one ticked plays, and the heat map and knock
@@ -688,6 +695,7 @@ list, never by file name.
 | `SimulatedDrive.cs`         | The fake ECU's pretend drives, second by second.                     |
 | `SimulatedValues.cs`        | Matches a parameter to the pretend drive by its name, in its units.  |
 | `ParameterDatabase.cs`      | Reads `logger.json` to find out what can be logged and where it is.  |
+| `LoggableValue.cs`         | A value logger.json has, in one set of units, whatever the ECU.      |
 | `ILogParameter.cs`          | Anything you can tick and log: an ECU parameter or a device value.   |
 | `Parameter.cs`              | One value from the ECU, and how to turn raw bytes into a real number. |
 | `DeviceParameter.cs`        | One value from an external device plugin.                           |
@@ -713,6 +721,8 @@ list, never by file name.
 | `RomSession.CombinedTables.cs` | The same class: combined tables' recipes, checking, saving and removing them, and the typed values. |
 | `RomSession.Compare.cs`     | The same class: opening a ROM to compare with, and copying from it.  |
 | `OpenTableTrace.cs`         | Follows the car across the open table, on the reader's thread.       |
+| `AxisFollowing.cs`          | Says why the car can't be followed along a table's axis.             |
+| `KnownLoggedValues.cs`      | Every value logger.json says can be logged, read again when it changes. |
 | `TableMessages.cs`          | Builds the message for the table being shown.                        |
 | `RomMessages.cs`            | The ROM tab's commands, and the messages it gets back.               |
 | `DefinitionModel.cs`        | A definition, from any format, as records.                           |

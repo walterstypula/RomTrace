@@ -15,6 +15,9 @@ public static class ParameterDatabase
     // The layout of logger.json this code understands. A higher number means a change that could break this code.
     private const int SupportedFormatVersion = 1;
 
+    // logger.json gives a switch no units, so these are shown.
+    private const string SwitchUnits = "on/off";
+
     // camelCase property names ("ecuByteIndex"), matched without caring about case.
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -58,7 +61,7 @@ public static class ParameterDatabase
             parameters.Add(new Parameter(
                 Id: s.Id,
                 Name: s.Name ?? s.Id,
-                Units: "on/off",
+                Units: SwitchUnits,
                 Address: ParseHex(s.Byte),
                 Length: 1,
                 IsFloat: false,
@@ -95,6 +98,71 @@ public static class ParameterDatabase
             ids.TryAdd(s.Name ?? s.Id, s.Id);
         }
         return ids;
+    }
+
+    /// <summary>
+    /// Every value that can be logged from some ECU, in each of its units, whatever the ECU.
+    /// Values worked out from others aren't in it, as they can't be logged. Entries with no ID,
+    /// which only a file with a mistake in it has, are left out too.
+    /// </summary>
+    public static List<LoggableValue> LoadLoggableValues(string definitionsPath)
+    {
+        ProtocolEntry ssm = ReadSsmProtocol(definitionsPath);
+        var values = new List<LoggableValue>();
+
+        foreach (ParameterEntry parameter in ssm.Parameters ?? [])
+        {
+            // Without a byte and bit in the init data, no ECU can say it supports the value.
+            if (parameter.Addresses is [_, ..] && parameter.EcuByteIndex is not null && parameter.EcuBit is not null)
+            {
+                AddLoggableValues(values, parameter.Id, parameter.Name, parameter.Conversions);
+            }
+        }
+
+        foreach (EcuParamEntry parameter in ssm.EcuParams ?? [])
+        {
+            if (HasAnAddress(parameter))
+            {
+                AddLoggableValues(values, parameter.Id, parameter.Name, parameter.Conversions);
+            }
+        }
+
+        foreach (SwitchEntry s in ssm.Switches ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(s.Id) && s.Byte is not null && s.Bit is not null)
+            {
+                values.Add(new LoggableValue(s.Id, s.Name ?? s.Id, SwitchUnits));
+            }
+        }
+
+        // The definitions have a few duplicates.
+        return values.DistinctBy(value => (value.Id, value.Units)).ToList();
+    }
+
+    // One value for each conversion (set of units) the definition offers, or none without an ID.
+    private static void AddLoggableValues(List<LoggableValue> values, string? id, string? name, List<ConversionEntry>? conversions)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return;
+        }
+        foreach (ConversionEntry conversion in conversions ?? [])
+        {
+            values.Add(new LoggableValue(id, name ?? id, conversion.Units ?? ""));
+        }
+    }
+
+    // Whether the parameter has an address on at least one ROM.
+    private static bool HasAnAddress(EcuParamEntry parameter)
+    {
+        foreach (EcuEntry ecu in parameter.Ecus ?? [])
+        {
+            if (ecu.Addresses is [_, ..])
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The SSM part of logger.json, the only protocol RomTrace speaks.

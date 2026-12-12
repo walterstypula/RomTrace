@@ -110,11 +110,11 @@ public sealed class TableTraceTests
     {
         var trace = new TableTrace(3, 2, Load, Speed, valueLogParam: "P3", valueUnits: "degrees");
 
-        Assert.True(trace.Follows(Value("P1", "g/rev", 1)));
-        Assert.True(trace.Follows(Value("P2", "rpm", 2000)));
-        Assert.True(trace.Follows(Value("P3", "degrees", 20)));
-        Assert.False(trace.Follows(Value("P4", "C", 80)));
-        Assert.False(trace.Follows(Value("P2", "Hz", 2000))); // the right value, in other units
+        Assert.True(trace.Follows([Value("P1", "g/rev", 1)], 0));
+        Assert.True(trace.Follows([Value("P2", "rpm", 2000)], 0));
+        Assert.True(trace.Follows([Value("P3", "degrees", 20)], 0));
+        Assert.False(trace.Follows([Value("P4", "C", 80)], 0));
+        Assert.False(trace.Follows([Value("P2", "Hz", 2000)], 0)); // the right value, in other units
     }
 
     // Made-up axes whose definition gives only a name, no logger parameter.
@@ -129,7 +129,7 @@ public sealed class TableTraceTests
         TracePoint? point = trace.Add([Value("P9", "rpm", 3000, "Made Up Speed"), Value("", "g/rev", 1.5, "Made Up Load")]);
 
         Assert.Equal(new TracePoint(2, 1, 2, 1), point);
-        Assert.True(trace.Follows(Value("P9", "rpm", 3000, "Made Up Speed")));
+        Assert.True(trace.Follows([Value("P9", "rpm", 3000, "Made Up Speed")], 0));
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class TableTraceTests
         var trace = new TableTrace(3, 1, NamedLoad, y: null, null, "");
 
         Assert.Null(trace.Add([Value("", "g/min", 1.0, "Made Up Load")]));
-        Assert.False(trace.Follows(Value("", "g/min", 1.0, "Made Up Load")));
+        Assert.False(trace.Follows([Value("", "g/min", 1.0, "Made Up Load")], 0));
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class TableTraceTests
         TracePoint? point = trace.Add([Value("P7", "g/rev", 0.5, "Made Up Load"), Value("P1", "g/rev", 1.5, "Other Name")]);
 
         Assert.Equal(new TracePoint(2, 0, 2, 0), point);
-        Assert.False(trace.Follows(Value("P7", "g/rev", 0.5, "Made Up Load")));
+        Assert.False(trace.Follows([Value("P7", "g/rev", 0.5, "Made Up Load")], 0));
         Assert.Null(trace.Add([Value("P7", "g/rev", 0.5, "Made Up Load")]));
     }
 
@@ -191,6 +191,50 @@ public sealed class TableTraceTests
         // The device's comes first in the row, but the ECU's is used.
         Assert.Equal(new TracePoint(2, 0, 2, 0), trace.Add([fromDevice, fromEcu]));
         Assert.Equal([fromEcu, fromDevice], trace.InTableOrder([fromDevice, fromEcu]));
+    }
+
+    [Fact]
+    public void Follows_OnlyTheEcusValue_WhenADeviceHasOneOfTheSameName()
+    {
+        var trace = new TableTrace(3, 1, NamedLoad, y: null, null, "");
+        LiveValue fromDevice = Value("", "g/rev", 0.5, "Made Up Load");
+        LiveValue fromEcu = Value("P1", "g/rev", 1.5, "Made Up Load");
+
+        Assert.False(trace.Follows([fromDevice, fromEcu], 0));
+        Assert.True(trace.Follows([fromDevice, fromEcu], 1));
+        Assert.True(trace.Follows([fromDevice], 0)); // the only one, so it's used
+    }
+
+    [Fact]
+    public void CanPlaceAlong_SaysWhichAxisTheRowHasAValueFor()
+    {
+        var trace = new TableTrace(3, 2, Load, Speed, null, "");
+        LiveValue load = Value("P1", "g/rev", 1.2);
+        LiveValue speed = Value("P2", "rpm", 2500);
+
+        AssertCanPlace(trace, [load, speed], alongX: true, alongY: true);
+        AssertCanPlace(trace, [load], alongX: true, alongY: false);
+        AssertCanPlace(trace, [speed], alongX: false, alongY: true);
+        AssertCanPlace(trace, [], alongX: false, alongY: false);
+        AssertCanPlace(trace, [load, Value("P2", "Hz", 40)], alongX: true, alongY: false);
+        AssertCanPlace(trace, [load, Value("P2", "rpm", null)], alongX: true, alongY: false);
+    }
+
+    [Fact]
+    public void CanPlaceAlong_AnAxisOneCellLong_IsAlwaysTrue_AndFixedLabelsNever()
+    {
+        var fixedLabels = new TracedAxis("P1", "Load", "g/rev", []);
+        var trace = new TableTrace(3, 1, fixedLabels, y: null, null, "");
+
+        AssertCanPlace(trace, [Value("P1", "g/rev", 1.2)], alongX: false, alongY: true);
+    }
+
+    // The car has a place only when it can be placed along both axes.
+    private static void AssertCanPlace(TableTrace trace, List<LiveValue> row, bool alongX, bool alongY)
+    {
+        Assert.Equal(alongX, trace.CanPlaceAlongX(row));
+        Assert.Equal(alongY, trace.CanPlaceAlongY(row));
+        Assert.Equal(alongX && alongY, trace.Locate(row) is not null);
     }
 
     [Fact]

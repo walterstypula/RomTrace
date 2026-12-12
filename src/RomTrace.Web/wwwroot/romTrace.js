@@ -4,11 +4,13 @@
 // the bottom, the latest values, each in a tile.
 //
 // From the server, for every row of values while a table is shown:
-//   { type: "romTrace", romNumber, table, position, hits, values }
+//   { type: "romTrace", romNumber, table, position, hits, values, xFollowNote, yFollowNote }
 // position is { x, y, column, row }, or null when the row doesn't say where the car is. x and y
 // are places counted in cells: 1.5 is halfway between the second column and the third. column
 // and row are the nearest cell. hits counts the rows that fell in each cell, row by row like
 // the cells. values are { id, name, units, text, number }, the table's axes first.
+// xFollowNote and yFollowNote are what there is to say about following the car along each axis:
+// { text, canFollow }, or null for nothing. canFollow is false when text says why it can't be.
 //
 // And when a table is shown, and whenever the knocks change:
 //   { type: "romKnocks", romNumber, table, version, marks }
@@ -22,6 +24,7 @@ import { cellAt, placeInGrid } from "./gridGeometry.js";
 
 const fadeSeconds = 30;         // how long the line stays, fading as it goes
 const pointsApart = 200;        // milliseconds between points kept on the line, so it stays quick to draw
+const rowsStoppedAfter = 2000;  // milliseconds without a row of values before they count as stopped
 const svgNamespace = "http://www.w3.org/2000/svg";
 
 let tracedTable = "";           // "romNumber/name" of the table shown, or "" when there's nothing to trace
@@ -29,8 +32,7 @@ let columns = 0;                // how many columns it has
 let trail = [];                 // { x, y, time }: where the car has been, oldest first
 let lastTrace = null;           // the latest romTrace message for the table shown
 let lastTraceTime = 0;          // when it came, from Date.now()
-let axisIds = [];               // ids of the logged values the table's axes follow, whose tiles are marked
-let axesByName = [];            // { name, units } of axes followed by name, as their definition gives no id
+let followedAxes = [];          // { id, name, units } of the value each axis follows, whose tiles are marked
 let lastKnocks = null;          // the latest romKnocks message, for whichever table it was for
 
 // A new table is shown: forget the last one's trace. key is "romNumber/name", or "" for a
@@ -39,17 +41,7 @@ let lastKnocks = null;          // the latest romKnocks message, for whichever t
 export function startTrace(key, columnCount, followed = []) {
   tracedTable = key;
   columns = columnCount;
-  axisIds = [];
-  axesByName = [];
-  for (const value of followed) {
-    // Values that aren't logger parameters have an empty id too, so an empty id kept here
-    // would mark all of their tiles.
-    if (value.id.trim() !== "") {
-      axisIds.push(value.id);
-    } else {
-      axesByName.push({ name: value.name, units: value.units ?? "" });
-    }
-  }
+  followedAxes = followed;
   trail = [];
   lastTrace = null;
   $("traceValues").replaceChildren();
@@ -71,6 +63,37 @@ export function showTrace(message) {
   if (message.position) addToTrail(message.position);
   drawTrace();
   showValues(message.values);
+  showFollowNotes(message.xFollowNote, message.yFollowNote);
+}
+
+// Whether rows of values are coming in for the table shown. They come several times a second.
+export function rowsAreComing() {
+  return lastTrace !== null && Date.now() - lastTraceTime < rowsStoppedAfter;
+}
+
+// Says above the grid why the table can't follow the car, or something to know about how it
+// does. Each note is { text, canFollow }, or null. They replace the ones shown before.
+export function showFollowNotes(xNote, yNote) {
+  const reasons = [];   // why it can't
+  const remarks = [];   // only something to know
+  for (const note of [xNote, yNote]) {
+    if (!note) continue;
+    if (note.canFollow) {
+      remarks.push(note.text);
+    } else {
+      reasons.push(note.text);
+    }
+  }
+  // The reasons go first, so they're what comes after "Can't follow the car:".
+  let text = [...reasons, ...remarks].join(" ");
+  if (reasons.length > 0) text = `Can't follow the car: ${text}`;
+
+  const line = $("followNote");
+  // Rows come several times a second, mostly with the same notes. Writing them again would
+  // undo a selection the user is making, to copy the text.
+  if (line.textContent === text) return;
+  line.textContent = text;
+  line.hidden = text === "";
 }
 
 // The knocks can come just before the table they're for is drawn, so they're kept whatever
@@ -247,18 +270,25 @@ function showValues(values) {
   $("traceValues").replaceChildren(...tiles);
 }
 
-// The values the axes follow, whose tiles are marked: those with an axis's id, and one value
-// for each axis followed by name.
+// The values the axes follow, whose tiles are marked: one for each axis, if it's there. An axis
+// is followed by its name only when its definition gives no id.
 function valuesFollowedByAxes(values) {
   const followed = new Set();
-  for (const value of values) {
-    if (axisIds.includes(value.id)) followed.add(value);
-  }
-  for (const axis of axesByName) {
-    const value = valueFollowedByName(axis, values);
+  for (const axis of followedAxes) {
+    const value = axis.id === "" ? valueFollowedByName(axis, values) : valueFollowedById(axis, values);
     if (value !== null) followed.add(value);
   }
   return followed;
+}
+
+// The one value an axis with an id follows: the first with that id, in units the table accepts.
+// The same value can be logged in other units too, and those tiles aren't marked. Null when
+// none match.
+function valueFollowedById(axis, values) {
+  for (const value of values) {
+    if (value.id === axis.id && isSameUnits(axis.units ?? "", value.units ?? "")) return value;
+  }
+  return null;
 }
 
 // The one value an axis with no id follows: the first with its name and units. The logger
@@ -269,7 +299,7 @@ function valueFollowedByName(axis, values) {
   for (const value of values) {
     if (!isSameName(axis.name, value.name)) continue;
     // The units are checked too, so the same value logged in other units isn't marked.
-    if (!isSameUnits(axis.units, value.units ?? "")) continue;
+    if (!isSameUnits(axis.units ?? "", value.units ?? "")) continue;
     if (value.id !== "") return value;
     if (deviceValue === null) deviceValue = value;
   }
@@ -318,7 +348,7 @@ export function setUpTrace() {
     if (trail.length > 0) drawTrail();
     // With no rows for a while, the ring and the values would be out of date, so they go.
     // The heat map stays.
-    if (Date.now() - lastTraceTime > 2000 && (lastTrace.position || lastTrace.values.length > 0)) {
+    if (!rowsAreComing() && (lastTrace.position || lastTrace.values.length > 0)) {
       lastTrace.position = null;
       lastTrace.values = [];
       markCurrentCell();
