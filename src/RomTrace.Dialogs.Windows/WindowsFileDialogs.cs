@@ -3,7 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using RomTrace.RomEditor;
-using RomTrace.Session;
+using RomTrace.Settings;
 
 namespace RomTrace.Dialogs.Windows;
 

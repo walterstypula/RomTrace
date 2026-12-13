@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using RomTrace.Core;
 using RomTrace.PluginApi;
 using RomTrace.Profiles;
+using RomTrace.Settings;
 using RomTrace.Trace;
 
 namespace RomTrace.Session;

@@ -13,6 +13,7 @@
     <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
     <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
     <ProjectReference Include="..\RomTrace.Session\RomTrace.Session.csproj" />
+    <ProjectReference Include="..\RomTrace.Settings\RomTrace.Settings.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

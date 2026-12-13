@@ -2,7 +2,7 @@ using System.Text.Json;
 using RomTrace.Profiles;
 using RomTrace.Trace;
 
-namespace RomTrace.Session;
+namespace RomTrace.Settings;
 
 /// <summary>
 /// Where RomTrace finds logger.json, device plugins and the ECU definitions, and where it

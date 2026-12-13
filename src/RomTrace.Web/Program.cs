@@ -14,6 +14,7 @@ using RomTrace.Dialogs.Windows;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
+using RomTrace.Settings;
 using RomTrace.Web;
 using Serilog;
 using Serilog.Events;

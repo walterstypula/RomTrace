@@ -1,3 +1,4 @@
+using RomTrace.Settings;
 using RomTrace.Trace;
 
 namespace RomTrace.Session;

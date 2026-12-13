@@ -1,5 +1,5 @@
 using System.Text.Json;
-using RomTrace.Session;
+using RomTrace.Settings;
 using RomTrace.Trace;
 
 namespace RomTrace.Tests;

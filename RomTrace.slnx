@@ -14,6 +14,7 @@
     <Project Path="src/RomTrace.Replay/RomTrace.Replay.csproj" />
     <Project Path="src/RomTrace.RomEditor/RomTrace.RomEditor.csproj" />
     <Project Path="src/RomTrace.Session/RomTrace.Session.csproj" />
+    <Project Path="src/RomTrace.Settings/RomTrace.Settings.csproj" />
     <Project Path="src/RomTrace.Trace/RomTrace.Trace.csproj" />
     <Project Path="src/RomTrace.Web/RomTrace.Web.csproj" />
   </Folder>

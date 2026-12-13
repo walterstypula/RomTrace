@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\RomTrace.Cables.J2534\RomTrace.Cables.J2534.csproj" />
     <ProjectReference Include="..\..\src\RomTrace.Core\RomTrace.Core.csproj" />
     <ProjectReference Include="..\..\src\RomTrace.Session\RomTrace.Session.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.Settings\RomTrace.Settings.csproj" />
     <!-- Builds the test plugin and copies its DLL here. TestPluginInstaller copies it into a plugins folder for the tests that need one. -->
     <ProjectReference Include="..\RomTrace.TestPlugin\RomTrace.TestPlugin.csproj" />
   </ItemGroup>

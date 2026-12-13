@@ -10,6 +10,7 @@ using RomTrace.Definitions.Json;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
+using RomTrace.Settings;
 
 namespace RomTrace.Web.Tests;
 

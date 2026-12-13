@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using RomTrace.RomEditor;
+using RomTrace.Settings;
 using Tmds.DBus.Protocol;
 
 namespace RomTrace.Dialogs.Linux;
@@ -193,7 +194,7 @@ public sealed class LinuxFileDialogs : IFileDialogs
         {
             return null;
         }
-        string path = Session.AppSettings.ExpandPath(folder);
+        string path = AppSettings.ExpandPath(folder);
         return Directory.Exists(path) ? path : null;
     }
 }

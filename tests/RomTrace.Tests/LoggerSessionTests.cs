@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using RomTrace.Core;
 using RomTrace.Session;
+using RomTrace.Settings;
 using RomTrace.PluginApi;
 using RomTrace.Trace;
 

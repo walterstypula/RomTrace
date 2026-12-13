@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using RomTrace.RomEditor;
+using RomTrace.Settings;
 
 namespace RomTrace.Dialogs.Mac;
 
@@ -79,7 +80,7 @@ public sealed class MacFileDialogs : IFileDialogs
         {
             return "";
         }
-        string path = Session.AppSettings.ExpandPath(folder);
+        string path = AppSettings.ExpandPath(folder);
         return Directory.Exists(path) ? path : "";
     }
 }
