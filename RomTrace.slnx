@@ -3,6 +3,7 @@
     <Project Path="src/J2534/J2534.csproj" />
     <Project Path="src/RomTrace.Dialogs.Linux/RomTrace.Dialogs.Linux.csproj" />
     <Project Path="src/RomTrace.Dialogs.Mac/RomTrace.Dialogs.Mac.csproj" />
+    <Project Path="src/RomTrace.Dialogs.Windows/RomTrace.Dialogs.Windows.csproj" />
     <Project Path="src/RomTrace.Core/RomTrace.Core.csproj" />
     <Project Path="src/RomTrace.Definitions.EcuFlash/RomTrace.Definitions.EcuFlash.csproj" />
     <Project Path="src/RomTrace.Definitions.Json/RomTrace.Definitions.Json.csproj" />

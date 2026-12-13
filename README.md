@@ -620,14 +620,15 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Definitions.EcuFlash` | Reads EcuFlash's XML definition files. Uses RomEditor. |
 | `RomTrace.Definitions.Tests` | Tests for reading each format of definition file, with made-up files. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
+| `RomTrace.Dialogs.Windows` | The Windows Open, Save and folder windows, through Windows' own functions. Uses RomEditor and Session. |
 | `RomTrace.Dialogs.Mac` | The macOS Open, Save and folder windows, through `osascript`. Uses RomEditor and Session. |
 | `RomTrace.Dialogs.Linux` | The Linux desktop's Open, Save and folder windows, through its file chooser portal over D-Bus. Its own project, as it's the only one that needs the Tmds.DBus.Protocol package. Web uses it only in a build for Linux, so the package isn't copied into the Windows and macOS builds. Uses RomEditor and Session. |
-| `RomTrace.Dialogs.Tests` | Tests for both, that run on any computer. |
+| `RomTrace.Dialogs.Tests` | Tests for the macOS and Linux ones, that run on any computer. |
 | `RomTrace.Trace.Tests` | Tests for the trace. |
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, the combined tables and definitions saved as JSON use too. |

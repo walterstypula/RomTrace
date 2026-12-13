@@ -5,7 +5,7 @@ using System.Runtime.Versioning;
 using RomTrace.RomEditor;
 using RomTrace.Session;
 
-namespace RomTrace.Web;
+namespace RomTrace.Dialogs.Windows;
 
 /// <summary>
 /// The usual Windows Open, Save As and folder windows.

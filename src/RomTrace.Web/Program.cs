@@ -8,6 +8,7 @@ using RomTrace.Definitions.EcuFlash;
 using RomTrace.Definitions.Json;
 using RomTrace.Definitions.RomRaider;
 using RomTrace.Dialogs.Mac;
+using RomTrace.Dialogs.Windows;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;

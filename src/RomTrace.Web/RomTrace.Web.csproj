@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <!-- The macOS file windows, kept in a project of their own so their code isn't mixed into this one. -->
+    <!-- The macOS and Windows file windows. Each system's are in a project of their own. -->
     <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
+    <ProjectReference Include="..\RomTrace.Dialogs.Windows\RomTrace.Dialogs.Windows.csproj" />
     <!-- The formats of ECU definition file: RomTrace's own JSON, RomRaider's XML and EcuFlash's XML. Each is a project of its own. -->
     <ProjectReference Include="..\RomTrace.Definitions.EcuFlash\RomTrace.Definitions.EcuFlash.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
