@@ -35,6 +35,8 @@ public sealed class ToolArguments(JsonElement arguments)
         return number;
     }
 
+    public double RequiredNumber(string name) => Number(name) ?? throw new ToolException($"\"{name}\" is needed.");
+
     /// <summary>
     /// A whole number from <paramref name="lowest"/> to <paramref name="highest"/>, or
     /// <paramref name="ifNotGiven"/>.

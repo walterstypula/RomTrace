@@ -39,9 +39,37 @@ public sealed class TestFolders : IDisposable
 
     public string MakeFolder(string name) => Directory.CreateDirectory(Path.Combine(_parent, name)).FullName;
 
-    public void WriteSettings(string logFolder)
+    public void WriteSettings(string logFolder, bool ignoreDefinitionLimits = false)
     {
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new { logFolder, romDefinitionFolder = Definitions }));
+        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new { logFolder, romDefinitionFolder = Definitions, ignoreDefinitionLimits }));
+    }
+
+    /// <summary>
+    /// Changes some of the made-up definitions' text.
+    /// </summary>
+    public void ChangeDefinitions(string old, string changed)
+    {
+        string path = Path.Combine(Definitions, "made-up.json");
+        string text = File.ReadAllText(path);
+        Assert.Contains(old, text);
+        File.WriteAllText(path, text.Replace(old, changed));
+    }
+
+    public void MakeDefinitions16Bit() => ChangeDefinitions("SH7058", "68HC16Y5");
+
+    /// <summary>
+    /// Makes a link to a folder, of the kind Windows lets anyone make.
+    /// </summary>
+    public static void MakeJunction(string junction, string target)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{target}\"")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
     }
 
     /// <summary>

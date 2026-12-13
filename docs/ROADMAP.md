@@ -97,9 +97,11 @@ and a shop's customer files must never be mixed up or wander off.
   fixed as **Save as...** does. It never overwrites a file, so the original is never touched.
   A text file beside it lists every change, so the tuner can read it. The answer repeats that
   the ROM mustn't be flashed yet if the README still says so.
-- **Limits that hold.** The definition's min and max, and what the ROM can store, always apply
-  to the agent. Settings' **Ignore the definition's min and max** doesn't apply to it. A table
-  whose definition gives no limits is said so in the answer.
+- **Limits that hold.** No change takes a value past the definition's min or max, or past what
+  the ROM can store, in the table changed or in another that uses the same bytes. A value the ROM
+  already had past a limit can stay or move back. Settings' **Ignore the definition's min and
+  max** doesn't apply to the agent. A table whose definition gives no limits is said so in the
+  answer.
 - **Read only unless the user says.** Without the `--allow-save` start-up option, the program
   can't save at all, and says how to turn it on. The agent can't change that. Tools that write
   say so to the agent app, so it asks the user before running them.
@@ -182,6 +184,7 @@ talks to an ECU is used.)
 | `Tools/ToolArguments.cs` | Reads arguments, with a plain message when one is wrong |
 | `AllowedFolders.cs` | Says yes or no to a path |
 | `RomDrafts.cs` | The open ROMs |
+| `SharedValues.cs` | Other tables in the same bytes as a change, and any that mean it must be refused |
 | `ChangeList.cs` | Every change in a draft, for the answer and the text file |
 
 **The protocol, written ourselves.** One JSON-RPC message per line, with System.Text.Json:
@@ -213,16 +216,18 @@ ROM's own ID.
 |------|-----------|--------------|
 | `list_logs` | `from` | Name, size, date and length, newest first, 100 at a time |
 | `analyze_log` | `log` | Length, top boost, peak rpm, worst knock, columns, and up to 200 events with when and at what rpm |
-| `read_log` | `log`, `columns`, `fromMs`, `toMs`, `maxRows` | Up to 300 rows (100 if not said) of up to 12 columns |
+| `read_log` | `log`, `columns`, `fromMs`, `toMs`, `maxRows` | Up to 250 rows (100 if not said) of up to 12 columns |
 | `list_roms` | `search`, `from` | Full paths in the allowed folders, 100 at a time |
 | `open_rom` | `path` | `romId`, car, definition, checksums, how many tables |
 | `list_tables` | `romId`, `category`, `search`, `from` | Categories with counts, and 200 tables at a time |
-| `read_table` | `romId`, `table`, `range` | Axes, units, min and max, values; up to 2,000 cells, or it asks for a range |
-| `change_table` | `romId`, `table`, `part` (cells, x, y), `way` (set, add, multiply), `amount`, `fromX`, `toX`, `fromY`, `toY` | Each cell's old and new value; how many were kept to a limit, left out, or are past a limit. Up to 1,000 cells |
-| `list_changes` | `romId`, `from` | Each changed cell, table by table, old and new, 1,000 at a time |
-| `save_rom` | `romId`, `fileName` | The new file, its change list, and the checksums |
+| `read_table` | `romId`, `table`, `range` | Axes, units, min and max, values; up to 1,500 cells, or it asks for a range |
+| `change_table` | `romId`, `table`, `part` (cells, x, y), `way` (set, add, multiply), `amount`, `range` | Each cell's old and new value; how many were kept to a limit, left out, or are past a limit. Up to 500 cells |
+| `list_changes` | `romId`, `from` | Each changed cell, table by table, old and new, with a warning if it's past its table's limits, 250 at a time |
+| `save_rom` | `romId`, `fileName` | The new file, its change list, the checksums, and the warnings from opening it |
 | `close_rom` | `romId` | How many changes were thrown away |
 
+- The most each tool gives at once keeps a full answer to about 60 KB, as agent apps cut off or
+  refuse one much longer (about 25,000 tokens).
 - Cells count from 1 at the top left, as in `.change.json`, and the tools' descriptions say so.
 - `read_log` gives real rows, never averages, and says it gives one in every so many. It also
   gives each column's lowest and highest over **every** row in the range, so thinning never
@@ -239,10 +244,11 @@ ROM's own ID.
 1. It must be a full path. `\\?\` and `\\.\` are refused, and a network path is refused unless
    it's under a `--rom-folder` that's on the network itself, so an agent can't make Windows sign
    in to a stranger's server.
-2. `Path.GetFullPath` takes out any `..`. The result must start with an allowed folder **and a
-   separator** (`C:\roms2` isn't in `C:\roms`). Letter case is ignored on Windows only: on
-   Linux, and some Macs, `Roms` and `roms` are two folders.
-3. No `:` after the folder (a hidden stream on Windows), and only `.bin` or `.hex`.
+2. It must start with an allowed folder **and a separator** (`C:\roms2` isn't in `C:\roms`).
+   Letter case is ignored on Windows only: on Linux, and some Macs, `Roms` and `roms` are two
+   folders.
+3. The rest must be plain names. A `.` or `..` is refused, never worked out, and so are a `:` (a
+   hidden stream on Windows) and names Windows would change. Only `.bin` or `.hex`.
 4. Then, on the disk, each part below the allowed folder is refused if it's a link
    (`LinkTarget`). The allowed folder may be a link itself, as the user named it. `list_roms`
    doesn't go into links either.
@@ -261,8 +267,14 @@ the program ends.
 - *Limits:* `ValueEditor` gets `ignoreLimits: false`, written in the code and never read from
   Settings. A table with no min or max says so in every read and change. A cell already past a
   limit can stay or come back, never go further.
+- *Shared bytes:* another table, or its axis, can use the same bytes with tighter limits or other
+  units. Each change is tried on a copy first. If it would take any of those values past its
+  limits, or further past, the whole change is refused, naming that table and its limits. So is
+  one that would change the bytes of a switch or a checksum table, as those are never changed.
 - *Not a number:* `change_table` checks the amount is finite before anything else (`1e999` reads
-  as infinity). `ValueEditor` plans the whole change first, so one that's refused changes nothing.
+  as infinity). On the same copy, a change is refused if any value in the part being changed, or
+  in one that shares its bytes, was a number and no longer is (1/x with a stored 0), whatever the
+  limits. `ValueEditor` plans the whole change first, so one that's refused changes nothing.
 
 **Saving**, only with `--allow-save`. Without it `save_rom` is still listed, and says how to turn
 it on.
@@ -270,9 +282,10 @@ it on.
    `<name>-changed.bin` if not given. No folder, no Windows device name (`CON`).
 2. Both that name and `<name>.changes.txt` must be free.
 3. Make the change list **before** `SaveAs`, which makes the new values the original ones.
-4. Save the ROM, then write the list: the ROM it came from, its ID, the date, every change, and
-   the checksums. If only the list fails, say the ROM was saved without one, and answer with the
-   changes.
+4. Save the ROM, then write the list: the ROM it came from, its ID, the date, every change (marked
+   if it's past its table's limits), the checksums, and the warnings from opening it. It names
+   files without their folders, which can have a customer's name. If only the list fails, say the ROM was
+   saved without one, and answer with the first 250 changes and how many there are in all.
 
 Nothing is overwritten even if RomTrace, or another copy of this program, saves at the same
 moment, as the file gets its name only if that's still free. (On macOS and Linux .NET

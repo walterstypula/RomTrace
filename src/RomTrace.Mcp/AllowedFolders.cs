@@ -189,7 +189,7 @@ public sealed class AllowedFolders
     /// Whether Windows takes this name for a device rather than a file: CON, or COM1, which can
     /// be a cable. It does whatever comes after a dot, so CON.bin is one too.
     /// </summary>
-    private static bool IsDeviceName(string name)
+    public static bool IsDeviceName(string name)
     {
         string start = name.Split('.', ':')[0].TrimEnd(' ').ToUpperInvariant();
         if (start is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$")

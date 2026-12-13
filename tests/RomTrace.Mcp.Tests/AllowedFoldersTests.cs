@@ -183,7 +183,7 @@ public sealed class AllowedFoldersTests : IDisposable
     {
         // A ~ makes Windows look on the disk for a short name, and that would go through the link.
         string junction = Path.Combine(_folders.Roms, "junction");
-        MakeJunction(junction, _folders.Outside);
+        TestFolders.MakeJunction(junction, _folders.Outside);
 
         AssertRefused(Path.Combine(junction, "longna~1.bin"), "is a link");
         AssertRefused(Path.Combine(junction, "longna~1", "a.bin"), "is a link");
@@ -226,7 +226,7 @@ public sealed class AllowedFoldersTests : IDisposable
     {
         _folders.WriteRom(Path.Combine(_folders.Outside, "a.bin"));
         string junction = Path.Combine(_folders.Roms, "junction");
-        MakeJunction(junction, _folders.Outside);
+        TestFolders.MakeJunction(junction, _folders.Outside);
         string rom = Path.Combine(junction, "a.bin");
 
         AssertRefused(rom, "is a link");
@@ -259,18 +259,6 @@ public sealed class AllowedFoldersTests : IDisposable
 
         Assert.Equal(2, new AllowedFolders([_folders.Roms], mostLookedAt: 2).FindRoms(out bool stoppedEarly).Count);
         Assert.True(stoppedEarly);
-    }
-
-    private static void MakeJunction(string junction, string target)
-    {
-        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{target}\"")
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-        };
-        using var process = System.Diagnostics.Process.Start(start)!;
-        process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
     }
 
     private static string ShortPathOf(string path)

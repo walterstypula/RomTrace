@@ -11,9 +11,11 @@ namespace RomTrace.Mcp;
 /// <param name="LastWrittenUtc">when the file had last been written, just before it was read</param>
 /// <param name="FileSize">how big the file was, in bytes</param>
 /// <param name="Rom">the ROM, with its changes</param>
+/// <param name="ChecksumsAsOpened">what its checksums were like before any change</param>
 /// <param name="Found">the definition it was opened with</param>
 /// <param name="TablesLeftOut">the definition's tables that couldn't be used, each as "Name: why"</param>
-public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, int FileSize, RomImage Rom, FoundDefinition Found, IReadOnlyList<string> TablesLeftOut)
+public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, int FileSize, RomImage Rom, ChecksumReport ChecksumsAsOpened,
+    FoundDefinition Found, IReadOnlyList<string> TablesLeftOut)
 {
     /// <summary>
     /// Whether the file isn't the one that was read any more: it's been written again, or is gone.
@@ -25,7 +27,8 @@ public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, i
     }
 
     /// <summary>
-    /// How many of the ROM's values differ from the file it was opened from.
+    /// How many of the ROM's values differ from the file it was opened from. Where tables with
+    /// values of different sizes overlap, one change can be counted more than once.
     /// </summary>
     public int CountChanges()
     {
@@ -33,13 +36,13 @@ public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, i
         var changed = new HashSet<int>();
         foreach (TableDefinition table in Rom.Tables)
         {
-            foreach (StoredValues? values in new[] { table.Cells, table.XAxis?.Values, table.YAxis?.Values })
+            foreach (TablePart part in TablePart.Of(table))
             {
-                for (int i = 0; values is not null && i < values.Count; i++)
+                for (int i = 0; i < part.Values.Count; i++)
                 {
-                    if (Rom.IsChanged(values, i))
+                    if (Rom.IsChanged(part.Values, i))
                     {
-                        changed.Add(values.AddressOf(i));
+                        changed.Add(part.Values.AddressOf(i));
                     }
                 }
             }
@@ -93,7 +96,7 @@ public sealed class RomDrafts
     {
         // Always a new number, so an ID from before can never mean another customer's ROM.
         _lastNumber++;
-        var draft = new RomDraft($"rom-{_lastNumber}", path, lastWrittenUtc, fileSize, rom, found, tablesLeftOut);
+        var draft = new RomDraft($"rom-{_lastNumber}", path, lastWrittenUtc, fileSize, rom, rom.CheckChecksums(), found, tablesLeftOut);
         _open.Add(draft);
         return draft;
     }

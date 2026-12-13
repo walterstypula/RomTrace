@@ -23,6 +23,9 @@ public sealed class TestAgent
         _options = options.ToArray();
     }
 
+    /// <summary>Whether to start the program with --allow-save.</summary>
+    public bool AllowSave { get; init; }
+
     /// <summary>What the program wrote to its error output.</summary>
     public string Log { get; private set; } = "";
 
@@ -35,7 +38,8 @@ public sealed class TestAgent
     {
         using var output = new MemoryStream();
         using var log = new StringWriter();
-        int exitCode = Program.Run(_options, new MemoryStream(bytes), output, log);
+        string[] options = AllowSave ? [.. _options, "--allow-save"] : _options;
+        int exitCode = Program.Run(options, new MemoryStream(bytes), output, log);
         Log = log.ToString();
         Assert.Equal(0, exitCode);
 

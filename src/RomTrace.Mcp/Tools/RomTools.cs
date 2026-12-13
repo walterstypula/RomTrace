@@ -11,11 +11,15 @@ public sealed class RomTools
 {
     private const int RomsAtOnce = 100;
     private const int TablesAtOnce = 200;
-    private const int MostCells = 2000;
+
+    // Keeps a full answer to about 60 KB, even for a table one cell wide, which has as many axis
+    // values as cells. Agent apps cut off or refuse one much longer.
+    private const int MostCells = 1500;
+
     private const int MostProblems = 20;
     private const int MostNearNames = 5;
 
-    private static readonly ToolArgument RomId = new("romId", "string", "The ROM's romId, as open_rom gives it.", Required: true);
+    internal static readonly ToolArgument RomId = new("romId", "string", "The ROM's romId, as open_rom gives it.", Required: true);
 
     private readonly SettingsFile _settingsFile;
     private readonly AllowedFolders _folders;
@@ -64,13 +68,7 @@ public sealed class RomTools
             [
                 RomId,
                 new ToolArgument("table", "string", "The table's name, as list_tables gives it.", Required: true),
-                new ToolArgument("range", "object", "Only these cells, counting from 1 at the top left. Whatever isn't given is the table's edge.", Parts:
-                [
-                    new ToolArgument("fromX", "integer", "The first column."),
-                    new ToolArgument("toX", "integer", "The last column."),
-                    new ToolArgument("fromY", "integer", "The first row."),
-                    new ToolArgument("toY", "integer", "The last row."),
-                ]),
+                CellRange.Argument,
             ],
             ReadOnly: true, Destructive: false, arguments => ReadTable(new ToolArguments(arguments))),
     ];
@@ -183,7 +181,9 @@ public sealed class RomTools
 
     private static JsonObject Describe(RomDraft draft)
     {
-        ChecksumReport checksums = draft.Rom.CheckChecksums();
+        // As they were in the file. A change makes them wrong until the ROM is saved, and that
+        // must never look like a bad read.
+        ChecksumReport checksums = draft.ChecksumsAsOpened;
 
         JsonObject answer = AboutRom(draft);
         answer["definitionId"] = draft.Found.RomId.XmlId;
@@ -224,14 +224,31 @@ public sealed class RomTools
             warnings.Add($"This ROM's checksums are wrong, so the file may be a bad read. The user should look at it in RomTrace before using it.{maybeWhy}");
         }
 
+        warnings.AddRange(DefinitionWarnings(draft));
+        foreach (UnreadableFile file in draft.Found.Unreadable.Take(MostProblems))
+        {
+            warnings.Add($"The definition file {file.File} couldn't be read or used: {file.Problem}");
+        }
+        return warnings;
+    }
+
+    /// <summary>
+    /// Why the definition may not be the right one for this ROM. They name no folders, as they
+    /// also go in the text file beside a saved ROM.
+    /// </summary>
+    internal static List<string> DefinitionWarnings(RomDraft draft)
+    {
+        var warnings = new List<string>();
         string sizeWarning = RomFiles.SizeWarning(draft.FileSize, draft.Found.RomId.FileSize).Trim();
         if (sizeWarning.Length > 0)
         {
             warnings.Add(sizeWarning);
         }
-        foreach (UnreadableFile file in draft.Found.Unreadable.Take(MostProblems))
+        int others = draft.Found.AlsoMatching.Count;
+        if (others > 0)
         {
-            warnings.Add($"The definition file {file.File} couldn't be read or used: {file.Problem}");
+            string files = others == 1 ? "1 other definition file has" : $"{others} other definition files have";
+            warnings.Add($"{files} this ROM too, and may say other things about it. {Path.GetFileName(draft.Found.File)} was used.");
         }
         return warnings;
     }
@@ -301,7 +318,7 @@ public sealed class RomTools
         }
         else
         {
-            AddCells(answer, draft.Rom, table, table.Cells, arguments.Parts("range"));
+            AddCells(answer, draft.Rom, table, table.Cells, CellRange.Read(arguments.Parts("range"), table.SizeX, table.SizeY));
         }
         return answer;
     }
@@ -319,20 +336,12 @@ public sealed class RomTools
         answer["note"] = "This is a switch. It can be read here, but only changed in RomTrace.";
     }
 
-    private static void AddCells(JsonObject answer, RomImage rom, TableDefinition table, StoredValues cells, ToolArguments? range)
+    private static void AddCells(JsonObject answer, RomImage rom, TableDefinition table, StoredValues cells, CellRange range)
     {
-        int fromX = range?.WholeNumber("fromX", 1, lowest: 1, highest: table.SizeX) ?? 1;
-        int toX = range?.WholeNumber("toX", table.SizeX, lowest: 1, highest: table.SizeX) ?? table.SizeX;
-        int fromY = range?.WholeNumber("fromY", 1, lowest: 1, highest: table.SizeY) ?? 1;
-        int toY = range?.WholeNumber("toY", table.SizeY, lowest: 1, highest: table.SizeY) ?? table.SizeY;
-        if (fromX > toX || fromY > toY)
+        (int fromX, int toX, int fromY, int toY) = range;
+        if (range.Count > MostCells)
         {
-            throw new ToolException("The range ends before it starts: fromX must be no more than toX, and fromY no more than toY.");
-        }
-        long cellCount = (long)(toX - fromX + 1) * (toY - fromY + 1);
-        if (cellCount > MostCells)
-        {
-            throw new ToolException($"That's {cellCount} cells, and up to {MostCells} can be read at once. \"{table.Name}\" is {table.SizeX} across and {table.SizeY} down: give a \"range\" with fromX, toX, fromY and toY.");
+            throw new ToolException($"That's {range.Count} cells, and up to {MostCells} can be read at once. \"{table.Name}\" is {table.SizeX} across and {table.SizeY} down: give a \"range\" with fromX, toX, fromY and toY.");
         }
 
         AddUnitsAndLimits(answer, cells.Scaling);
@@ -386,7 +395,7 @@ public sealed class RomTools
         return answer;
     }
 
-    private static void AddUnitsAndLimits(JsonObject answer, Scaling scaling)
+    internal static void AddUnitsAndLimits(JsonObject answer, Scaling scaling)
     {
         answer["units"] = scaling.Units;
         answer["min"] = Answer.Number(scaling.Min);
@@ -410,7 +419,7 @@ public sealed class RomTools
     /// naming a few that are close.
     /// </summary>
     /// <param name="sameName">how many tables have the name</param>
-    private static TableDefinition FindTable(RomImage rom, string name, out int sameName)
+    internal static TableDefinition FindTable(RomImage rom, string name, out int sameName)
     {
         List<TableDefinition> named = rom.Tables.Where(table => IsSameName(table.Name, name)).ToList();
         sameName = named.Count;
@@ -440,7 +449,7 @@ public sealed class RomTools
     }
 
     // In every answer about a ROM, so that with several open nothing gets mixed up.
-    private static JsonObject AboutRom(RomDraft draft)
+    internal static JsonObject AboutRom(RomDraft draft)
     {
         return new JsonObject
         {

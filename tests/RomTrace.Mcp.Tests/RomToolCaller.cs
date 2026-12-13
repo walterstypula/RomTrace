@@ -9,10 +9,18 @@ namespace RomTrace.Mcp.Tests;
 /// Calls the ROM tools one at a time, with the ROMs kept open from one call to the next. For a
 /// test that has to do something to the files between two calls.
 /// </summary>
-public sealed class RomToolCaller(TestFolders folders)
+public sealed class RomToolCaller
 {
-    private readonly IReadOnlyList<McpTool> _tools =
-        new RomTools(new SettingsFile(folders.SettingsPath), new AllowedFolders([folders.Roms]), new RomDrafts(), [new JsonDefinitionFormat()]).Tools();
+    private readonly IReadOnlyList<McpTool> _tools;
+
+    /// <param name="allowSave">as if started with --allow-save</param>
+    public RomToolCaller(TestFolders folders, bool allowSave = false)
+    {
+        var romFolders = new AllowedFolders([folders.Roms]);
+        var drafts = new RomDrafts();
+        var romTools = new RomTools(new SettingsFile(folders.SettingsPath), romFolders, drafts, [new JsonDefinitionFormat()]);
+        _tools = [.. romTools.Tools(), .. new RomChangeTools(drafts).Tools(), new RomSaveTool(romFolders, drafts, allowSave).Tool()];
+    }
 
     /// <summary>
     /// The tool's answer. A wrong call throws a <see cref="ToolException"/>.

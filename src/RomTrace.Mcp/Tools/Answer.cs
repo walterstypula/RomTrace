@@ -31,6 +31,11 @@ public static class Answer
     }
 
     /// <summary>
+    /// The same number, to put in a sentence.
+    /// </summary>
+    public static string NumberText(double number) => Number(number)?.ToJsonString() ?? "not a number";
+
+    /// <summary>
     /// A time in a log, in whole milliseconds. All its digits are kept: a long log has times of
     /// more than 7.
     /// </summary>

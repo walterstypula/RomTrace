@@ -119,21 +119,26 @@ public sealed class ProtocolTests : IDisposable
     }
 
     [Fact]
-    public void ToolsList_DescribesEveryTool_AsReadOnly()
+    public void ToolsList_DescribesEveryTool_AndSaysWhichChangeThings()
     {
         JsonElement answer = Assert.Single(_agent.Send("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""));
 
         List<JsonElement> tools = answer.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
         Assert.Equal(
-            ["list_logs", "analyze_log", "read_log", "list_roms", "open_rom", "list_tables", "read_table"],
+            ["list_logs", "analyze_log", "read_log", "list_roms", "open_rom", "list_tables", "read_table", "change_table", "list_changes", "close_rom", "save_rom"],
             tools.Select(tool => tool.GetProperty("name").GetString()));
         foreach (JsonElement tool in tools)
         {
-            Assert.True(tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
+            string name = tool.GetProperty("name").GetString()!;
+            JsonElement hints = tool.GetProperty("annotations");
+            Assert.Equal(name is not ("change_table" or "close_rom" or "save_rom"), hints.GetProperty("readOnlyHint").GetBoolean());
+            Assert.Equal(name is "close_rom" or "save_rom", hints.GetProperty("destructiveHint").GetBoolean());
             Assert.Equal("object", tool.GetProperty("inputSchema").GetProperty("type").GetString());
         }
 
-        JsonElement readTable = tools[^1].GetProperty("inputSchema");
+        JsonElement readTable = tools[6].GetProperty("inputSchema");
+        JsonElement changeTable = tools[7].GetProperty("inputSchema");
+        Assert.Equal(readTable.GetProperty("properties").GetProperty("range").GetRawText(), changeTable.GetProperty("properties").GetProperty("range").GetRawText());
         Assert.Equal(["romId", "table"], readTable.GetProperty("required").EnumerateArray().Select(name => name.GetString()));
         Assert.Equal("integer", readTable.GetProperty("properties").GetProperty("range").GetProperty("properties").GetProperty("fromX").GetProperty("type").GetString());
     }

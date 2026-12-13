@@ -83,7 +83,8 @@ If a value can't be worked out while reading, reading stops, but everything stay
 A release package carries its own .NET, so .NET doesn't have to be installed. Unpack it
 and run `RomTrace` (`RomTrace.exe` on Windows). The package also has the two converter
 tools, run the same way: `./LoggerXmlToJson convert logger.xml ~/.romtrace/logger.json` on
-macOS and Linux, `.\LoggerXmlToJson.exe convert ...` on Windows.
+macOS and Linux, `.\LoggerXmlToJson.exe convert ...` on Windows. `RomTrace.Mcp` is in it too, for
+[using RomTrace with an AI agent](#using-romtrace-with-an-ai-agent); the agent's app starts it.
 
 On Linux, .NET needs the ICU library (for text in different languages). Most desktops have
 it; a minimal system, like Raspberry Pi OS Lite, may not, and RomTrace then stops at start-up
@@ -473,6 +474,112 @@ and a half. Spikes are only looked for in boost logged in psi, kPa, hPa or bar.
 Analyzing doesn't need `logger.json`, but playing from a place on the timeline does, as any
 replay does. A replay that's open stays open, though it can stutter while a log is read.
 
+## Using RomTrace with an AI agent
+
+`RomTrace.Mcp` lets an AI agent you already use, like Claude, work with your logs and ROMs: ask
+it what's in a log, or to take 1 degree of timing out of some cells. It's in each
+[release package](#release-packages). The agent's app starts it, through MCP (the Model Context
+Protocol, the common way agents use programs). RomTrace itself doesn't have to be running, and
+nothing is opened to the network.
+
+**What the agent can do:**
+
+- List and analyze the logs in your log folder, and read values from them.
+- Open ROMs in the folders you name with `--rom-folder`, and their subfolders, and read their tables.
+- Change table cells and axes, or a range of them, only in memory, up to 500 at once. Each change
+  shows the old and new values. No change can take a value past the definition's min or max, even
+  with **Ignore the definition's min and max** on. That goes for other tables in the same bytes of
+  the ROM too: if one would go past its limits, the change is refused. A value the ROM already had
+  past a limit can stay or move back, and is marked in the list of changes. Where the definition
+  gives no limits, the agent is told so. A change is also refused if it would change a switch or a
+  checksum table in the same bytes, or turn a value into something that isn't a number.
+- Save a changed ROM, only if you start it with `--allow-save`. It's always a new file beside the
+  original, with the checksums fixed as **Save as...** does, and a text file listing every
+  change (`<name>.changes.txt`). A ROM whose checksums were wrong when it was opened isn't saved.
+
+Agent apps can't take very long answers, so the agent gets big tables, logs and lists of changes
+a part at a time.
+
+**What it can't do:** reach the car or a cable, flash anything, write over a file, or open a ROM
+in any other folder. It can read switches and checksum tables but not change them.
+
+An agent can be wrong, and a wrong value can damage an engine. When its app asks whether it may
+use `change_table` or `save_rom`, read what it wants to do, and don't pick **Always allow**: then
+you wouldn't be asked again. Read the list of changes too, and open the new ROM in RomTrace to
+check it. **Don't flash it yet:** saving has only been tested on a made-up ROM so far.
+
+**What the agent reads is sent to the company that runs it** (Anthropic, for Claude):
+
+- log values and column names
+- ROM values, the ROM's ID and the car it's for
+- the definitions' text, like table names and descriptions, and their file names
+- file names and full paths, of ROMs and of the folders in Settings, which can have a customer's
+  name in them
+
+If you work on customers' cars, check that's allowed first.
+
+### Options
+
+| Option | What it does |
+|--------|--------------|
+| `--rom-folder <full path>` | Lets the agent open the ROMs in this folder and its subfolders. Give it once for each folder. Without it, the agent can't open any ROM. |
+| `--allow-save` | Lets the agent save a changed ROM as a new file. Off by default: leave it out, and the agent can't write any file. |
+
+The log folder and the ECU definitions folder are the ones in RomTrace's [Settings](#settings).
+The paths below are examples: use the folder you unpacked RomTrace to, and your own ROM folder.
+On macOS and Linux the program is `RomTrace.Mcp`, without `.exe`.
+
+### Claude Desktop
+
+1. In Claude Desktop's settings, open **Developer** and click **Edit Config**. It shows you a file
+   called `claude_desktop_config.json`. Open it in a text editor.
+2. Add RomTrace to it. Each `\` in a path is written twice. If the file has an `mcpServers`
+   part already, add only the `romtrace` part to that.
+
+   ```json
+   {
+     "mcpServers": {
+       "romtrace": {
+         "command": "C:\\RomTrace\\RomTrace.Mcp.exe",
+         "args": [ "--rom-folder", "D:\\ROMs\\My car" ]
+       }
+     }
+   }
+   ```
+
+   To let it save ROMs too, add `"--allow-save"` to the end of `args`, after a comma.
+3. Save the file, quit Claude Desktop fully and start it again.
+4. Ask it something like "List my RomTrace logs". It asks you before it uses a tool: read what it
+   wants to do, and don't pick **Always allow** for `change_table` or `save_rom`.
+
+### Claude Code
+
+In a terminal (on Windows, use Command Prompt: PowerShell can leave out the `--`):
+
+```
+claude mcp add --scope user romtrace -- "C:\RomTrace\RomTrace.Mcp.exe" --rom-folder "D:\ROMs\My car"
+```
+
+`--scope user` makes it work in whichever folder you start Claude Code. `/mcp` in Claude Code
+shows whether it started.
+
+To let it save ROMs too, take it out first, then add it again with `--allow-save` at the end:
+
+```
+claude mcp remove --scope user romtrace
+claude mcp add --scope user romtrace -- "C:\RomTrace\RomTrace.Mcp.exe" --rom-folder "D:\ROMs\My car" --allow-save
+```
+
+### Another agent app
+
+Any app that can start a local MCP server over standard input and output (stdio) will do. Its
+settings ask for:
+
+- the command: `C:\RomTrace\RomTrace.Mcp.exe`
+- the arguments, each on its own: `--rom-folder`, `D:\ROMs\My car`, and `--allow-save` if it may save
+
+If it doesn't start, the app's log for the server says why.
+
 ## File windows
 
 Opening and saving a ROM, and **Browse...** for folders, use the computer's own windows:
@@ -630,7 +737,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs and ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`. It can't reach the car: it uses no cable project. Uses Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
+| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, with made-up logs, ROMs and settings, and no agent. |
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
@@ -807,6 +914,22 @@ list, never by file name.
 | `LogAnalyzer.cs`            | Finds the pulls, knocks and boost spikes in a whole log.             |
 | `LogColumnRoles.cs`         | Works out which column of a log is engine speed, boost and so on.    |
 | `LoggedRun.cs`              | One log, read: each row's time and values.                           |
+
+## Where to look in RomTrace.Mcp
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
+| `Program.cs`                | Reads the options and starts the server. **Read this one first.**    |
+| `StartOptions.cs`           | The options it's started with.                                       |
+| `Protocol/`                 | Reads the agent's messages, runs the tool asked for, and answers. Knows nothing of logs or ROMs. |
+| `Tools/LogTools.cs`         | The tools for logs.                                                  |
+| `Tools/RomTools.cs`         | The tools that find, open and read ROMs.                             |
+| `Tools/RomChangeTools.cs`   | The tools that change a ROM in memory, list the changes and close it. |
+| `Tools/RomSaveTool.cs`      | The tool that saves a ROM: the only one that writes files.           |
+| `AllowedFolders.cs`         | Says which paths the agent may use.                                  |
+| `RomDrafts.cs`              | The ROMs that are open, with their changes.                          |
+| `SharedValues.cs`           | Finds other tables in the same bytes as a change, and any that mean it must be refused. |
+| `ChangeList.cs`             | Every change in a ROM, for the answer and the text file.             |
 
 ## How the page and RomTrace talk
 

@@ -56,6 +56,30 @@ public sealed class LogToolsTests : IDisposable
     }
 
     [Fact]
+    public void ReadLog_AFullAnswer_IsntTooLongForAnAgentApp()
+    {
+        // 200 columns, of which it gives 12 and names the rest, and every number is a long one.
+        var lines = new List<string> { "Time,Elapsed (ms)" };
+        for (int column = 1; column <= 200; column++)
+        {
+            lines[0] += $",Made-Up Value With A Long Name {column} (degrees)";
+        }
+        string values = string.Concat(Enumerable.Repeat(",-0.00001234567", 200));
+        for (int row = 0; row < 250; row++)
+        {
+            lines.Add($"a,{10_000_000 + row * 100}{values}");
+        }
+        File.WriteAllLines(Path.Combine(_folders.Logs, "wide.csv"), lines);
+
+        JsonElement answer = _agent.Ask("read_log", new { log = "wide.csv", maxRows = 250 });
+
+        Assert.Equal(250, answer.GetProperty("rows").GetArrayLength());
+        Assert.Equal(13, answer.GetProperty("rows")[0].GetArrayLength());
+        Assert.Equal(188, answer.GetProperty("columnsNotGiven").GetArrayLength());
+        Assert.InRange(answer.GetRawText().Length, 1, 60_000);
+    }
+
+    [Fact]
     public void AMissingLogFolder_IsSaid()
     {
         _folders.WriteSettings(Path.Combine(_folders.Logs, "gone"));
@@ -232,7 +256,7 @@ public sealed class LogToolsTests : IDisposable
 
         Assert.Equal("\"log\" is needed.", _agent.AskAndFail("read_log"));
         Assert.Equal("\"log\" must be text.", _agent.AskAndFail("read_log", new { log = 5 }));
-        Assert.Contains("from 1 to 300", _agent.AskAndFail("read_log", new { log = "pull.csv", maxRows = 301 }));
+        Assert.Contains("from 1 to 250", _agent.AskAndFail("read_log", new { log = "pull.csv", maxRows = 251 }));
         Assert.Contains("must be a list of text", _agent.AskAndFail("read_log", new { log = "pull.csv", columns = "Engine Speed" }));
         Assert.Contains("5900 ms", _agent.AskAndFail("read_log", new { log = "pull.csv", fromMs = 6000 }));
         Assert.Contains("Battery Voltage (V)", _agent.AskAndFail("read_log", new { log = "pull.csv", columns = new[] { "Oil" } }));

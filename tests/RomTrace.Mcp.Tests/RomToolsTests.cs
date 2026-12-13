@@ -94,8 +94,7 @@ public sealed class RomToolsTests : IDisposable
     [Fact]
     public void OpenRom_OfA16BitEcu_SaysItsChecksumsArentChecked()
     {
-        string definitions = Path.Combine(_folders.Definitions, "made-up.json");
-        File.WriteAllText(definitions, File.ReadAllText(definitions).Replace("SH7058", "68HC16Y5"));
+        _folders.MakeDefinitions16Bit();
 
         JsonElement answer = _agent.Ask("open_rom", new { path = _folders.WriteRom("a.bin") });
 
@@ -192,6 +191,17 @@ public sealed class RomToolsTests : IDisposable
     }
 
     [Fact]
+    public void ARomInSeveralDefinitionFiles_IsWarnedOf()
+    {
+        File.Copy(Path.Combine(_folders.Definitions, "made-up.json"), Path.Combine(_folders.Definitions, "made-up 2.json"));
+
+        JsonElement answer = _agent.Ask("open_rom", new { path = _folders.WriteRom("a.bin") });
+
+        Assert.Equal(1, answer.GetProperty("alsoInDefinitions").GetArrayLength());
+        Assert.Contains("1 other definition file has this ROM too", answer.GetProperty("warnings")[0].GetString());
+    }
+
+    [Fact]
     public void ABrokenDefinitionFile_IsNamed_WithWhatsWrong()
     {
         File.WriteAllText(Path.Combine(_folders.Definitions, "broken.json"), """{ "formatVersion": 999, "roms": [] }""");
@@ -261,13 +271,13 @@ public sealed class RomToolsTests : IDisposable
     }
 
     [Fact]
-    public void ReadTable_OfOver2000Cells_NeedsARange()
+    public void ReadTable_OfOver1500Cells_NeedsARange()
     {
         Assert.Contains("2500 cells", WithRomOpen().AskAndFail("read_table", new { romId = "rom-1", table = "Big Map" }));
 
-        JsonElement part = WithRomOpen().Ask("read_table", new { romId = "rom-1", table = "Big Map", range = new { fromY = 11 } });
-        Assert.Equal(40, part.GetProperty("rows").GetArrayLength());
-        Assert.Equal(10, part.GetProperty("rows")[0][0].GetDouble());
+        JsonElement part = WithRomOpen().Ask("read_table", new { romId = "rom-1", table = "Big Map", range = new { fromY = 21 } });
+        Assert.Equal(30, part.GetProperty("rows").GetArrayLength());
+        Assert.Equal(20, part.GetProperty("rows")[0][0].GetDouble());
     }
 
     [Fact]
@@ -308,8 +318,7 @@ public sealed class RomToolsTests : IDisposable
     [Fact]
     public void TwoTablesWithOneName_AreSaid()
     {
-        string definitions = Path.Combine(_folders.Definitions, "made-up.json");
-        File.WriteAllText(definitions, File.ReadAllText(definitions).Replace("\"Sample Timing Trim\"", "\"Sample Timing \""));
+        _folders.ChangeDefinitions("\"Sample Timing Trim\"", "\"Sample Timing \"");
 
         JsonElement table = WithRomOpen().Ask("read_table", new { romId = "rom-1", table = "Sample Timing" });
 

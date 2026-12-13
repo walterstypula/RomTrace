@@ -13,9 +13,13 @@ public sealed class LogTools
 {
     private const int LogsAtOnce = 100;
     private const int MostEvents = 200;
-    private const int MostRows = 300;
-    private const int RowsIfNotSaid = 100;
+
+    // With both at their most, an answer is about 60 KB. Agent apps cut off or refuse one much
+    // longer.
+    private const int MostRows = 250;
     private const int MostColumns = 12;
+
+    private const int RowsIfNotSaid = 100;
 
     private const string WhoseCar = "A log doesn't say which car it's from. Ask the user before using it with a ROM.";
 
