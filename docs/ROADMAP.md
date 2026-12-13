@@ -23,11 +23,59 @@ Each entry looks like this:
 file formats, threads, and risks.
 ```
 
+## Status
+
+One row for each entry below, what's next first. Change the row whenever an entry moves.
+
+- **In progress**: being built now.
+- **Waiting for the user**: only the user can do the next step, as the last column says.
+- **Later**: an idea, not started.
+- **Done**: built, tested and committed. Anything in the last column is still worth doing.
+
+| Item | Status | Date | What's left |
+|------|--------|------|-------------|
+| [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
+| [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
+| [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
+| [Knock that didn't happen when two devices' values are the same](#knock-that-didnt-happen-when-two-devices-values-are-the-same) | Later | | A rare case, live only |
+| [Open more than 12 tables](#open-more-than-12-tables) | Done | 2026-12-13 | Try it in the real app |
+| [Switch to an open table from the keyboard](#switch-to-an-open-table-from-the-keyboard) | Done | 2026-12-13 | Try it in the real app |
+| [Say when typing a value makes no difference](#say-when-typing-a-value-makes-no-difference) | Done | 2026-12-13 | Try it in the real app |
+| [Open tables' tabs: wrapped, and all one size](#open-tables-tabs-wrapped-and-all-one-size) | Done | 2026-12-13 | |
+| [Say which table an undo changed](#say-which-table-an-undo-changed) | Done | 2026-12-13 | |
+| [Two logged values with one name and units, as knock values](#two-logged-values-with-one-name-and-units-as-knock-values) | Done | 2026-12-13 | The live case above |
+| [Several tables open at once, in tabs](#several-tables-open-at-once-in-tabs) | Done | 2026-12-12 | Try it in the real app |
+| [Small gaps in saying why a table can't follow the car](#small-gaps-in-saying-why-a-table-cant-follow-the-car) | Done | 2026-12-12 | Try it in the real app |
+| [Say why a table can't follow the car, on the table itself](#say-why-a-table-cant-follow-the-car-on-the-table-itself) | Done | 2026-12-12 | Try it in the real app |
+| [Two small gaps in following the car](#two-small-gaps-in-following-the-car) | Done | 2026-12-12 | |
+| [A setting to ignore a definition's limits when they're clearly wrong](#a-setting-to-ignore-a-definitions-limits-when-theyre-clearly-wrong) | Done | 2026-12-12 | Try it in the real app |
+| [Find the checksum table in the ROM itself when an EcuFlash definition gives none](#find-the-checksum-table-in-the-rom-itself-when-an-ecuflash-definition-gives-none) | Done | 2026-12-12 | |
+| [Open EcuFlash and RomRaider definitions directly](#open-ecuflash-and-romraider-definitions-directly) | Done | 2026-12-12 | |
+| [Check saving against real ROMs](#check-saving-against-real-roms) | Done | 2026-12-12 | "Finish checking" above |
+| [Log files: never overwrite, always close](#log-files-never-overwrite-always-close) | Done | 2026-12-10 | |
+| [Simplifications from a fresh architecture review](#simplifications-from-a-fresh-architecture-review) | Done | 2026-12-10 | Try the typed-value boxes in the real app |
+| [Compare and copy combined tables](#compare-and-copy-combined-tables) | Done | 2026-12-10 | Try it in the real app |
+| [Combine tables to see them work together](#combine-tables-to-see-them-work-together) | Done | 2026-12-10 | |
+| [The Analyze page](#the-analyze-page) | Done | 2026-11-15 | |
+| [ROM editing](#rom-editing) | Done | 2026-10-30 | |
+
 ## In progress
 
-(Nothing.)
+Nothing.
 
 ## Planned
+
+### Finish checking saving against real ROMs
+
+**The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
+user.
+
+**Done means.**
+- A table changed in RomRaider and saved, with a `.change.json` beside it, matches RomTrace's
+  save of the same change byte for byte.
+- A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
+  is wrong; and what RomTrace says about its checksums is true.
+- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
 
 ### Try the file windows on a real Mac and a real Linux desktop
 
@@ -57,23 +105,83 @@ from the one the user has.
    you have) and one Linux desktop, Ubuntu with GNOME being the most common.
    **Answer:** One Mac, whichever the user has, and Ubuntu with GNOME.
 
+### Try the finished pages in the real app
+
+**The problem.** The page has no automated tests. These were read through, or tried on a copy of
+the page, but not in RomTrace itself with the simulator or a car.
+
+**Done means.** Each of these has been tried, and anything that doesn't work becomes a fix:
+- Several tables open in tabs: going back to a tab, closing, more than 12, loading the page again.
+- Switching to an open table from the keyboard.
+- The note saying why a table can't follow the car, live and in a replay.
+- Comparing a combined table with another ROM's, and copying from it.
+- The typed-value boxes above a combined table, and the note when one makes no difference.
+- The Settings window's fifth tab in a narrow window.
+
 ## Later
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### Finish checking saving against real ROMs
+### Knock that didn't happen when two devices' values are the same
 
-**The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
-user.
+**The problem.** Live, two devices can each give a knock value with the same name and units.
+Unticking the first while logging can then show one knock that didn't happen.
 
 **Done means.**
-- A table changed in RomRaider and saved, with a `.change.json` beside it, matches RomTrace's
-  save of the same change byte for byte.
-- A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
-  is wrong; and what RomTrace says about its checksums is true.
-- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
+- Unticking or ticking one of them while logging never marks a knock by itself.
 
 ## Done
+
+### Open more than 12 tables
+
+Done 2026-12-13.
+
+**The problem.** Only 12 tables could be open at once, and opening one more was refused. Someone
+working through many tables had to close some first.
+
+**Done means.**
+- Any number of tables can be open. After four rows (two in a narrow window) the tabs scroll.
+- Saving a new combined table always opens it.
+
+### Switch to an open table from the keyboard
+
+Done 2026-12-13.
+
+**The problem.** Going to another open table means the mouse, or Tab to the tabs and the arrows
+along them. With many open, someone changing values with the keyboard wants to get to
+another table without their hands leaving it.
+
+**Done means.**
+- On the ROM page with a table open, **Ctrl+P** opens a small window listing the open tables, with
+  a search box that has the keyboard. It works from the table and from the boxes around it.
+- Typing filters the list by name. The up and down arrows move along it, round from one end to
+  the other. Enter brings the marked table to the front; a click on one does too.
+- It starts on the table that was in front before this one, so Ctrl+P then Enter goes back and
+  forth between two tables.
+- After picking one, the keyboard is in its cells, so the arrows and typing work at once. A switch
+  has no cells, so there it's on the table's tab: an arrow pressed by habit can't change the switch.
+  Escape closes the window, with the keyboard back where it was.
+- Nothing matching says so. Changed tables have the same dot as on their tabs.
+- With no table open, on another page or with another window open, Ctrl+P is the browser's own.
+
+**Left out.** Opening a table that isn't open yet, or closing one, from this window; choosing
+another key.
+
+### Say when typing a value makes no difference
+
+Done 2026-12-13.
+
+Changing a typed value (like a temperature) above a combined table can change nothing, when the
+part it looks up has the same values all the way along. That looked broken. Now the line saying
+what the table is shown at also says the value makes no difference to it, and why.
+
+### Open tables' tabs: wrapped, and all one size
+
+Done 2026-12-13.
+
+With many tables open, their tabs go on to more rows instead of scrolling sideways. They're all
+one size, as large as they can be until two rows are full, then narrower. "Several tables open
+at once, in tabs" below has the details.
 
 ### Say which table an undo changed
 
@@ -128,12 +236,12 @@ about which ROM a tab belongs to.
   user cancels, or the new ROM can't be opened, the tabs stay.
 - The tabs are all the same width. They stay at their largest until two rows are full, then narrow
   to keep to two rows, down to a smallest size. While the mouse is closing them they keep their
-  widths until it leaves the tabs, so several can be closed without moving it.
+  widths until half a second after the last close, or until it leaves the tabs, so several can be
+  closed without moving it.
 - Many tabs or a narrow window: at their smallest, the tabs wrap on to more rows (at first the row
   scrolled sideways). After four rows (two in a narrow window) they scroll, and the front tab is
   always scrolled into view. A tab's name is shortened with the full name shown on hover.
-- At most 12 tabs. Opening a 13th says so in plain words and opens nothing; the user closes
-  one first.
+- Any number of tabs (at first 12 at most).
 - After a page reload or a dropped connection the tabs come back, with the same one in front,
   as the open table does today. Only the scroll position, picked cells, graphs on or off, and
   a typed value not yet applied are lost.
@@ -177,13 +285,12 @@ clear. Every tab was in front once, so closing the front one always finds the on
   Bringing a tab forward builds its table afresh, so it always shows the ROM as it is.
 
 *Rules in `RomSession`* (all under its one-command-at-a-time lock, as now):
-- 13th tab: if the table is already open, bring it forward; if there's no such table, the error
-  is as today; else refuse, saying to close one first, and change nothing.
+- Opening a table that is already open brings it forward; if there's no such table, the error
+  is as today.
 - Opening a ROM clears the tabs where `_openTable` is cleared now, so only when it worked. A
   changed definition only counts when a ROM is opened, so needs nothing more.
 - If the front table can't be built, close its tab, say why, and try the next one in front.
-- Combined tables: saving a new one opens it. With 12 open it's still saved, and the status
-  says why it wasn't opened. Renaming one renames its tab in place and brings it forward; if
+- Combined tables: saving a new one opens it. Renaming one renames its tab in place and brings it forward; if
   the new name has a tab already, the old tab goes. Removing one, or a change that leaves
   others unable to be worked out, closes their tabs, in front or behind, and the status names
   each one (except the one just removed).
@@ -1074,7 +1181,7 @@ which is fine); `ShowBusy` already says "Opening...". Later opens read only the 
 ### Check saving against real ROMs
 
 Done 2026-12-12 (started 2026-12-07), as far as it can be done without the user's own
-RomRaider saves and a flashing tool. What's left is in the Later section ("Finish checking
+RomRaider saves and a flashing tool. What's left is in the Planned section ("Finish checking
 saving against real ROMs").
 
 **Results (counts only).**
