@@ -126,8 +126,9 @@ about which ROM a tab belongs to.
   Compare and Replay stay one setting for the whole ROM editor, not per tab.
 - Opening another ROM closes all the tabs, after the usual "unsaved changes" question. If the
   user cancels, or the new ROM can't be opened, the tabs stay.
-- Many tabs or a narrow window: the row scrolls sideways, the front tab is always scrolled
-  into view, and a tab's name is shortened with the full name shown on hover.
+- Many tabs or a narrow window: the tabs wrap on to more rows (at first the row scrolled
+  sideways). After four rows (two in a narrow window) they scroll, and the front tab is always
+  scrolled into view. A tab's name is shortened with the full name shown on hover.
 - At most 12 tabs. Opening a 13th says so in plain words and opens nothing; the user closes
   one first.
 - After a page reload or a dropped connection the tabs come back, with the same one in front,
@@ -227,7 +228,7 @@ with no tabs) and the places, by ROM number and name.
 - Keyboard: `role="tablist"` holding `role="tab"` buttons with `aria-selected`; the table is the
   `tabpanel`. Left, Right, Home and End move the focus, Enter or Space brings forward, Delete
   closes. The close button is beside the tab, not inside it, labelled "Close" and the name.
-  Leave Ctrl+Tab and Ctrl+W to the browser. Redraw the row only when it changes, to keep the
+  Leave Ctrl+Tab and Ctrl+W to the browser. Redraw the tabs only when they change, to keep the
   focus, and scroll the front tab into view only when it's a different one.
 
 *Tests.* `OpenTables`: order, no doubles, closing in front and behind, rename, the limit.

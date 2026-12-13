@@ -1,4 +1,4 @@
-// The row of tabs above the ROM table, one for each open table, and the user's place in each:
+// The tabs above the ROM table, one for each open table, and the user's place in each:
 // where it was scrolled to, the picked cells, graphs on or off, and a value typed but not applied.
 //
 // RomTrace keeps the list of open tables, so every page shows the same tabs, with the same one
@@ -32,7 +32,7 @@ export function renderTabs(state) {
   openTables = state.openTables;
   frontTable = state.openTable;
 
-  // Only made again when they differ, so the keyboard's place in the row is kept.
+  // Only made again when they differ, so the keyboard's place in the tabs is kept.
   if (!sameTabs) makeTabs();
   $("openTableTabs").hidden = openTables.length === 0;
   markTabs(state.tables);
@@ -69,7 +69,7 @@ function forgetClosedTables(state) {
   }
 }
 
-// ---- The row ----
+// ---- The tabs ----
 
 // Each sends the ROM's number, so it's refused if another ROM has been opened since. The tab in
 // front is sent too: another tab clicked just before may not have come to the front yet.
@@ -84,12 +84,12 @@ function closeTab(name) {
 // Makes the tabs afresh. If the keyboard was on one, it goes back to the same table's tab, or
 // to the one in front if that has gone.
 function makeTabs() {
-  const row = $("openTableTabs");
+  const tabList = $("openTableTabs");
   const focused = focusedTab();
   const wasOnClose = focused !== null && document.activeElement === focused.closeButton;
 
   tabs = openTables.map(makeTab);
-  row.replaceChildren(...tabs.map(tab => tab.box));
+  tabList.replaceChildren(...tabs.map(tab => tab.box));
 
   if (focused === null) return;
   if (tabs.length === 0) {
@@ -189,7 +189,7 @@ function focusedTab() {
 }
 
 // The Tab key stops at one tab and its close button, not at all of them: the arrow keys go
-// along the row.
+// along the tabs.
 function setTabStop(stop) {
   for (const tab of tabs) {
     const index = tab === stop ? 0 : -1;
@@ -198,17 +198,18 @@ function setTabStop(stop) {
   }
 }
 
-// Scrolls the row, and only the row, so the whole tab in front can be seen.
+// Scrolls the tabs, and only the tabs, so the one in front can be seen. They only scroll when
+// there are too many rows of them.
 function scrollToFrontTab() {
   const front = tabOf(frontTable);
   if (front === null) return;
-  const row = $("openTableTabs");
-  const rowEdge = row.getBoundingClientRect();
+  const tabList = $("openTableTabs");
+  const listEdge = tabList.getBoundingClientRect();
   const tabEdge = front.box.getBoundingClientRect();
-  if (tabEdge.left < rowEdge.left) {
-    row.scrollLeft -= rowEdge.left - tabEdge.left;
-  } else if (tabEdge.right > rowEdge.right) {
-    row.scrollLeft += tabEdge.right - rowEdge.right;
+  if (tabEdge.top < listEdge.top) {
+    tabList.scrollTop -= listEdge.top - tabEdge.top;
+  } else if (tabEdge.bottom > listEdge.bottom) {
+    tabList.scrollTop += tabEdge.bottom - listEdge.bottom;
   }
 }
 
@@ -236,14 +237,14 @@ function onKeyDown(event) {
 }
 
 export function setUpTabs() {
-  const row = $("openTableTabs");
-  row.addEventListener("keydown", onKeyDown);
-  row.addEventListener("focusin", () => setTabStop(focusedTab()));
-  // Coming back to the row later starts at the tab in front.
-  row.addEventListener("focusout", event => {
-    if (!row.contains(event.relatedTarget)) setTabStop(tabOf(frontTable));
+  const tabList = $("openTableTabs");
+  tabList.addEventListener("keydown", onKeyDown);
+  tabList.addEventListener("focusin", () => setTabStop(focusedTab()));
+  // Coming back to the tabs later starts at the tab in front.
+  tabList.addEventListener("focusout", event => {
+    if (!tabList.contains(event.relatedTarget)) setTabStop(tabOf(frontTable));
   });
   // A narrower window can leave the tab in front out of sight, and nothing can be scrolled
   // while another page is showing.
-  new ResizeObserver(scrollToFrontTab).observe(row);
+  new ResizeObserver(scrollToFrontTab).observe(tabList);
 }

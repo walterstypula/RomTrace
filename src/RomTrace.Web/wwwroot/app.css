@@ -979,15 +979,17 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 
 #romTablePane { min-width: 0; }
 
-/* The open tables' tabs, in one row that scrolls sideways when there are many. */
+/* The open tables' tabs. Those that don't fit in one row go on to the next. After four rows they
+   scroll, so in a small window the table still has room. */
 #openTableTabs {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 8px;
   padding: 2px; /* room for the focus outline, which the scrolling would cut off */
-  overflow-x: auto;
-  overflow-y: hidden;
+  max-height: 144px; /* four rows of 32px, the gaps between them and the padding */
+  overflow-y: auto;
   scrollbar-width: thin;
 }
 .open-table-tab {
@@ -1008,9 +1010,10 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
   white-space: nowrap;
   font-size: 13px;
 }
-.open-table-tab.front .open-table-name { font-weight: 600; }
-/* The same dot as in the list, for changes not saved yet. */
-.open-table-tab.modified .open-table-name::before { content: "●"; margin-right: 6px; color: var(--changed); }
+/* The same dot as in the list, for changes not saved yet. Every tab has room for it, and the tab in
+   front isn't bold: a tab that got wider could move on to the next row, and the table with it. */
+.open-table-name::before { content: "●"; margin-right: 6px; color: var(--changed); visibility: hidden; }
+.open-table-tab.modified .open-table-name::before { visibility: visible; }
 .open-table-close { min-width: 28px; padding: 0 6px; }
 .open-table-tab button:hover:not(:disabled) { background: var(--panel-alt); }
 
@@ -1403,7 +1406,9 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   #livePane { flex: 1 1 0; }
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
-  /* Shorter names, so more than one tab fits across. */
+  /* Two rows of tabs, not four, to leave the table its room. */
+  #openTableTabs { max-height: 72px; }
+  /* Shorter names, so more tabs fit in a row. */
   .open-table-name { max-width: 10em; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
