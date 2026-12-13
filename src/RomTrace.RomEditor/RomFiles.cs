@@ -4,7 +4,7 @@ namespace RomTrace.RomEditor;
 /// The rules for ROM files: reading one, the paths the user types, where to save, and what a
 /// ROM is called. None of it changes what the ROM tab shows; the caller does that.
 /// </summary>
-internal static class RomFiles
+public static class RomFiles
 {
     /// <summary>
     /// The biggest file that's read, in bytes. ROMs are 1 MB or so: a much bigger file is the

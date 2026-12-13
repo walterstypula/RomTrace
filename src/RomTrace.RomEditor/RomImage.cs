@@ -1,3 +1,5 @@
+using RomTrace.Profiles;
+
 namespace RomTrace.RomEditor;
 
 /// <summary>
@@ -258,41 +260,11 @@ public abstract class RomImage
             throw new InvalidDataException($"The checksums were still wrong after fixing them, so the ROM wasn't saved. {report.Text}");
         }
 
-        // CreateNew throws if the file is already there, so a file it makes is always a new one.
-        var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-        try
+        // This is the file that gets flashed to the car, so a short one must never be left under
+        // its name, even by a power cut, and no other file may be lost to it.
+        if (!SafeFile.WriteNewBytes(path, bytes, "ROM"))
         {
-            using (file)
-            {
-                file.Write(bytes);
-                // This is the file that gets flashed to the car. Make sure it's on the disk, not
-                // just in memory, before saying it's saved: a power cut could otherwise leave a
-                // short file.
-                file.Flush(flushToDisk: true);
-            }
-
-            // Check it's all there: a short file must never look like a good ROM.
-            long written = new FileInfo(path).Length;
-            if (written != bytes.Length)
-            {
-                throw new IOException($"Only {written} of the ROM's {bytes.Length} bytes were saved.");
-            }
-        }
-        catch
-        {
-            // A half-written file (the disk was full, say) would look like a saved ROM, and
-            // stop the user saving again with the same name. It's the new file made just above,
-            // so deleting it can't lose anything.
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Something else has it open, say. The error the user needs to see is the
-                // one from writing, below, not this one.
-            }
-            throw;
+            throw new IOException($"The file '{Path.GetFullPath(path)}' already exists.");
         }
 
         _original = bytes;

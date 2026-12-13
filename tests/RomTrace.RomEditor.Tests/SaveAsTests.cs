@@ -212,10 +212,55 @@ public sealed class SaveAsTests : IDisposable
         RomImage rom = _testRom.Open();
         ValueEditor.Set(rom, rom.FindTable("Sample Timing")!.Cells!, [0], 3);
 
-        Assert.Throws<IOException>(() => rom.SaveAs(path));
+        IOException error = Assert.Throws<IOException>(() => rom.SaveAs(path));
 
+        Assert.Equal($"The file '{path}' already exists.", error.Message);
         Assert.Equal([1, 2, 3], File.ReadAllBytes(path));
         Assert.True(rom.HasUnsavedChanges);
         Assert.True(rom.CanUndo);
+    }
+
+    [Fact]
+    public void SavingThatFails_NamesTheFileAskedFor_AndChangesNothing()
+    {
+        string path = Path.Combine(_testRom.Folder, "gone", "tuned.bin");
+        RomImage rom = _testRom.Open();
+        ValueEditor.Set(rom, rom.FindTable("Sample Timing")!.Cells!, [0], 3);
+
+        var error = Assert.Throws<DirectoryNotFoundException>(() => rom.SaveAs(path));
+
+        Assert.Equal($"Could not find a part of the path '{path}'.", error.Message);
+        Assert.True(rom.HasUnsavedChanges);
+        Assert.True(rom.CanUndo);
+        Assert.Equal("test.bin", rom.FileName);
+    }
+
+    [Fact]
+    public async Task ASavedRom_NeverHasItsNameBeforeItsAllThere()
+    {
+        // A long ROM, so that writing it takes a while, saved while another thread keeps looking.
+        var bytes = new byte[8 * 1024 * 1024];
+        var rom = new SixteenBitRom("long.bin", bytes, []);
+        string path = Path.Combine(_testRom.Folder, "copy.bin");
+        using var lookingStarted = new ManualResetEventSlim();
+
+        Task<long> firstLengthSeen = Task.Run(() =>
+        {
+            lookingStarted.Set();
+            DateTime giveUp = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < giveUp)
+            {
+                var file = new FileInfo(path);
+                if (file.Exists)
+                {
+                    return file.Length;
+                }
+            }
+            return -1;
+        });
+        lookingStarted.Wait();
+        rom.SaveAs(path);
+
+        Assert.Equal(bytes.Length, await firstLengthSeen);
     }
 }

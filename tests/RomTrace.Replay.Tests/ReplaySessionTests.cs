@@ -119,7 +119,7 @@ public sealed class ReplaySessionTests : IDisposable
         // Only its size matters here, so it's nothing but zeros.
         using (var file = File.Create(Path.Combine(_folder, "huge.csv")))
         {
-            file.SetLength(ReplaySession.MaxLogBytes + 1);
+            file.SetLength(LogFolder.MaxLogBytes + 1);
         }
         await _session.RunAsync(new ReplayCommand("replay.refresh"));
 
@@ -159,7 +159,7 @@ public sealed class ReplaySessionTests : IDisposable
         // A file just over the limit. Its contents don't matter: it's refused by its size.
         using (var big = new FileStream(Path.Combine(_folder, "big.csv"), FileMode.Create))
         {
-            big.SetLength(ReplaySession.MaxLogBytes + 1);
+            big.SetLength(LogFolder.MaxLogBytes + 1);
         }
 
         await _session.RunAsync(new ReplayCommand("replay.open", Files: ["big.csv"]));
@@ -246,7 +246,7 @@ public sealed class ReplaySessionTests : IDisposable
     {
         using (var big = new FileStream(Path.Combine(_folder, "big.csv"), FileMode.Create))
         {
-            big.SetLength(ReplaySession.MaxLogBytes + 1);
+            big.SetLength(LogFolder.MaxLogBytes + 1);
         }
 
         await _session.RunAsync(new ReplayCommand("replay.analyze", File: "big.csv"));

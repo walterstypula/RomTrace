@@ -275,8 +275,9 @@ it on.
    changes.
 
 Nothing is overwritten even if RomTrace, or another copy of this program, saves at the same
-moment, as the file gets its name only if that's still free. RomTrace reads a ROM whole and
-doesn't hold it, so both can have the same one open.
+moment, as the file gets its name only if that's still free. (On macOS and Linux .NET
+looks and then renames, so a tiny gap is left there.) RomTrace reads a ROM whole and doesn't hold
+it, so both can have the same one open.
 
 **16-bit, 32-bit and checksums.**
 

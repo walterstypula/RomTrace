@@ -633,7 +633,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
-| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, the combined tables and definitions saved as JSON use too. |
+| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
@@ -799,6 +799,7 @@ list, never by file name.
 |-----------------------------|----------------------------------------------------------------------|
 | `ReplaySession.cs`          | Everything replaying does, without the UI. **Read this one first.**  |
 | `ReplayMessages.cs`         | The replay's commands, and the messages it sends back.               |
+| `LogFolder.cs`              | The log folder: lists its logs, and reads one by its name, up to 10 MB at once. |
 | `CsvLogReader.cs`           | Reads a CSV log, and finds which parameter each column is.           |
 | `Replayer.cs`               | Plays a log: play, pause, speed and seek, with no clock of its own.  |
 | `LogAnalyzer.cs`            | Finds the pulls, knocks and boost spikes in a whole log.             |

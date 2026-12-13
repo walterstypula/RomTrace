@@ -22,19 +22,13 @@ public sealed class ReplaySession : IDisposable
 {
     private static readonly TimeSpan TickTime = TimeSpan.FromMilliseconds(100);
 
-    // The most log to open at once, in bytes of CSV: about 45 minutes of a busy log. Every value
-    // is kept in memory while replaying, roughly ten times what it takes in the file, and
-    // RomTrace shares its memory with the live logging, which mustn't run short. (While new
-    // logs are read, the ones open before stay in memory too, in case the new ones fail.)
-    internal const long MaxLogBytes = 10 * 1024 * 1024;
-
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Func<string> _logFolder;
+    private readonly LogFolder _logFolder;
     private readonly Func<string?> _definitionsPath;
     private readonly Func<KnockSettings> _knockSettings;
     private readonly ILogger _logger;
 
-    private List<LogFolderEntry> _logFiles = [];
+    private IReadOnlyList<LogFolderEntry> _logFiles = [];
     private List<LoggedRun> _open = [];
     private Replayer? _replayer;            // null when no log is open
     private string _status = "Pick logs to replay.";
@@ -50,7 +44,7 @@ public sealed class ReplaySession : IDisposable
     /// <param name="knockSettings">which values say the ECU heard knock, asked each time a log is analyzed; the defaults if not given</param>
     public ReplaySession(Func<string> logFolder, Func<string?> definitionsPath, ILoggerFactory? loggerFactory = null, Func<KnockSettings>? knockSettings = null)
     {
-        _logFolder = logFolder;
+        _logFolder = new LogFolder(logFolder);
         _definitionsPath = definitionsPath;
         _knockSettings = knockSettings ?? (() => new KnockSettings());
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ReplaySession>();
@@ -174,66 +168,12 @@ public sealed class ReplaySession : IDisposable
     {
         try
         {
-            string folder = _logFolder();
-            if (!Directory.Exists(folder))
-            {
-                _logFiles = [];
-                return;
-            }
-
-            List<LogFolderEntry> listedBefore = _logFiles;
-            _logFiles = new DirectoryInfo(folder)
-                .GetFiles("*.csv")
-                .OrderByDescending(file => file.LastWriteTimeUtc)
-                .Select(file => DescribeLog(file, listedBefore))
-                .ToList();
+            _logFiles = _logFolder.List();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogWarning(ex, "Couldn't list the logs");
             _logFiles = [];
-        }
-    }
-
-    // A log's entry in the list. Its length is read from the file, which is slow for a folder
-    // of many logs, and the replay waits meanwhile. So a log that hasn't changed since it was
-    // last listed keeps the entry it had in listedBefore.
-    private static LogFolderEntry DescribeLog(FileInfo file, List<LogFolderEntry> listedBefore)
-    {
-        LogFolderEntry? before = listedBefore.Find(log => log.Name == file.Name);
-        if (before is not null && before.Bytes == file.Length && before.LastWrittenUtc == file.LastWriteTimeUtc)
-        {
-            return before;
-        }
-        return new LogFolderEntry(file.Name, file.Length, file.LastWriteTimeUtc, LengthOf(file), file.Length > MaxLogBytes);
-    }
-
-    // Windows marks a file that's only kept in the cloud (like OneDrive's "files on demand")
-    // with one of these. Reading any of such a file usually downloads all of it. The last two
-    // have no name in FileAttributes.
-    private const FileAttributes OnlyInTheCloud =
-        FileAttributes.Offline
-        | (FileAttributes)0x00040000    // FILE_ATTRIBUTE_RECALL_ON_OPEN
-        | (FileAttributes)0x00400000;   // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
-
-    // How long a log runs, in milliseconds. A log that can't be read here is still listed, and
-    // picking it says what's wrong with it, so this just gives null. So does a log that's only
-    // in the cloud, rather than download every one of them just to list them.
-    private static double? LengthOf(FileInfo file)
-    {
-        if ((file.Attributes & OnlyInTheCloud) != 0)
-        {
-            return null;
-        }
-        try
-        {
-            // Shared with the writer, as the log being written now is in the list too.
-            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            return CsvLogReader.LengthOf(stream)?.TotalMilliseconds;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
         }
     }
 
@@ -247,12 +187,12 @@ public sealed class ReplaySession : IDisposable
             ?? throw new InvalidOperationException("RomTrace needs logger.json to tell which value is which in a log. Set its folder in Settings.");
         List<LoggableValue> known = ParameterDatabase.LoadLoggableValues(definitionsPath);
 
-        CheckSizeOf(files);
+        _logFolder.CheckSizeOf(files);
 
         var runs = new List<LoggedRun>();
         foreach (string file in files)
         {
-            runs.Add(ReadLog(file, known));
+            runs.Add(_logFolder.Read(file, known));
         }
 
         StopTicking();
@@ -286,42 +226,10 @@ public sealed class ReplaySession : IDisposable
     // parameter IDs, because what's analyzed goes by the columns' names.
     private void Analyze(string file)
     {
-        CheckSizeOf([file]);
-        LoggedRun run = ReadLog(file, known: [], keepTexts: false);
+        _logFolder.CheckSizeOf([file]);
+        LoggedRun run = _logFolder.Read(file, known: [], keepTexts: false);
         Post(LogAnalyzer.Analyze(run, _knockSettings()));
         ListLogFiles(); // a log may have been written meanwhile
-    }
-
-    private void CheckSizeOf(List<string> files)
-    {
-        long totalBytes = 0;
-        foreach (string file in files)
-        {
-            totalBytes += new FileInfo(LogPath(file)).Length;
-        }
-        if (totalBytes > MaxLogBytes)
-        {
-            throw new InvalidOperationException(
-                $"That's {totalBytes / (1024 * 1024)} MB of logs, and RomTrace reads up to {MaxLogBytes / (1024 * 1024)} MB at once. Pick fewer, or shorter ones.");
-        }
-    }
-
-    // Where a log is. Only a name from the list is taken, so nothing outside the log folder can be read.
-    private string LogPath(string file)
-    {
-        if (Path.GetFileName(file) != file || !file.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"\"{file}\" isn't a log in the log folder.");
-        }
-        return Path.Combine(_logFolder(), file);
-    }
-
-    private LoggedRun ReadLog(string file, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
-    {
-        // The log being written now can be replayed too, so the file is shared with the writer.
-        using var stream = new FileStream(LogPath(file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return CsvLogReader.Read(file, reader, known, keepTexts);
     }
 
     private void Close()
