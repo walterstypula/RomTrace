@@ -73,12 +73,6 @@ user.
   is wrong; and what RomTrace says about its checksums is true.
 - Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
 
-### Two logged values with one name and units, as knock values
-
-When a log has two columns with the same name and units, and both are knock values, each is
-compared with the other, which can show knocks that didn't happen. Knock values are told apart
-by ID, name and units, and these have all three the same.
-
 ### Say which table an undo changed
 
 Undo is the ROM's, so with several tables open it can change one whose tab is behind, while the
@@ -86,6 +80,17 @@ status only says "Undone." It should name the table. The undo history only knows
 changed, so it would have to keep the table with each change.
 
 ## Done
+
+### Two logged values with one name and units, as knock values
+
+Done 2026-12-13.
+
+When a log had two columns with the same name and units, and both were knock values, each was
+compared with the other, which could show knocks that didn't happen. Now each is compared only
+with itself: two the same are told apart by their order in the row.
+
+One case is left: live, if two devices' values are the same in this way, unticking the first
+while logging can show one knock that didn't happen.
 
 ### Several tables open at once, in tabs
 

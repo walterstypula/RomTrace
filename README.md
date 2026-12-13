@@ -772,6 +772,7 @@ list, never by file name.
 | `KnockSettings.cs`          | Which values tell of knock and which are shown with it; the presets. |
 | `KnockWatcher.cs`           | Tells from the knock values when the ECU has just heard knock.       |
 | `KnockCollector.cs`         | Keeps each knock heard, with the values at the time.                 |
+| `ValueKeys.cs`              | Tells a row's values apart, even two with the same name and units.   |
 | `KnockEvent.cs`             | One knock: when, and the values at the time.                         |
 | `LogRows.cs`                | The rows of one log, kept apart from the next log's.                 |
 | `AxisPosition.cs`           | Where a value falls along an axis, between two of its labels.        |

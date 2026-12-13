@@ -82,4 +82,28 @@ public sealed class KnockCollectorTests
         Assert.Empty(collector.Events);
         Assert.False(collector.Add(Row(1.0, -2.8), "c", Settings)); // nothing to compare with
     }
+
+    [Fact]
+    public void AMissedReading_IsFilledFromItsOwnColumn_WhenAnotherIsIdentical()
+    {
+        var collector = new KnockCollector();
+        collector.Add(RowWithTwoLoads(1.5, 2.5, 0), "a", Settings);
+
+        collector.Add(RowWithTwoLoads(null, 2.6, -1.4), "b", Settings); // the first load wasn't read
+        collector.Add(RowWithTwoLoads(1.7, null, -2.8), "c", Settings); // nor the second, this time
+
+        Assert.Equal([1.5, 2.6], LoadsOf(collector.Events[0]));
+        Assert.Equal([1.7, 2.6], LoadsOf(collector.Events[1]));
+    }
+
+    private static List<LiveValue> RowWithTwoLoads(double? firstLoad, double? secondLoad, double correction)
+    {
+        // The second load has the same ID, name and units as the first.
+        return [Row(firstLoad, correction)[0], .. Row(secondLoad, correction)];
+    }
+
+    private static List<double?> LoadsOf(KnockEvent knock)
+    {
+        return [knock.Values[0].Number, knock.Values[1].Number];
+    }
 }

@@ -60,9 +60,11 @@ public sealed class KnockCollector
     private List<LiveValue> WithLastReadings(IReadOnlyList<LiveValue> row)
     {
         var filled = new List<LiveValue>();
-        foreach (LiveValue value in row)
+        List<string> keys = ValueKeys.Of(row);
+        for (int i = 0; i < row.Count; i++)
         {
-            if (value.Number is null && _lastRead.TryGetValue(KeyOf(value), out LiveValue? last))
+            LiveValue value = row[i];
+            if (value.Number is null && _lastRead.TryGetValue(keys[i], out LiveValue? last))
             {
                 filled.Add(last);
             }
@@ -79,9 +81,11 @@ public sealed class KnockCollector
     private void RememberReadings(IReadOnlyList<LiveValue> row)
     {
         var inRow = new HashSet<string>();
-        foreach (LiveValue value in row)
+        List<string> keys = ValueKeys.Of(row);
+        for (int i = 0; i < row.Count; i++)
         {
-            string key = KeyOf(value);
+            LiveValue value = row[i];
+            string key = keys[i];
             inRow.Add(key);
             if (value.Number is not null)
             {
@@ -95,10 +99,5 @@ public sealed class KnockCollector
                 _lastRead.Remove(key);
             }
         }
-    }
-
-    private static string KeyOf(LiveValue value)
-    {
-        return value.Id + "|" + value.Name + "|" + value.Units;
     }
 }

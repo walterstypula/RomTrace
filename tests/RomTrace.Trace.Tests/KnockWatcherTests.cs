@@ -98,4 +98,28 @@ public sealed class KnockWatcherTests
 
         Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -1.4)], Settings)); // nothing to compare with
     }
+
+    [Fact]
+    public void TwoIdenticalValues_AreEachComparedWithThemselves()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings);
+
+        // Neither has changed.
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings));
+        // The first one falls.
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -1), Value("Test Knock Correction", -3)], Settings));
+        // The second one falls.
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -1), Value("Test Knock Correction", -4)], Settings));
+    }
+
+    [Fact]
+    public void AMissedReadingInOneOfTwoIdenticalValues_IsntKnock()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings);
+
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", null), Value("Test Knock Correction", -3)], Settings));
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings));
+    }
 }

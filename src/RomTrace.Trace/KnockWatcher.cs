@@ -22,15 +22,17 @@ public sealed class KnockWatcher
     {
         bool heard = false;
         var inThisRow = new HashSet<string>();
-        foreach (LiveValue value in row)
+        List<string> keys = ValueKeys.Of(row);
+        for (int i = 0; i < row.Count; i++)
         {
+            LiveValue value = row[i];
             bool falls = settings.FallsOnKnock(value.Name);
             bool rises = settings.RisesOnKnock(value.Name);
             if (!falls && !rises)
             {
                 continue;
             }
-            string key = KeyOf(value);
+            string key = keys[i];
             inThisRow.Add(key);
 
             // A value in the row with no number (one missed reading) keeps its last number, so
@@ -68,12 +70,5 @@ public sealed class KnockWatcher
     public void Forget()
     {
         _before.Clear();
-    }
-
-    // Two values with the same name, one from the ECU and one from a device say, are kept
-    // apart by their IDs; the same value logged in two units counts as two values.
-    private static string KeyOf(LiveValue value)
-    {
-        return value.Id + "|" + value.Name + "|" + value.Units;
     }
 }

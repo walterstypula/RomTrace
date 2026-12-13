@@ -344,4 +344,15 @@ public sealed class LogAnalyzerTests
         Assert.Empty(analysis.Columns);
         Assert.Empty(analysis.Events);
     }
+
+    [Fact]
+    public void TwoIdenticalKnockColumns_ThatDontChange_AreNoKnock()
+    {
+        string[] names = ["Engine Speed", "Throttle Opening Angle", "Feedback Knock Correction", "Feedback Knock Correction"];
+        string[] units = ["rpm", "%", "degrees", "degrees"];
+        // The third number is the first knock column, and the fourth is the second.
+        List<Row> rows = Enumerable.Repeat(new Row(2500, Throttle: 15, Boost: 0, Knock: -3), 10).ToList();
+
+        Assert.Empty(EventsOf(RunOf(rows, names, units), "knock"));
+    }
 }
