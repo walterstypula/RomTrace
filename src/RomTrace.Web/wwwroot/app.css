@@ -732,6 +732,27 @@ dialog textarea { display: block; width: 100%; margin-bottom: 10px; resize: vert
 
 #errorText { white-space: pre-wrap; }
 
+/* ---- Going to another open table from the keyboard ---- */
+
+/* Near the top, so it stays in place as the list gets shorter. */
+#switchTableDialog { width: min(440px, calc(100vw - 32px)); margin-top: 12vh; }
+#switchTableList {
+  max-height: min(420px, 50vh);
+  margin: 8px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#switchTableList li { position: relative; padding: 6px 10px 6px 26px; border-radius: 4px; overflow-wrap: anywhere; cursor: pointer; }
+#switchTableList li:hover { background: var(--panel-alt); }
+#switchTableList li[aria-selected="true"] { background: var(--selected); font-weight: 600; }
+#switchTableList .muted { font-size: 12px; font-weight: 400; }
+/* The same dot as on the tabs. */
+#switchTableList li::before { position: absolute; left: 10px; content: "●"; color: var(--changed); visibility: hidden; }
+#switchTableList li.modified::before { visibility: visible; }
+.switch-table-keys { font-size: 12px; }
+#switchTableDialog p:last-child { margin: 0; }
+
 
 /* ---- The builder for combined tables ---- */
 

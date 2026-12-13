@@ -193,7 +193,10 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    middle-click, closes it; the changes you made stay in the ROM. The tabs get narrower
    once two rows are full, and keep their size while you close several one after another. With
    the keyboard, the left and right arrows (or Home and End) move along the tabs, Enter brings
-   one to the front and Delete closes it. Going back to a tab, it's as you left it: where it was
+   one to the front and Delete closes it. **Ctrl+P** (Cmd+P on a Mac) goes to another open table
+   without leaving the keyboard: type part of its name or move with the up and down arrows, and
+   press Enter. It starts on the table you were on before, so Ctrl+P and Enter go back and forth
+   between two. It brings the picked cell into view. Otherwise a tab is as you left it: where it was
    scrolled to, the picked cells, graphs on or off, and a number typed in the box above the
    table. Loading the page again keeps the tabs but not those. Opening another ROM closes every
    tab.
@@ -809,7 +812,8 @@ whatever RomTrace sends back:
 - an **error** message when something goes wrong,
 - a **romState** message for the ROM tab, with the open tables and which is in front, and a
   **romTable** message with the one in front (`rom.js` and `romTable.js`, with `romTabs.js`
-  for the tabs and the user's place in each,
+  for the tabs and the user's place in each, `romTableSwitcher.js` for going to another one from
+  the keyboard,
   `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
   `romTypedValues.js` the boxes for a combined table's typed values, `romGraph.js` its graphs,
   `romCompare.js` for comparing with another ROM, and `romCombinedBuilder.js` for making and

@@ -101,7 +101,9 @@ function makeInput(grid, onEnter) {
   input.inputMode = "decimal";
   input.onkeydown = event => {
     event.stopPropagation(); // these keys are for the box, not the grid
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && event.repeat) {
+      // Still held down from opening the box: it would enter the value over every picked cell.
+    } else if (event.key === "Enter") {
       onEnter(input.value);
     } else if (event.key === "Escape") {
       closeAndFocus(grid);

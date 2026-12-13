@@ -12,6 +12,8 @@ import { send } from "./connection.js";
 let romNumber = null;       // the ROM the tabs are for
 let openTables = [];        // the open tables' names, in the order of their tabs
 let frontTable = null;      // the name of the one in front, or null
+let lastInFront = [];       // the open tables that have been in front, the one in front now last
+let modifiedTables = new Set(); // the names of the tables with unsaved changes
 let tabs = [];              // one per open table: { name, box, tabButton, closeButton }
 let widthsHeld = false;     // whether the tabs keep their widths while the mouse closes them
 let widthsTimer = 0;        // the wait before the tabs are resized after a close
@@ -31,6 +33,7 @@ export function renderTabs(state) {
   const sameTabs = romNumber === state.romNumber && openTables.join("\n") === state.openTables.join("\n");
   const newInFront = !sameTabs || frontTable !== state.openTable;
   const tabsOpened = state.openTables.length > openTables.length;
+  rememberFront(state);
   romNumber = state.romNumber;
   openTables = state.openTables;
   frontTable = state.openTable;
@@ -43,6 +46,21 @@ export function renderTabs(state) {
   if (tabsOpened || openTables.length === 0) widthsHeld = false;
   setTabWidths();
   if (newInFront) scrollToFrontTab();
+}
+
+// Puts the table in front at the end of lastInFront, and leaves out any that have closed.
+function rememberFront(state) {
+  if (romNumber !== state.romNumber) lastInFront = [];
+  lastInFront = lastInFront.filter(name => name !== state.openTable && state.openTables.includes(name));
+  if (state.openTable) lastInFront.push(state.openTable);
+}
+
+// The open tables as they are now: the ROM's number, each table's { name, modified } in the order of
+// the tabs, the name of the one in front, and of the one in front before it, or null.
+export function openTablesNow() {
+  const tables = openTables.map(name => ({ name, modified: modifiedTables.has(name) }));
+  const before = lastInFront.filter(name => name !== frontTable).at(-1) ?? null;
+  return { romNumber, tables, front: frontTable, before };
 }
 
 // ---- The user's place in each table ----
@@ -190,17 +208,17 @@ function makeTab(name, number) {
 
 // Marks the tab in front, and the tables with unsaved changes as they are in the list.
 function markTabs(tables) {
-  const modified = new Set();
+  modifiedTables = new Set();
   for (const table of tables) {
-    if (table.modified) modified.add(table.name);
+    if (table.modified) modifiedTables.add(table.name);
   }
   for (const tab of tabs) {
     const isFront = tab.name === frontTable;
     tab.box.classList.toggle("front", isFront);
     tab.tabButton.setAttribute("aria-selected", String(isFront));
-    tab.box.classList.toggle("modified", modified.has(tab.name));
+    tab.box.classList.toggle("modified", modifiedTables.has(tab.name));
     // The whole name, as a long one is cut short.
-    tab.tabButton.title = modified.has(tab.name) ? `${tab.name} (has unsaved changes)` : tab.name;
+    tab.tabButton.title = modifiedTables.has(tab.name) ? `${tab.name} (has unsaved changes)` : tab.name;
   }
   setTabStop(focusedTab() ?? tabOf(frontTable));
   labelTable();

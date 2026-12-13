@@ -814,6 +814,9 @@ function onKeyDown(event) {
   } else if (!ctrl && key === "-") {
     // So - steps down rather than starting a negative number: type one with Ctrl+F or F2.
     step(-1, false);
+  } else if (key === "Enter" && event.repeat) {
+    // Still held down from picking this table, or from entering a value: it would open the box
+    // over the cell.
   } else if (key === "Enter" || key === "F2") {
     openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
   } else if (!ctrl && /^[0-9.]$/.test(key)) {

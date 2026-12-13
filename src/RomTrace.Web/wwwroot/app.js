@@ -27,6 +27,7 @@ import { renderNotices, showError, setUpErrorDialog } from "./messages.js";
 import { renderRomState, romHasUnsavedChanges, setUpRomButtons } from "./rom.js";
 import { renderRomTable, setUpRomGrid } from "./romTable.js";
 import { setUpTabs, forgetPlaces } from "./romTabs.js";
+import { focusPickedTable, setUpTableSwitcher } from "./romTableSwitcher.js";
 import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBuilder } from "./romCombinedBuilder.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
@@ -61,6 +62,7 @@ function receive(message) {
       break;
     case "romTable":
       renderRomTable(message);
+      focusPickedTable(message.romNumber, message.name);
       break;
     case "romCombinedCheck":
       showCombinedCheck(message);
@@ -214,6 +216,7 @@ setUpErrorDialog();
 setUpSideTabs();
 setUpRomButtons();
 setUpTabs();
+setUpTableSwitcher();
 setUpRomGrid();
 setUpCombinedBuilder();
 setUpTrace();

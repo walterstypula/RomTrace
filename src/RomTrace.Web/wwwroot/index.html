@@ -261,6 +261,7 @@
             <dt>Fill, add, multiply</dt><dd>Ctrl+F, Ctrl+U, Ctrl+M</dd>
             <dt>Copy and paste</dt><dd>Ctrl+C, Ctrl+V (Excel too)</dd>
             <dt>Undo, redo</dt><dd>Ctrl+Z, Ctrl+Y</dd>
+            <dt>Go to another open table</dt><dd>Ctrl+P</dd>
             <dt>Everything else</dt><dd>Right-click the cells</dd>
           </dl>
         </div>
@@ -586,6 +587,15 @@
       <button id="combinedCancel" type="button">Cancel</button>
       <button id="combinedSave" type="button" class="primary">Save</button>
     </div>
+  </dialog>
+
+  <!-- Goes to another open table from the keyboard, with Ctrl+P. The list is made by the page. -->
+  <dialog id="switchTableDialog" aria-labelledby="switchTableTitle">
+    <h2 id="switchTableTitle">Go to an open table</h2>
+    <input id="switchTableSearch" type="text" role="combobox" aria-expanded="true" aria-controls="switchTableList" aria-autocomplete="list" aria-label="Search the open tables" placeholder="Search the open tables" autocomplete="off" spellcheck="false" autofocus>
+    <ul id="switchTableList" role="listbox" aria-label="Open tables"></ul>
+    <p id="switchTableNone" class="muted" role="status" hidden>No open table has that in its name.</p>
+    <p class="muted switch-table-keys">↑ ↓ to move, Enter to go to it, Escape to close</p>
   </dialog>
 
   <dialog id="errorDialog">
