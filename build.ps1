@@ -3,10 +3,10 @@
 Builds RomTrace for Windows, macOS and Linux, and packs each one, with the source code.
 
 .DESCRIPTION
-For each system it makes one package holding RomTrace and the two converter tools
-(LoggerXmlToJson and RomDefsXmlToJson). Each package carries its own copy of .NET, so
-nothing has to be installed to run it. Windows gets a .zip; macOS and Linux get a .tar.gz,
-which keeps the programs runnable. The release's source code goes alongside as a .zip.
+For each system it makes one package holding RomTrace, RomTrace.Mcp (for AI agents) and the
+two converter tools (LoggerXmlToJson and RomDefsXmlToJson). Each package carries its own copy
+of .NET, so nothing has to be installed to run it. Windows gets a .zip; macOS and Linux get a
+.tar.gz, which keeps the programs runnable. The release's source code goes alongside as a .zip.
 
 Everything goes in artifacts\<version>, with a SHA256SUMS.txt listing each file's checksum.
 
@@ -58,6 +58,7 @@ $stagingFolder = Join-Path $releaseFolder 'staging'
 # share the one copy of .NET in it.
 $programs = @(
     (Join-Path $repo 'src/RomTrace.Web/RomTrace.Web.csproj'),
+    (Join-Path $repo 'src/RomTrace.Mcp/RomTrace.Mcp.csproj'),
     (Join-Path $repo 'Tools/LoggerXmlToJson/LoggerXmlToJson/LoggerXmlToJson.csproj'),
     (Join-Path $repo 'Tools/RomDefsXmlToJson/RomDefsXmlToJson/RomDefsXmlToJson.csproj')
 )
@@ -153,7 +154,7 @@ function New-SystemPackage {
     else {
         Write-Step "Packing $name.tar.gz"
         # The programs to mark runnable. createdump is .NET's own, for writing a crash dump.
-        $runnable = @('RomTrace', 'LoggerXmlToJson', 'RomDefsXmlToJson')
+        $runnable = @('RomTrace', 'RomTrace.Mcp', 'LoggerXmlToJson', 'RomDefsXmlToJson')
         if (Test-Path (Join-Path $folder 'createdump')) {
             $runnable += 'createdump'
         }
