@@ -61,9 +61,10 @@ internal static class CombinedTableText
 
     /// <summary>
     /// "Shown at IAM 16 and Coolant 90 C.", so nobody takes the grid for the whole picture.
-    /// Null when nothing is typed in.
+    /// Then a sentence for each part that typing an axis's value makes no difference to, so
+    /// nobody wonders why the grid stays the same. Null when nothing is typed in.
     /// </summary>
-    public static string? ShownAt(CombinedTable combined, IReadOnlyList<TypedValueInfo> typed, EcuKind kind)
+    public static string? ShownAt(RomImage rom, CombinedTable combined, IReadOnlyList<TypedValueInfo> typed)
     {
         if (typed.Count == 0)
         {
@@ -71,12 +72,97 @@ internal static class CombinedTableText
         }
 
         string text = $"Shown at {ValuesInWords(typed)}.";
-        if (combined.UsesIam && kind == EcuKind.Unknown)
+        if (combined.UsesIam && rom.EcuKind == EcuKind.Unknown)
         {
             // Then the IAM is a share, not the ECU's own number, which needs saying.
             text += " RomTrace can't tell from the definition whether this is a 16-bit or 32-bit ECU, so the IAM is a share of the advance: 1 is all of it.";
         }
+        foreach (LinedUpPart part in combined.Parts)
+        {
+            string? noDifference = NoDifference(rom, part, typed);
+            if (noDifference is not null)
+            {
+                text += " " + noDifference;
+            }
+        }
         return text;
+    }
+
+    /// <summary>
+    /// "Fuel Temp Comp is 0 at every Coolant, so changing that makes no difference to it." for a
+    /// part whose cells, as they are now, don't vary along an axis typed in. Null for any other.
+    /// </summary>
+    private static string? NoDifference(RomImage rom, LinedUpPart part, IReadOnlyList<TypedValueInfo> typed)
+    {
+        if (part.AcrossTypedKey is null && part.DownTypedKey is null)
+        {
+            return null;
+        }
+
+        TableDefinition table = part.Table;
+        List<double> cells = rom.ReadAllValues(table.Cells!);
+        bool sameAcross = IsSameAcross(cells, table.SizeX);
+        bool sameDown = IsSameDown(cells, table.SizeX);
+        bool everyCellIsTheSame = sameAcross && sameDown;
+
+        // One box can be both axes' value. Typing in it then moves along both at once, so it
+        // makes no difference only when every cell is the same.
+        bool oneBoxForBoth = part.AcrossTypedKey is not null && part.DownTypedKey is not null
+            && TypedValueKeys.Same(part.AcrossTypedKey, part.DownTypedKey);
+        if (oneBoxForBoth && !everyCellIsTheSame)
+        {
+            return null;
+        }
+
+        var axisNames = new List<string>();
+        if (part.AcrossTypedKey is not null && sameAcross)
+        {
+            axisNames.Add(Find(typed, part.AcrossTypedKey).Name);
+        }
+        if (part.DownTypedKey is not null && sameDown && !oneBoxForBoth)
+        {
+            axisNames.Add(Find(typed, part.DownTypedKey).Name);
+        }
+        if (axisNames.Count == 0)
+        {
+            return null;
+        }
+
+        string value = everyCellIsTheSame ? table.Cells!.Scaling.Show(cells[0]) : "the same";
+        string those = axisNames.Count == 1 ? "that" : "those";
+        return $"{table.Name} is {value} at every {TypedValueText.List(axisNames)}, so changing {those} makes no difference to it.";
+    }
+
+    /// <summary>
+    /// Whether every row has one value all the way across. The cells are row by row.
+    /// </summary>
+    private static bool IsSameAcross(List<double> cells, int sizeX)
+    {
+        for (int index = 0; index < cells.Count; index++)
+        {
+            int firstInRow = index - index % sizeX;
+            if (cells[index] != cells[firstInRow])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Whether every column has one value all the way down. The cells are row by row.
+    /// </summary>
+    private static bool IsSameDown(List<double> cells, int sizeX)
+    {
+        for (int index = 0; index < cells.Count; index++)
+        {
+            int firstInColumn = index % sizeX;
+            if (cells[index] != cells[firstInColumn])
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>

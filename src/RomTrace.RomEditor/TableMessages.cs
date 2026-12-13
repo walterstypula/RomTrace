@@ -113,7 +113,7 @@ internal static class TableMessages
             Changed = changed,
             Combined = true,
             TypedValues = boxes,
-            ShownAt = CombinedTableText.ShownAt(combined, typed, rom.EcuKind),
+            ShownAt = CombinedTableText.ShownAt(rom, combined, typed),
             Breakdown = CombinedTableText.Breakdown(rom, combined, typedValues, totals),
             Recipe = CombinedTableText.Recipe(combined.Recipe),
             RecipeKind = Recipes.KindName(combined.Recipe.Kind),

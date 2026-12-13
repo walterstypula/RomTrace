@@ -15,11 +15,11 @@
 // combined is true for a table worked out from a base and other tables. Then typedValues are
 // the values it's worked out at, which the user types in: { key, name, units, label, value,
 // min, max }, with min and max null when any number will do. While comparing, the values only
-// the other ROM's combined table needs come after this table's own. shownAt is a sentence saying
-// which values it's shown at (null with none), and breakdown says for each cell how its total
-// is made. Its cells are changed like any others; RomTrace changes the base for them. Every
-// such change sends combinedNumber, so RomTrace can refuse it if the parts or typed values
-// changed meanwhile. For other tables these are all null.
+// the other ROM's combined table needs come after this table's own. shownAt says which values
+// it's shown at, then any part that typing one makes no difference to (null with none), and
+// breakdown says for each cell how its total is made. Its cells are changed like any others;
+// RomTrace changes the base for them. Every such change sends combinedNumber, so RomTrace can
+// refuse it if the parts or typed values changed meanwhile. For other tables these are all null.
 //
 // The grid itself is drawn by romGridDrawing.js; this file puts it on the page, and handles
 // picking and changing values.

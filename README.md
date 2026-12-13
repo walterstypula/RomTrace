@@ -357,6 +357,10 @@ is shown at, like "Shown at IAM 16 and Coolant 90 C.":
   It starts where that table does least (on a tie, the highest value, so a warm engine).
   Past either end of the axis, the end's value is used, and the status says so.
 
+When a table's cells are the same all along such an axis, typing another value makes no
+difference to that table, so the line says that too, like "Fuel Temp Comp is 0 at every Coolant,
+so changing that makes no difference to it."
+
 Parts that follow the same thing share one box. The values are only typed in, never taken from
 the log, and they're kept for every ROM opened until RomTrace stops. Hovering a cell shows how
 its total is made, like "Base Timing 12.1 + Advance 4.20 × IAM 16 = 16.3", and the **i** says

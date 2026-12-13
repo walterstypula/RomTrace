@@ -261,7 +261,7 @@ public sealed record RomTableMessage(
     // The boxes above its grid, in order; empty when it needs none. While comparing, the boxes
     // only the other ROM's combined table needs come last.
     IReadOnlyList<TypedValueInfo>? TypedValues = null,
-    string? ShownAt = null,                 // a sentence saying which typed values it's shown at, like "Shown at IAM 16 and Coolant 90 C."; null with none
+    string? ShownAt = null,                 // which typed values it's shown at, like "Shown at IAM 16 and Coolant 90 C.", then any part that typing one makes no difference to; null with no typed values
     IReadOnlyList<string>? Breakdown = null, // for each cell, how its total is made, lines joined by "\n", like "Base 12.1\n+ Advance 4.2 × IAM 16\n= 16.3"
     RecipeInfo? Recipe = null,              // its recipe as written
     string? RecipeKind = null,              // "builtIn", "changedBuiltIn" or "own"

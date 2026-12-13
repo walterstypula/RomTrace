@@ -113,6 +113,22 @@ public sealed class CombinedTableShowingTests : IDisposable
     }
 
     [Fact]
+    public async Task ShownAt_SaysAPartIsFlatAlongItsTypedAxis_UntilACellOfItIsChanged()
+    {
+        await OpenAsync("By Gear", "68HC16Y5");
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Row", Part: "cells", Indexes: [0, 1, 2], Value: "0"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Gear"));
+        Assert.Equal("Shown at IAM 16 and Gear 1 gear. Sample Row is 0 at every Gear, so changing that makes no difference to it.",
+            LastTable.ShownAt);
+
+        await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Row", Part: "cells", Indexes: [2], Value: "4"));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: "By Gear"));
+
+        Assert.Null(LastError);
+        Assert.Equal("Shown at IAM 16 and Gear 1 gear.", LastTable.ShownAt);
+    }
+
+    [Fact]
     public async Task TheBreakdown_SaysEachPartsShare_WithItsOwnTablesFormat()
     {
         await OpenAsync("Sample Total", "SH7058");

@@ -282,7 +282,7 @@ public sealed class TypedValuesTests
 
         TypedValueInfo box = Assert.Single(CombinedTableText.TypedValues(combined, NothingTyped, EcuKind.ThirtyTwoBit));
 
-        Assert.Equal("Shown at Coolant 20.1 C.", CombinedTableText.ShownAt(combined, [box], EcuKind.ThirtyTwoBit));
+        Assert.Equal("Shown at Coolant 20.1 C.", CombinedTableText.ShownAt(rom, combined, [box]));
         Assert.Equal(20.1, box.Value);
     }
 
@@ -358,7 +358,7 @@ public sealed class TypedValuesTests
         Assert.Equal(0.3, combined.Boxes.Single().Start);
         TypedValueInfo box = Assert.Single(CombinedTableText.TypedValues(combined, NothingTyped, EcuKind.ThirtyTwoBit));
         Assert.Equal(0.3, box.Value);
-        Assert.Equal("Shown at Boost 0.3 bar.", CombinedTableText.ShownAt(combined, [box], EcuKind.ThirtyTwoBit));
+        Assert.Equal("Shown at Boost 0.3 bar.", CombinedTableText.ShownAt(rom, combined, [box]));
         Assert.Empty(combined.AxesPastTheirEnds(rom, "axis:name:Boost:bar", 0.3));
         // Typed as it reads, it lands exactly on the last label, where the part adds nothing.
         Assert.Equal([10, 20], Totals(rom, combined, new() { ["axis:name:Boost:bar"] = 0.3 }));
@@ -379,6 +379,93 @@ public sealed class TypedValuesTests
 
         Assert.Equal(["axis:log:P99:C"], combined.Boxes.Select(box => box.Key));
         Assert.Equal([13, 23], Totals(rom, combined, new() { ["axis:log:P99:C"] = 90 }));
+    }
+
+    // The line above the grid, for a base with these parts added, with nothing typed.
+    private static string? ShownAt(FloatRomBuilder builder, params string[] parts)
+    {
+        RomImage rom = builder.Build();
+        CombinedTable combined = Make(rom, Recipe("Base", [.. parts.Select(name => Part(name, PartWay.Add))]));
+        return CombinedTableText.ShownAt(rom, combined, CombinedTableText.TypedValues(combined, NothingTyped, rom.EcuKind));
+    }
+
+    [Theory]
+    [InlineData(new double[] { 0, 0, 0 }, " Comp is 0.00 at every Coolant, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 2.5, 2.5, 2.5 }, " Comp is 2.50 at every Coolant, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 0, 0, 1 }, "")]
+    [InlineData(new double[] { 0, 0.001, 0 }, "")] // all shown as 0.00, but they do differ
+    public void ShownAt_SaysWhenAPartIsTheSameAllAlongItsTypedAxis(double[] cells, string sentence)
+    {
+        FloatRomBuilder across = WithBase();
+        across.Table("Comp", 3, 1, cells, across.Axis("Coolant", null, "C", 90, 40, 0));
+        FloatRomBuilder down = WithBase();
+        down.Table("Comp", 1, 3, cells, null, down.Axis("Coolant", null, "C", 90, 40, 0));
+
+        Assert.Equal("Shown at Coolant 90 C." + sentence, ShownAt(across, "Comp"));
+        Assert.Equal("Shown at Coolant 90 C." + sentence, ShownAt(down, "Comp"));
+    }
+
+    [Theory]
+    [InlineData(new double[] { 1, 1, 2, 2 }, " Comp is the same at every Coolant, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 1, 2, 1, 2 }, "")] // varies along coolant, not along load
+    public void ShownAt_WithOneAxisTyped_LooksAlongThatOneOnly(double[] cells, string sentence)
+    {
+        // Coolant across, load (matched with the base) down.
+        FloatRomBuilder builder = WithBase();
+        builder.Table("Comp", 2, 2, cells,
+            builder.Axis("Coolant", null, "C", 90, 0),
+            builder.Axis("Engine Load", "P1", "g/rev", 0.5, 1.5));
+
+        Assert.Equal("Shown at Coolant 90 C." + sentence, ShownAt(builder, "Comp"));
+    }
+
+    [Theory]
+    [InlineData(new double[] { 3, 3, 3, 3 }, " Comp is 3.00 at every Coolant and Gear, so changing those makes no difference to it.")]
+    [InlineData(new double[] { 1, 1, 2, 2 }, " Comp is the same at every Coolant, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 1, 2, 1, 2 }, " Comp is the same at every Gear, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 1, 2, 3, 4 }, "")]
+    public void ShownAt_WithTwoAxesTyped_NamesTheOnesThatMakeNoDifference(double[] cells, string sentence)
+    {
+        FloatRomBuilder builder = WithBase();
+        builder.Table("Comp", 2, 2, cells,
+            builder.Axis("Coolant", null, "C", 90, 0),
+            builder.Axis("Gear", null, "", 2, 1));
+
+        // Whichever cells they start at, the sentences come after the first full stop.
+        string shownAt = ShownAt(builder, "Comp")!;
+        Assert.StartsWith("Shown at Coolant ", shownAt);
+        Assert.Equal(sentence, shownAt[(shownAt.IndexOf('.') + 1)..]);
+    }
+
+    [Theory]
+    [InlineData(new double[] { 3, 3, 3, 3 }, " Comp is 3.00 at every Coolant, so changing that makes no difference to it.")]
+    [InlineData(new double[] { 1, 1, 2, 2 }, "")] // typing moves down too, where it varies
+    [InlineData(new double[] { 1, 2, 1, 2 }, "")]
+    public void ShownAt_WithOneBoxForBothAxes_SpeaksOnlyWhenEveryCellIsTheSame(double[] cells, string sentence)
+    {
+        FloatRomBuilder builder = WithBase();
+        builder.Table("Comp", 2, 2, cells,
+            builder.Axis("Coolant", "P99", "C", 90, 0),
+            builder.Axis("Water", "P99", "C", 90, 0));
+
+        string shownAt = ShownAt(builder, "Comp")!;
+        Assert.StartsWith("Shown at Coolant ", shownAt);
+        Assert.Equal(sentence, shownAt[(shownAt.IndexOf('.') + 1)..]);
+    }
+
+    [Fact]
+    public void ShownAt_HasASentenceForEachFlatPart_InOrder_AndNoneForAPartWithNoTypedAxis()
+    {
+        FloatRomBuilder builder = WithBase();
+        builder.Table("No Axis", 0);
+        builder.Table("Load Comp", 2, 1, [0, 0], builder.Axis("Engine Load", "P1", "g/rev", 0.5, 1.5));
+        builder.Table("By Gear", 2, 1, [1, 1], builder.Axis("Gear", null, "", 1, 2));
+        builder.Table("By Coolant", 2, 1, [0, 0], builder.Axis("Coolant", null, "C", 0, 90));
+
+        Assert.Equal("Shown at Gear 2 and Coolant 90 C."
+            + " By Gear is 1.00 at every Gear, so changing that makes no difference to it."
+            + " By Coolant is 0.00 at every Coolant, so changing that makes no difference to it.",
+            ShownAt(builder, "No Axis", "Load Comp", "By Gear", "By Coolant"));
     }
 
     [Theory]
