@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "roms": [
+    {
+      "romId": { "xmlId": "SAMPLE_CAR_99", "internalIdAddress": "10", "internalIdString": "MADEUP01", "year": "99", "market": "XDM", "make": "Sample", "model": "Testcar", "fileSize": "16kb", "memModel": "SH7058" },
+      "tables": [
+        {
+          "type": "3D", "name": "Sample Timing", "category": "Timing", "description": "Made-up timing.",
+          "storageAddress": "100", "storageType": "uint8", "sizeX": 3, "sizeY": 2,
+          "scalings": [{ "units": "degrees", "expression": "(x*.5)-10", "toByte": "(x+10)/.5", "format": "0.0", "min": -10, "max": 50 }],
+          "tables": [
+            { "type": "X Axis", "name": "Engine Load", "storageAddress": "E0", "storageType": "float", "endian": "big",
+              "scalings": [{ "units": "g/rev", "expression": "x", "toByte": "x", "format": "0.00" }] },
+            { "type": "Y Axis", "name": "Engine Speed", "storageAddress": "F0", "storageType": "uint16", "endian": "big",
+              "scalings": [{ "units": "rpm", "expression": "x*2", "toByte": "x/2", "format": "0" }] }
+          ]
+        },
+        {
+          "type": "2D", "name": "Sample Timing Trim", "category": "Timing", "storageAddress": "110", "storageType": "uint8", "sizeY": 2,
+          "scalings": [{ "units": "degrees", "expression": "1/x", "toByte": "1/x", "format": "0.00" }],
+          "tables": [{ "type": "Static Y Axis", "name": "Limit", "data": ["Low", "High"], "scalings": [{ "units": "gear" }] }]
+        },
+        {
+          "type": "3D", "name": "Big Map", "category": "Fueling", "storageAddress": "1000", "storageType": "uint8", "sizeX": 50, "sizeY": 50,
+          "scalings": [{ "units": "count", "expression": "x", "toByte": "x", "format": "0" }]
+        },
+        {
+          "type": "Switch", "name": "Sample Switch", "category": "Switches", "storageAddress": "1A0", "sizeY": 2,
+          "states": [{ "name": "on", "data": "00 01" }, { "name": "off", "data": "00 00" }]
+        },
+        {
+          "type": "Switch", "name": "Checksum Fix", "category": "Checksum Fix", "storageAddress": "300", "sizeY": 12,
+          "states": [{ "name": "on", "data": "00 00 00 00 00 00 00 00 5A A5 A5 5A" }]
+        },
+        { "type": "2D", "name": "Past The End", "storageAddress": "3FFF", "storageType": "uint16", "sizeY": 1 }
+      ]
+    }
+  ]
+}

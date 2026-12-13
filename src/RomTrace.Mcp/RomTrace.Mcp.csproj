@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Never the web server, the live session or a cable project: an AI agent uses this program,
+      and it must have no way to reach a car.
+    -->
+    <ProjectReference Include="..\RomTrace.Definitions.EcuFlash\RomTrace.Definitions.EcuFlash.csproj" />
+    <ProjectReference Include="..\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />
+    <ProjectReference Include="..\RomTrace.Profiles\RomTrace.Profiles.csproj" />
+    <ProjectReference Include="..\RomTrace.Replay\RomTrace.Replay.csproj" />
+    <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+    <ProjectReference Include="..\RomTrace.Settings\RomTrace.Settings.csproj" />
+  </ItemGroup>
+
+</Project>

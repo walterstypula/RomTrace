@@ -9,6 +9,7 @@
     <Project Path="src/RomTrace.Definitions.EcuFlash/RomTrace.Definitions.EcuFlash.csproj" />
     <Project Path="src/RomTrace.Definitions.Json/RomTrace.Definitions.Json.csproj" />
     <Project Path="src/RomTrace.Definitions.RomRaider/RomTrace.Definitions.RomRaider.csproj" />
+    <Project Path="src/RomTrace.Mcp/RomTrace.Mcp.csproj" />
     <Project Path="src/RomTrace.PluginApi/RomTrace.PluginApi.csproj" />
     <Project Path="src/RomTrace.Profiles/RomTrace.Profiles.csproj" />
     <Project Path="src/RomTrace.Replay/RomTrace.Replay.csproj" />
@@ -22,6 +23,7 @@
     <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
     <Project Path="tests/RomTrace.Definitions.Tests/RomTrace.Definitions.Tests.csproj" />
     <Project Path="tests/RomTrace.Dialogs.Tests/RomTrace.Dialogs.Tests.csproj" />
+    <Project Path="tests/RomTrace.Mcp.Tests/RomTrace.Mcp.Tests.csproj" />
     <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
     <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
     <Project Path="tests/RomTrace.RomEditor.Tests/RomTrace.RomEditor.Tests.csproj" />
