@@ -126,9 +126,12 @@ about which ROM a tab belongs to.
   Compare and Replay stay one setting for the whole ROM editor, not per tab.
 - Opening another ROM closes all the tabs, after the usual "unsaved changes" question. If the
   user cancels, or the new ROM can't be opened, the tabs stay.
-- Many tabs or a narrow window: the tabs wrap on to more rows (at first the row scrolled
-  sideways). After four rows (two in a narrow window) they scroll, and the front tab is always
-  scrolled into view. A tab's name is shortened with the full name shown on hover.
+- The tabs are all the same width. They stay at their largest until two rows are full, then narrow
+  to keep to two rows, down to a smallest size. While the mouse is closing them they keep their
+  widths until it leaves the tabs, so several can be closed without moving it.
+- Many tabs or a narrow window: at their smallest, the tabs wrap on to more rows (at first the row
+  scrolled sideways). After four rows (two in a narrow window) they scroll, and the front tab is
+  always scrolled into view. A tab's name is shortened with the full name shown on hover.
 - At most 12 tabs. Opening a 13th says so in plain words and opens nothing; the user closes
   one first.
 - After a page reload or a dropped connection the tabs come back, with the same one in front,

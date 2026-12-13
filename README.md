@@ -190,11 +190,13 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
    Each table opens in a tab of its own above the grid, up to 12 at a time, all from the open
    ROM. Picking one that's already open brings its tab to the front. The **×** on a tab, or a
-   middle-click, closes it; the changes you made stay in the ROM. With the keyboard, the left and
-   right arrows (or Home and End) move along the tabs, Enter brings one to the front and Delete
-   closes it. Going back to a tab, it's as you left it: where it was scrolled to, the picked
-   cells, graphs on or off, and a number typed in the box above the table. Loading the page again
-   keeps the tabs but not those. Opening another ROM closes every tab.
+   middle-click, closes it; the changes you made stay in the ROM. The tabs get narrower
+   once two rows are full, and keep their size while you close several one after another. With
+   the keyboard, the left and right arrows (or Home and End) move along the tabs, Enter brings
+   one to the front and Delete closes it. Going back to a tab, it's as you left it: where it was
+   scrolled to, the picked cells, graphs on or off, and a number typed in the box above the
+   table. Loading the page again keeps the tabs but not those. Opening another ROM closes every
+   tab.
    Opening a table ticks the logger values its axes follow (like engine speed), in the units
    the table uses, so it can show where the car is; the Logger tab's status says what it ticked.
    It does this once for each table, so a value you untick stays unticked until you open another

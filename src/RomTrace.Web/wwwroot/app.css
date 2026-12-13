@@ -979,12 +979,18 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 
 #romTablePane { min-width: 0; }
 
-/* The open tables' tabs. Those that don't fit in one row go on to the next. After four rows they
-   scroll, so in a small window the table still has room. */
+/* The open tables' tabs, all the same width. They stay at their widest until two rows are full, then
+   get narrower to keep to two rows. At their narrowest they go on to more rows, and after four
+   they scroll, so in a small window the table still has room. */
 #openTableTabs {
+  --narrowest-tab: 120px;
+  --widest-tab: 220px;
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* The width that fits half the tabs in a row, with 4px between them. The page says how many half
+     is. The 1px spare is so rounding never leaves the last one out. */
+  --two-row-tab: calc((100% - 1px + 4px) / var(--half-the-tabs, 1) - 4px);
+  grid-template-columns: repeat(auto-fill, clamp(var(--narrowest-tab), var(--two-row-tab), var(--widest-tab)));
   gap: 4px;
   margin-bottom: 8px;
   padding: 2px; /* room for the focus outline, which the scrolling would cut off */
@@ -993,7 +999,7 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
   scrollbar-width: thin;
 }
 .open-table-tab {
-  flex: none;
+  min-width: 0;
   display: flex;
   align-items: center;
   border: 1px solid var(--border);
@@ -1003,18 +1009,20 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 .open-table-tab.front { border-color: var(--accent); background: var(--selected); color: var(--text); }
 .open-table-tab button { min-height: 30px; border: none; background: transparent; }
 .open-table-name {
-  max-width: 15em; /* a long name is cut short */
+  flex: 1;
+  min-width: 0;
   padding: 4px 4px 4px 10px;
-  overflow: hidden;
+  text-align: left;
+  overflow: hidden; /* a long name is cut short */
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
 }
-/* The same dot as in the list, for changes not saved yet. Every tab has room for it, and the tab in
-   front isn't bold: a tab that got wider could move on to the next row, and the table with it. */
+/* The same dot as in the list, for changes not saved yet. Every tab has room for it, so the name
+   doesn't move when it's shown. */
 .open-table-name::before { content: "●"; margin-right: 6px; color: var(--changed); visibility: hidden; }
 .open-table-tab.modified .open-table-name::before { visibility: visible; }
-.open-table-close { min-width: 28px; padding: 0 6px; }
+.open-table-close { flex: none; min-width: 28px; padding: 0 6px; }
 .open-table-tab button:hover:not(:disabled) { background: var(--panel-alt); }
 
 /* The name shares the row with the tools, so a long one is cut short to leave them room. The
@@ -1407,9 +1415,7 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   main.rom { grid-template-columns: 1fr; grid-template-rows: fit-content(40%) minmax(0, 1fr); }
   #romSidebar { width: auto; }
   /* Two rows of tabs, not four, to leave the table its room. */
-  #openTableTabs { max-height: 72px; }
-  /* Shorter names, so more tabs fit in a row. */
-  .open-table-name { max-width: 10em; }
+  #openTableTabs { --narrowest-tab: 110px; max-height: 72px; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
   .analyze-side { overflow-y: auto; }

@@ -13,6 +13,7 @@ let romNumber = null;       // the ROM the tabs are for
 let openTables = [];        // the open tables' names, in the order of their tabs
 let frontTable = null;      // the name of the one in front, or null
 let tabs = [];              // one per open table: { name, box, tabButton, closeButton }
+let widthsHeld = false;     // whether the tabs keep their widths while the mouse closes them
 
 // The places in the open tables, by tableKey: whatever the caller gave keepPlace.
 const places = new Map();
@@ -28,6 +29,7 @@ export function renderTabs(state) {
 
   const sameTabs = romNumber === state.romNumber && openTables.join("\n") === state.openTables.join("\n");
   const newInFront = !sameTabs || frontTable !== state.openTable;
+  const tabsOpened = state.openTables.length > openTables.length;
   romNumber = state.romNumber;
   openTables = state.openTables;
   frontTable = state.openTable;
@@ -36,6 +38,9 @@ export function renderTabs(state) {
   if (!sameTabs) makeTabs();
   $("openTableTabs").hidden = openTables.length === 0;
   markTabs(state.tables);
+  // With no tabs left, the mouse has none to leave, so the widths are let go here.
+  if (tabsOpened || openTables.length === 0) widthsHeld = false;
+  setTabWidths();
   if (newInFront) scrollToFrontTab();
 }
 
@@ -81,6 +86,29 @@ function closeTab(name) {
   send("rom.closeTable", { table: name, romNumber });
 }
 
+// Closes a tab with the mouse. The other tabs keep their widths until the mouse leaves them, so the
+// next tab's close button comes under the mouse, and several can be closed without moving it.
+function closeTabWithMouse(name, event) {
+  // A finger has nothing to leave with, and Enter or Space on the button isn't the mouse.
+  if (event.pointerType === "mouse") widthsHeld = true;
+  closeTab(name);
+}
+
+// Lets the tabs take the widths that suit how many there are.
+function letWidthsGo() {
+  if (!widthsHeld) return;
+  widthsHeld = false;
+  setTabWidths();
+  scrollToFrontTab();
+}
+
+// The style sheet works out the widths from how many tabs go in each of two rows.
+function setTabWidths() {
+  if (widthsHeld) return;
+  const halfTheTabs = Math.max(1, Math.ceil(tabs.length / 2));
+  $("openTableTabs").style.setProperty("--half-the-tabs", String(halfTheTabs));
+}
+
 // Makes the tabs afresh. If the keyboard was on one, it goes back to the same table's tab, or
 // to the one in front if that has gone.
 function makeTabs() {
@@ -96,11 +124,13 @@ function makeTabs() {
     focusSideBar();
     return;
   }
+  // Scrolling to the tab would move the next close button from under the mouse.
+  const noScrolling = { preventScroll: widthsHeld };
   const sameTab = tabOf(focused.name);
   if (sameTab !== null && wasOnClose) {
-    sameTab.closeButton.focus();
+    sameTab.closeButton.focus(noScrolling);
   } else {
-    (sameTab ?? tabOf(frontTable))?.tabButton.focus();
+    (sameTab ?? tabOf(frontTable))?.tabButton.focus(noScrolling);
   }
 }
 
@@ -130,7 +160,7 @@ function makeTab(name, number) {
   closeButton.textContent = "×";
   closeButton.title = `Close ${name}`;
   closeButton.setAttribute("aria-label", `Close ${name}`);
-  closeButton.onclick = () => closeTab(name);
+  closeButton.onclick = event => closeTabWithMouse(name, event);
 
   const box = document.createElement("div");
   box.className = "open-table-tab";
@@ -144,7 +174,7 @@ function makeTab(name, number) {
   box.addEventListener("auxclick", event => {
     if (event.button !== 1) return;
     event.preventDefault();
-    closeTab(name);
+    closeTabWithMouse(name, event);
   });
   return { name, box, tabButton, closeButton };
 }
@@ -199,8 +229,9 @@ function setTabStop(stop) {
 }
 
 // Scrolls the tabs, and only the tabs, so the one in front can be seen. They only scroll when
-// there are too many rows of them.
+// there are too many rows of them, and not while the mouse is closing them.
 function scrollToFrontTab() {
+  if (widthsHeld) return;
   const front = tabOf(frontTable);
   if (front === null) return;
   const tabList = $("openTableTabs");
@@ -244,6 +275,7 @@ export function setUpTabs() {
   tabList.addEventListener("focusout", event => {
     if (!tabList.contains(event.relatedTarget)) setTabStop(tabOf(frontTable));
   });
+  tabList.addEventListener("pointerleave", letWidthsGo);
   // A narrower window can leave the tab in front out of sight, and nothing can be scrolled
   // while another page is showing.
   new ResizeObserver(scrollToFrontTab).observe(tabList);
