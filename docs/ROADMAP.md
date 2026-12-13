@@ -28,12 +28,14 @@ file formats, threads, and risks.
 One row for each entry below, what's next first. Change the row whenever an entry moves.
 
 - **In progress**: being built now.
+- **Planned**: written up, not started.
 - **Waiting for the user**: only the user can do the next step, as the last column says.
 - **Later**: an idea, not started.
 - **Done**: built, tested and committed. Anything in the last column is still worth doing.
 
 | Item | Status | Date | What's left |
 |------|--------|------|-------------|
+| [Let an AI agent read logs and edit ROMs (MCP)](#let-an-ai-agent-read-logs-and-edit-roms-mcp) | In progress | | Build |
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
@@ -63,6 +65,270 @@ One row for each entry below, what's next first. Change the row whenever an entr
 Nothing.
 
 ## Planned
+
+### Let an AI agent read logs and edit ROMs (MCP)
+
+**The problem.** Tuners already ask AI assistants about their tune, but today they must copy
+numbers in and out by hand. They want to say "what's in this log?" or "pull 1 degree of timing
+out of these cells" to the agent they already use (Claude or another), and have it look at the
+real files. MCP (Model Context Protocol) is the common way agents talk to programs. Underneath:
+the agent is a helper that proposes, and the tuner decides. A wrong value can damage an engine,
+and a shop's customer files must never be mixed up or wander off.
+
+**Done means.**
+- A new program, `RomTrace.Mcp`, in a project of its own, is started by the agent app from its
+  MCP settings (over standard input and output, so nothing listens on the network). It needs
+  nothing installed beyond the release package, and RomTrace itself needn't be running. The
+  README says, step by step, how to add it to Claude and to a generic MCP client.
+- **Logs.** The agent can list the logs in the log folder; ask what's in one (length, top boost,
+  peak rpm, worst knock correction, and the pulls and knocks, with when and at what rpm); and
+  read the values of one pull or time range, thinned out to a size an agent can read. It uses
+  the Analyze page's own rules, so the agent and the page agree.
+- **ROM tables.** The agent can open a ROM (from the folders the user allowed), list its tables
+  by category, and read one: axes, units, values. Every answer names the ROM file and its ID,
+  so with many ROMs open nothing gets mixed up.
+- **Changing a table.** The agent can set, add to, or multiply picked cells (and axis values, as
+  the page can), only as a draft held in memory. Each change answers with the cells' old and
+  new values, how many were kept to a limit, and how many are past one. Nothing is written to
+  any file, and the draft can be thrown away.
+- **What changed.** The agent can list every change in the draft against the ROM as opened,
+  table by table, old and new.
+- **Saving.** The agent can save the draft as a new file next to the original, with checksums
+  fixed as **Save as...** does. It never overwrites a file, so the original is never touched.
+  A text file beside it lists every change, so the tuner can read it. The answer repeats that
+  the ROM mustn't be flashed yet if the README still says so.
+- **Limits that hold.** The definition's min and max, and what the ROM can store, always apply
+  to the agent. Settings' **Ignore the definition's min and max** doesn't apply to it. A table
+  whose definition gives no limits is said so in the answer.
+- **Read only unless the user says.** Without the `--allow-save` start-up option, the program
+  can't save at all, and says how to turn it on. The agent can't change that. Tools that write
+  say so to the agent app, so it asks the user before running them.
+- **Only the user's folders.** The agent reaches only the log folder and the ECU definitions
+  folder from Settings (read, never changed), and ROM folders given with
+  `--rom-folder`, once or more. A path outside them is refused, even with `..` or a shortcut.
+  No folder is allowed by default.
+- **Never the car.** It has no tool to connect, read, write or flash an ECU or a cable, and the
+  program doesn't use any cable project.
+- **Going wrong.** Plain messages, not crashes, for: a missing or empty folder;
+  an empty log; a log too big to read (over 10 MB, as the
+  page says); a file that isn't a ROM; a ROM with no definition; a table that doesn't exist or
+  can't be edited; cells outside the table; a value that isn't a number; a save to a name that's
+  there; and two things asking at once.
+- The README says what the agent can and can't do, and that what the agent reads is sent to
+  whoever runs it (the AI company), so a shop should check that's allowed for its customers.
+- Tests run with made-up logs and ROMs and no agent, and check that nothing outside the allowed
+  folders is read, that a save never overwrites, and that limits can't be turned off.
+
+**Left out.** Live logging, connecting a cable, flashing or anything else touching the car;
+editing ECU definitions; combined tables; comparing two ROMs; matching a knock to the
+table cells it was in; making a new ROM from nothing; running in the page or over a network;
+asking the user inside RomTrace's page to approve; undo steps within a draft (throw it away and
+start again).
+
+**Questions.** The user asked not to be prompted, so each recommendation was taken as the
+answer. Decided by the lead, the user can change it:
+1. *A project of its own?* Yes, as the user asked: `RomTrace.Mcp`, using RomEditor and Replay
+   (and the definition formats it's given), not Web or Session, so it works without the page.
+2. *How does the agent connect?* Standard input and output, started by the agent app: what
+   Claude and most agents use, and nothing is open to the network.
+3. *How does the user approve changes?* Edits are only a draft, the answer shows old and new
+   values, and saving is the one step that writes, and it's off unless `--allow-save` is given.
+   The agent app asks before running a tool that writes. A new file beside the original, with a
+   change list, is what the user then opens in RomTrace to check before ever flashing.
+4. *Can the agent go past the definition's limits?* No, never; the setting for that is for the
+   user, in the page.
+5. *Which ROM folders?* Only those named with `--rom-folder`, none by default, so a shop can
+   point it at one customer's folder at a time.
+6. *Is the official C# MCP package used?* No. The part needed is small (five methods, one JSON
+   message per line), so it's written here, with nothing to download or add to the third-party
+   notices. It's in files of its own, so the package could replace it later.
+7. *Shipped how?* In each release package, like the converter tools.
+
+Truly the user's: trying it with a real agent app (Claude on the laptop) once built.
+
+**Design.** One new program, `src/RomTrace.Mcp`, plus four small moves so it can use what's
+there. No page work, no new messages to the page, and no change to a settings or log format.
+
+*Moves in the existing code, with no change the user sees, except that saves get safer:*
+- **`RomTrace.Settings`**, a new small project: `AppSettings.cs` moves there from Session as it
+  is (same file, same format). It uses Profiles and Trace. Session, Web, the three Dialogs
+  projects and Mcp use it. The Dialogs projects then drop Session if nothing else needs it.
+- **`LogFolder`**, a new public class in Replay: the log list, name check, size limit and reading
+  move there out of `ReplaySession`, which uses it too. It has an option to leave out links,
+  which only Mcp turns on.
+- **`RomFiles`** in RomEditor becomes public.
+- **`SafeFile.WriteNewBytes`** in Profiles, beside `WriteNewText`: writes a temporary file beside
+  the new one, flushes it, checks its length, then gives it its name, without overwriting.
+  `RomImage.SaveAs` uses it. Today a power cut can leave a short ROM under its real name; after
+  this the file is whole or isn't there, for the page too.
+
+`RomSession` isn't reused: it's the page's (one ROM, its messages and its windows). Opening a ROM
+takes three calls that are already public: `RomDefinitionFinder.Find`, `TableResolver.Resolve`
+and `RomImage.Create`. Changing one is `ValueEditor`, and reading a log is `LogAnalyzer`.
+`logger.json` isn't needed, as the Analyze page reads a log by its column names.
+
+*The new project* uses Settings, Profiles, Replay, RomEditor and the three definition formats;
+never Web, Session or a cable project. (Core comes along with Replay, but nothing in it that
+talks to an ECU is used.)
+
+| File | What it does |
+|------|--------------|
+| `Program.cs` | Takes stdin and stdout, reads the options, starts the server |
+| `StartOptions.cs` | `--rom-folder <full path>` (once or more) and `--allow-save` |
+| `Protocol/MessageReader.cs` | Reads one line at a time, up to 1 MB |
+| `Protocol/McpServer.cs` | Answers the five methods |
+| `Protocol/McpTool.cs` | A tool: name, description, arguments, hints, and the method to run |
+| `Tools/LogTools.cs`, `Tools/RomTools.cs` | The tools below |
+| `Tools/ToolArguments.cs` | Reads arguments, with a plain message when one is wrong |
+| `AllowedFolders.cs` | Says yes or no to a path |
+| `RomDrafts.cs` | The open ROMs |
+| `ChangeList.cs` | Every change in a draft, for the answer and the text file |
+
+**The protocol, written ourselves.** One JSON-RPC message per line, with System.Text.Json:
+`initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. That's little
+enough not to need a package. `Protocol/` knows nothing of ROMs or logs, so the official package
+could take its place later.
+- *Versions:* 2024-11-05, 2025-06-18 and 2025-11-25. Answer with the one asked for, or the newest
+  if it isn't one of these. (2025-03-26 is left out, as it needs several messages in one line.)
+- *Errors:* not JSON -32700, not a request -32600, unknown method -32601, unknown tool or bad
+  parameters -32602. A wrong argument or anything that fails inside a tool is a tool result with
+  `isError`, so the agent can read it and try again. An unexpected exception gives a plain
+  sentence, with the details on stderr. Nothing the agent sends ends the program.
+- *The rest:* an ID goes back as it came. A notification is never answered. A longer line than
+  1 MB is skipped to its end and answered with an error, without keeping it in memory. UTF-8
+  without a BOM, `\n` after each message, flushed each time. When stdin ends, the program exits
+  with 0.
+- *stdout is only the protocol.* `Program.cs` takes the raw stream first, then points
+  `Console.Out` at stderr, so a stray `Console.WriteLine` can't break it. Logging goes to stderr,
+  which agent apps keep. There's no log file.
+- *One thread.* One message is read, answered, then the next, so there are no locks, and two
+  requests at once take turns. The first `open_rom` is slow with a big definitions folder; keep
+  one `RomDefinitionFinder` for the whole run, as it remembers the files.
+
+**The tools.** Each answers with one text item holding JSON. Numbers have up to 7 significant
+digits, and one that isn't a number is null. Every ROM answer has `romId`, the full path and the
+ROM's own ID.
+
+| Tool | Arguments | Answers with |
+|------|-----------|--------------|
+| `list_logs` | `from` | Name, size, date and length, newest first, 100 at a time |
+| `analyze_log` | `log` | Length, top boost, peak rpm, worst knock, columns, and up to 200 events with when and at what rpm |
+| `read_log` | `log`, `columns`, `fromMs`, `toMs`, `maxRows` | Up to 300 rows (100 if not said) of up to 12 columns |
+| `list_roms` | `search`, `from` | Full paths in the allowed folders, 100 at a time |
+| `open_rom` | `path` | `romId`, car, definition, checksums, how many tables |
+| `list_tables` | `romId`, `category`, `search`, `from` | Categories with counts, and 200 tables at a time |
+| `read_table` | `romId`, `table`, `range` | Axes, units, min and max, values; up to 2,000 cells, or it asks for a range |
+| `change_table` | `romId`, `table`, `part` (cells, x, y), `way` (set, add, multiply), `amount`, `fromX`, `toX`, `fromY`, `toY` | Each cell's old and new value; how many were kept to a limit, left out, or are past a limit. Up to 1,000 cells |
+| `list_changes` | `romId`, `from` | Each changed cell, table by table, old and new, 1,000 at a time |
+| `save_rom` | `romId`, `fileName` | The new file, its change list, and the checksums |
+| `close_rom` | `romId` | How many changes were thrown away |
+
+- Cells count from 1 at the top left, as in `.change.json`, and the tools' descriptions say so.
+- `read_log` gives real rows, never averages, and says it gives one in every so many. It also
+  gives each column's lowest and highest over **every** row in the range, so thinning never
+  hides a peak or a knock.
+- Top boost, peak rpm and worst knock are worked out in the page's `analyze.js` today. `LogTools`
+  works them out the same way from the same column roles. A test holds the rules down.
+- Reading tools have `readOnlyHint`. `change_table`, `save_rom` and `close_rom` don't, and the
+  last two have `destructiveHint`, so the agent app asks. These are only hints: the folders, the
+  limits and `--allow-save` are what hold.
+- Switches and checksum tables can be read, not changed. A wrong table name is answered with a
+  few near ones. If two tables have one name, say so and refuse a change.
+
+**Which files it may open** (`AllowedFolders`), in this order, before anything touches the disk:
+1. It must be a full path. `\\?\` and `\\.\` are refused, and a network path is refused unless
+   it's under a `--rom-folder` that's on the network itself, so an agent can't make Windows sign
+   in to a stranger's server.
+2. `Path.GetFullPath` takes out any `..`. The result must start with an allowed folder **and a
+   separator** (`C:\roms2` isn't in `C:\roms`). Letter case is ignored on Windows only: on
+   Linux, and some Macs, `Roms` and `roms` are two folders.
+3. No `:` after the folder (a hidden stream on Windows), and only `.bin` or `.hex`.
+4. Then, on the disk, each part below the allowed folder is refused if it's a link
+   (`LinkTarget`). The allowed folder may be a link itself, as the user named it. `list_roms`
+   doesn't go into links either.
+
+A log goes by name only, and must be one the log folder's own list has. Hard links, and a link put
+in during a call, can't be caught; both need someone already on the computer.
+
+**Settings** are read again at each call that needs a folder, so a change in RomTrace counts at
+once, and are never written. If the file can't be read, the tool says so: it doesn't fall back to
+the defaults, which could be another customer's folder.
+
+**Drafts** are only in memory. Up to 4 ROMs can be open. IDs are `rom-1`, `rom-2` and so on,
+never used twice, so an old one can't point at another customer's ROM. Opening a path that's open
+gives back its draft, and says how many changes it has. A draft goes when it's saved, closed, or
+the program ends.
+- *Limits:* `ValueEditor` gets `ignoreLimits: false`, written in the code and never read from
+  Settings. A table with no min or max says so in every read and change. A cell already past a
+  limit can stay or come back, never go further.
+- *Not a number:* `change_table` checks the amount is finite before anything else (`1e999` reads
+  as infinity). `ValueEditor` plans the whole change first, so one that's refused changes nothing.
+
+**Saving**, only with `--allow-save`. Without it `save_rom` is still listed, and says how to turn
+it on.
+1. `fileName` is a plain name ending in `.bin` or `.hex`, in the original's folder;
+   `<name>-changed.bin` if not given. No folder, no Windows device name (`CON`).
+2. Both that name and `<name>.changes.txt` must be free.
+3. Make the change list **before** `SaveAs`, which makes the new values the original ones.
+4. Save the ROM, then write the list: the ROM it came from, its ID, the date, every change, and
+   the checksums. If only the list fails, say the ROM was saved without one, and answer with the
+   changes.
+
+Nothing is overwritten even if RomTrace, or another copy of this program, saves at the same
+moment, as the file gets its name only if that's still free. RomTrace reads a ROM whole and
+doesn't hold it, so both can have the same one open.
+
+**16-bit, 32-bit and checksums.**
+
+| On opening | `open_rom` | `save_rom` |
+|---|---|---|
+| Good (32-bit) | Says so | Fixes them, as **Save as...** does |
+| 16-bit, none found, or turned off | Says so | Saves, and says they're **not** fixed, so the flashing tool must |
+| Wrong | Opens, with a warning | Refuses, and says to look at it in RomTrace: the file may be a bad read, and fixing its checksums would hide that |
+
+Every `save_rom` answer, and the change list, has the README's "don't flash it yet" sentence. It's
+one constant, taken out when the README's is.
+
+**Packaging.** Only Web must be 32-bit, for the cable drivers, so a normal build of Mcp isn't. In
+the Windows package it's win-x86 like the rest, as they share one copy of .NET. Add it and
+Settings to `RomTrace.slnx`, and Mcp to `$programs` and `$runnable` in `build.ps1`. The README
+gets its rows in the project table, how to add it to Claude and to a generic client, what it can
+and can't do, and what's sent to the AI company. Nothing to add to the third-party notices.
+
+**Tests** in `tests/RomTrace.Mcp.Tests`: the real server on in-memory streams, with made-up logs,
+ROMs and settings in temporary folders.
+- *Protocol:* broken, blank and huge lines; notifications; unknown methods and tools; stdout has
+  nothing but messages.
+- *Folders:* `..`, a folder whose name starts the same, links, network paths, streams, letter case
+  on each system.
+- *Changing:* limits hold with the ignore setting on; `1e999`; cells outside the table; a refused
+  change changes nothing; 16-bit and 32-bit.
+- *Saving:* never without `--allow-save`; never over a file or a change list; wrong checksums.
+- *Other:* pulls and knocks are the same as Analyze gives; the program doesn't reference Web,
+  Session or a cable project. `SaveAs` and `ReplaySession` keep the tests they have.
+
+**Order to build**, a commit each, with its tests:
+1. `RomTrace.Settings`.
+2. `LogFolder`, `RomFiles` public, `WriteNewBytes`.
+3. The program and the protocol, with no tools.
+4. The log tools.
+5. `AllowedFolders`, and listing, opening and reading ROMs.
+6. `change_table`, `list_changes`, `close_rom`.
+7. `save_rom`.
+8. `build.ps1` and the README.
+
+Then the auditor: it changes file handling and saving ROMs.
+
+**Risks.**
+- Step 2 changes how the page saves ROMs. Run the real-ROM checks again after it.
+- Text in a log or definition could try to steer the agent. It can't get past the folders, the
+  limits or `--allow-save`, but the tuner must still read the change list.
+- A log doesn't say whose car it's from, so nothing can check that a log and a ROM go together.
+  `analyze_log` says so.
+- File names and full paths go to the AI company too, and shops put customers' names in them. The
+  README says so.
+- Two programs published to one folder must need the same DLLs. Start RomTrace itself from a
+  package too before releasing.
 
 ### Finish checking saving against real ROMs
 
