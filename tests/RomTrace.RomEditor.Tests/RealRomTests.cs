@@ -335,6 +335,7 @@ public sealed class RealRomTests(ITestOutputHelper output)
             return null;
         }
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        return RomSession.FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
+        RomImage rom = RomImage.Create("searched.bin", bytes, resolved.Tables, found.EcuKind, found.ChecksumModule);
+        return (rom as ThirtyTwoBitRom)?.FoundChecksumTables;
     }
 }

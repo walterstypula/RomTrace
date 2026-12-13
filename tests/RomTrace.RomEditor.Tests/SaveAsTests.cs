@@ -122,7 +122,7 @@ public sealed class SaveAsTests : IDisposable
             SwitchAddress = 0x220,
             SwitchSize = 12,
         };
-        return new RomImage("test.bin", bytes, [TestRom.ChecksumTable, secondTable]);
+        return new ThirtyTwoBitRom("test.bin", bytes, [TestRom.ChecksumTable, secondTable]);
     }
 
     private const string SixteenBitChecksumText = "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.";
@@ -199,7 +199,7 @@ public sealed class SaveAsTests : IDisposable
     [Fact]
     public void A16BitRom_WithNoChecksumTable_IsNotForThisEcu_NotNoTable()
     {
-        RomImage rom = new("test.bin", TestRom.Bytes(), [], EcuKind.SixteenBit);
+        var rom = new SixteenBitRom("test.bin", TestRom.Bytes(), []);
 
         Assert.Equal(ChecksumStatus.NotForThisEcu, rom.CheckChecksums().Status);
         Assert.Equal(ChecksumStatus.NotForThisEcu, rom.SaveAs(Path.Combine(_testRom.Folder, "copy.bin")).Status);

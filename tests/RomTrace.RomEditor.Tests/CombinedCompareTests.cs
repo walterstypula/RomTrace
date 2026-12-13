@@ -30,7 +30,7 @@ public sealed class CombinedCompareTests : IDisposable
     {
         byte[] bytes = TestRom.Bytes();
         change(bytes);
-        return WorkedOut(new RomImage("other.bin", bytes, _testRom.Open(bytes).Tables), recipes);
+        return WorkedOut(new ThirtyTwoBitRom("other.bin", bytes, _testRom.Open(bytes).Tables), recipes);
     }
 
     // The made-up ROM with only some of its tables, as the ROM to compare with.
@@ -45,7 +45,7 @@ public sealed class CombinedCompareTests : IDisposable
                 tables.Add(kept);
             }
         }
-        return WorkedOut(new RomImage("other.bin", TestRom.Bytes(), tables), recipes);
+        return WorkedOut(new ThirtyTwoBitRom("other.bin", TestRom.Bytes(), tables), recipes);
     }
 
     private static ComparedRom WorkedOut(RomImage rom, Recipe[] recipes)
@@ -261,7 +261,7 @@ public sealed class CombinedCompareTests : IDisposable
     [Fact]
     public void AReasonForAnotherRom_IsAboutIt()
     {
-        RomImage withoutAdvance = new("other.bin", TestRom.Bytes(), Mine().Tables.Where(t => t.Name != "Sample Advance").ToList());
+        var withoutAdvance = new ThirtyTwoBitRom("other.bin", TestRom.Bytes(), Mine().Tables.Where(t => t.Name != "Sample Advance").ToList());
 
         CombinedTableFinder.Make(withoutAdvance, Total, out string? aboutIt, who: "It");
         CombinedTableFinder.Make(withoutAdvance, Total, out string? aboutThisRom);

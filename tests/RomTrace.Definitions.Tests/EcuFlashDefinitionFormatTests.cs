@@ -557,7 +557,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.DoesNotContain(resolved.Tables, table => table.IsChecksum);
         Assert.Empty(resolved.LeftOut);
 
-        var rom = new RomImage("made.bin", image, resolved.Tables, found.EcuKind, found.ChecksumModule);
+        var rom = new ThirtyTwoBitRom("made.bin", image, resolved.Tables, found.EcuKind, found.ChecksumModule);
         Assert.Equal(EcuKind.ThirtyTwoBit, rom.EcuKind);
         ChecksumReport checksums = rom.CheckChecksums();
         Assert.Equal(ChecksumStatus.NoTable, checksums.Status);
@@ -569,7 +569,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
     {
         ResolvedTables resolved = TableResolver.Resolve(LoadMadeUpRom(), 1024);
         TableDefinition grid = resolved.Tables.Single(table => table.Name == "Made Grid");
-        var rom = new RomImage("made.bin", ImageWithId("MADE0001", 0x10), resolved.Tables, EcuKind.ThirtyTwoBit);
+        var rom = new ThirtyTwoBitRom("made.bin", ImageWithId("MADE0001", 0x10), resolved.Tables, EcuKind.ThirtyTwoBit);
 
         EditResult result = ValueEditor.Set(rom, grid.Cells!, [0], 60);
 
@@ -1032,7 +1032,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
     public void ALongChecksumModule_IsCutShortInTheStatus()
     {
         string longModule = new string('m', 100);
-        var rom = new RomImage("made.bin", new byte[1024], [], EcuKind.ThirtyTwoBit, longModule);
+        var rom = new ThirtyTwoBitRom("made.bin", new byte[1024], [], EcuKind.ThirtyTwoBit, longModule);
 
         string text = rom.CheckChecksums().Text;
 

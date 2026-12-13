@@ -13,7 +13,7 @@ public sealed class TableResolverTests : IDisposable
         byte[] bytes = TestRom.Bytes();
         FoundDefinition found = new RomDefinitionFinder(TestRom.DefinitionFormats).Find(_testRom.DefinitionFolder, bytes);
         _resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        _rom = new RomImage("test.bin", bytes, _resolved.Tables);
+        _rom = new ThirtyTwoBitRom("test.bin", bytes, _resolved.Tables);
     }
 
     public void Dispose() => _testRom.Dispose();

@@ -86,7 +86,7 @@ public sealed class CombinedTableTests : IDisposable
             Cells = sampleAdvance.Cells! with { Count = 2 },
             XAxis = sampleAdvance.YAxis,
         };
-        var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, bySpeed]);
+        var rom = new ThirtyTwoBitRom("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, bySpeed]);
 
         CombinedTable total = CombinedTableFinder.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Advance By Speed")], out _).Single();
 
@@ -101,7 +101,7 @@ public sealed class CombinedTableTests : IDisposable
         RomImage withSampleAdvance = _testRom.Open();
         TableDefinition sampleAdvance = withSampleAdvance.FindTable("Sample Advance")!;
         TableDefinition swapped = sampleAdvance with { Name = "Swapped", XAxis = sampleAdvance.YAxis, YAxis = sampleAdvance.XAxis };
-        var rom = new RomImage("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, swapped]);
+        var rom = new ThirtyTwoBitRom("test.bin", TestRom.Bytes(), [.. withSampleAdvance.Tables, swapped]);
 
         CombinedTable total = CombinedTableFinder.FindAll(rom, [AdvanceRecipe("Total", "Sample Timing", "Swapped")], out _).Single();
 

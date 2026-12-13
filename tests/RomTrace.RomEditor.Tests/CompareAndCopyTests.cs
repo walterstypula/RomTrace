@@ -31,7 +31,7 @@ public sealed class CompareAndCopyTests : IDisposable
         RomImage original = _testRom.Open();
         TableDefinition table = replacement(original);
         var tables = original.Tables.Select(t => t.Name == table.Name ? table : t).ToList();
-        return new ComparedRom(new RomImage("other.bin", TestRom.Bytes(), tables), "other.bin", "TEST0001", "a car");
+        return new ComparedRom(new ThirtyTwoBitRom("other.bin", TestRom.Bytes(), tables), "other.bin", "TEST0001", "a car");
     }
 
     private static List<string> Shown(RomImage rom, TableDefinition table) =>
@@ -117,7 +117,7 @@ public sealed class CompareAndCopyTests : IDisposable
     public void ATableTheOtherRomHasnt_IsMissing()
     {
         RomImage mine = Mine();
-        RomImage withoutRow = new("other.bin", TestRom.Bytes(), mine.Tables.Where(t => t.Name != "Sample Row").ToList());
+        var withoutRow = new ThirtyTwoBitRom("other.bin", TestRom.Bytes(), mine.Tables.Where(t => t.Name != "Sample Row").ToList());
         var other = new ComparedRom(withoutRow, "other.bin", "TEST0001", "a car");
 
         TableDefinition row = mine.FindTable("Sample Row")!;

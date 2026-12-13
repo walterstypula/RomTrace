@@ -118,7 +118,7 @@ public sealed class ValueEditorTests : IDisposable
         byte[] bytes = new byte[16];
         bytes[0] = 50;
         bytes[1] = 50;
-        var rom = new RomImage("falling.bin", bytes, TableResolver.Resolve([definition], bytes.Length).Tables);
+        var rom = new ThirtyTwoBitRom("falling.bin", bytes, TableResolver.Resolve([definition], bytes.Length).Tables);
         StoredValues falling = rom.FindTable("Falling")!.Cells!;
 
         ValueEditor.Step(rom, falling, [0], steps: 1, coarse: false);
@@ -356,7 +356,7 @@ public sealed class ValueEditorTests : IDisposable
         byte[] bytes = new byte[16];
         bytes[0] = first;
         bytes[1] = second;
-        var rom = new RomImage("limited.bin", bytes, TableResolver.Resolve([definition], bytes.Length).Tables);
+        var rom = new ThirtyTwoBitRom("limited.bin", bytes, TableResolver.Resolve([definition], bytes.Length).Tables);
         return (rom, rom.FindTable("Limited")!.Cells!);
     }
 
@@ -524,7 +524,7 @@ public sealed class ValueEditorTests : IDisposable
         byte[] bytes = new byte[8];
         storage.ToBytes(12).CopyTo(bytes, 0);
         storage.ToBytes(12).CopyTo(bytes, 4);
-        var rom = new RomImage("floats.bin", bytes, []);
+        var rom = new ThirtyTwoBitRom("floats.bin", bytes, []);
 
         Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [0], 20));
         Assert.Equal(new EditResult(Changed: 1, Clamped: 1), ValueEditor.Set(rom, values, [1], 3));
@@ -538,7 +538,7 @@ public sealed class ValueEditorTests : IDisposable
     {
         // An axis of three uint8 values, 0 to 255, which the definition allows only 20 to 200.
         var axisValues = new StoredValues(0, 3, StorageType.Parse("uint8", "big"), new Scaling("kph", "x", "x", "0", 1, 10, Min: 20, Max: 200));
-        var rom = new RomImage("axis.bin", [50, 100, 150, 0], []);
+        var rom = new ThirtyTwoBitRom("axis.bin", [50, 100, 150, 0], []);
 
         EditResult result = ValueEditor.Add(rom, axisValues, [0, 1, 2], 100);
 
@@ -604,7 +604,7 @@ public sealed class ValueEditorTests : IDisposable
         byte[] bytes = new byte[8];
         storage.ToBytes(12).CopyTo(bytes, 0);
         storage.ToBytes(12).CopyTo(bytes, 4);
-        var rom = new RomImage("floats.bin", bytes, []);
+        var rom = new ThirtyTwoBitRom("floats.bin", bytes, []);
 
         Assert.Equal(new EditResult(Changed: 1, PastLimits: 1), ValueEditor.Set(rom, values, [0], 20, ignoreLimits: true));
         Assert.Equal(new EditResult(Changed: 1, Clamped: 1, PastLimits: 1), ValueEditor.Set(rom, values, [1], 1e40, ignoreLimits: true));

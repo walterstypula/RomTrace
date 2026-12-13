@@ -510,7 +510,7 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         image[0x21] = 150;
 
         ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
-        var rom = new RomImage("made.bin", image, resolved.Tables);
+        var rom = new ThirtyTwoBitRom("made.bin", image, resolved.Tables);
         TableDefinition table = Assert.Single(resolved.Tables);
 
         Assert.Empty(resolved.LeftOut);
@@ -681,7 +681,7 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         image[0x30] = 9;
 
         ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
-        var rom = new RomImage("made.bin", image, resolved.Tables);
+        var rom = new ThirtyTwoBitRom("made.bin", image, resolved.Tables);
         TableDefinition table = Assert.Single(resolved.Tables);
 
         Assert.Empty(resolved.LeftOut);

@@ -242,11 +242,11 @@ public sealed class ChecksumTableFoundInRomTests : IDisposable
     public void ACopyOfTheRom_KeepsTheFoundTable()
     {
         IReadOnlyList<TableDefinition> found = SubaruChecksumFinder.Find(TestRom.Bytes());
-        var rom = new RomImage("test.bin", TestRom.Bytes(), [], EcuKind.ThirtyTwoBit, "subarudbw", found);
+        var rom = new ThirtyTwoBitRom("test.bin", TestRom.Bytes(), [], EcuKind.ThirtyTwoBit, "subarudbw", found);
 
         RomImage copy = rom.CopyAsItIsNow();
 
-        Assert.Equal(0x300, copy.FoundChecksumTableInUse!.SwitchAddress);
+        Assert.Equal(0x300, Assert.IsType<ThirtyTwoBitRom>(copy).FoundChecksumTableInUse!.SwitchAddress);
         Assert.Equal(FoundText, copy.CheckChecksums().Text);
     }
 
@@ -278,7 +278,7 @@ public sealed class ChecksumTableFoundInRomTests : IDisposable
                 SwitchSize = 24,
             });
         }
-        var rom = new RomImage("test.bin", TestRom.Bytes(), [], EcuKind.ThirtyTwoBit, "subarudbw", found);
+        var rom = new ThirtyTwoBitRom("test.bin", TestRom.Bytes(), [], EcuKind.ThirtyTwoBit, "subarudbw", found);
 
         string text = rom.CheckChecksums().Text;
 

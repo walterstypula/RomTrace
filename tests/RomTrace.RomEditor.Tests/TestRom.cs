@@ -168,6 +168,6 @@ public sealed class TestRom : IDisposable
         bytes ??= Bytes();
         FoundDefinition found = new RomDefinitionFinder(TestRom.DefinitionFormats).Find(DefinitionFolder, bytes);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        return new RomImage("test.bin", bytes, resolved.Tables, ecuKind);
+        return RomImage.Create("test.bin", bytes, resolved.Tables, ecuKind, checksumModule: null);
     }
 }

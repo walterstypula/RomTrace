@@ -6,13 +6,23 @@ namespace RomTrace.RomEditor;
 public sealed record ByteEdit(int Address, byte[] Before, byte[] After);
 
 /// <summary>
+/// What to say about a ROM's checksums when it's opened: <paramref name="First"/> straight after
+/// the sentence saying it was opened, <paramref name="Last"/> after what's said about its
+/// definition. Each starts with a space, or is "" when there's nothing to say.
+/// </summary>
+public sealed record ChecksumSentences(string First, string Last);
+
+/// <summary>
 /// An open ROM: its bytes as they were opened, as they are now, and its tables.
 /// </summary>
 /// <remarks>
 /// Every change goes through <see cref="Apply"/> as a list of byte edits, one list per thing
 /// the user did, so Undo puts back exactly that much.
+///
+/// What's done about the checksums depends on the kind of ECU, so each kind of ROM has its own
+/// class for that. Everything else is the same for them all, and is here.
 /// </remarks>
-public sealed class RomImage
+public abstract class RomImage
 {
     private byte[] _original;           // as opened, or as last saved
     private readonly byte[] _current;   // with the user's changes
@@ -22,33 +32,31 @@ public sealed class RomImage
     // One thing the user did. WhatChanged is what it changed, in words, or null if it wasn't said.
     private sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged);
 
-    // The bytes of the checksum table found in the ROM, as they were when it was opened, or
-    // null if none is used. Kept so an edit to the table's own ranges can be noticed: the table
-    // was only proved right with the ranges it had then. Not changed by saving.
-    private byte[]? _foundTableAsOpened;
-
     /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
-    /// <param name="checksumModule">the flashing tool's checksum code its definition names, like "subarudbw", or null</param>
-    /// <param name="foundChecksumTables">
-    /// the checksum tables found in the ROM's own bytes when it was opened, because its definition
-    /// has none, or null if they weren't looked for
-    /// </param>
-    public RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind = EcuKind.Unknown,
-        string? checksumModule = null, IReadOnlyList<TableDefinition>? foundChecksumTables = null)
+    protected RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind)
     {
         FileName = fileName;
         _original = (byte[])bytes.Clone();
         _current = (byte[])bytes.Clone();
         Tables = tables;
         EcuKind = ecuKind;
-        ChecksumModule = checksumModule;
-        FoundChecksumTables = foundChecksumTables;
+    }
 
-        TableDefinition? found = FoundChecksumTableInUse;
-        if (found is not null)
+    /// <summary>
+    /// Makes the right class of ROM for the kind of ECU. This is the only place that picks it.
+    /// </summary>
+    /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
+    /// <param name="checksumModule">the flashing tool's checksum code its definition names, like "subarudbw", or null</param>
+    public static RomImage Create(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind, string? checksumModule)
+    {
+        if (ecuKind == EcuKind.SixteenBit)
         {
-            _foundTableAsOpened = bytes.AsSpan(found.SwitchAddress, found.SwitchSize).ToArray();
+            return new SixteenBitRom(fileName, bytes, tables);
         }
+
+        // A ROM whose kind isn't known is treated as a 32-bit one.
+        IReadOnlyList<TableDefinition>? foundChecksumTables = ThirtyTwoBitRom.FindChecksumTablesIfNeeded(bytes, tables, checksumModule);
+        return new ThirtyTwoBitRom(fileName, bytes, tables, ecuKind, checksumModule, foundChecksumTables);
     }
 
     /// <summary>
@@ -59,39 +67,6 @@ public sealed class RomImage
     public IReadOnlyList<TableDefinition> Tables { get; }
 
     public EcuKind EcuKind { get; }
-
-    /// <summary>
-    /// The flashing tool's checksum code the definition names, like "subarudbw", or null.
-    /// </summary>
-    public string? ChecksumModule { get; }
-
-    /// <summary>
-    /// The checksum tables found in the ROM's own bytes when it was opened, or null if they
-    /// weren't looked for. They aren't in <see cref="Tables"/>: they aren't the definition's, so
-    /// they're never listed, compared, copied or saved into a definition.
-    /// </summary>
-    public IReadOnlyList<TableDefinition>? FoundChecksumTables { get; }
-
-    /// <summary>
-    /// The checksum table found in the ROM that's checked and fixed, or null if there's none.
-    /// It's used only when the definition has no checksum table of its own and exactly one was
-    /// found: with more than one, picking one would be a guess.
-    /// </summary>
-    public TableDefinition? FoundChecksumTableInUse
-    {
-        get
-        {
-            if (!ChecksumsAreFixedHere || DefinitionChecksumTables().Count > 0)
-            {
-                return null;
-            }
-            if (FoundChecksumTables is null || FoundChecksumTables.Count != 1)
-            {
-                return null;
-            }
-            return FoundChecksumTables[0];
-        }
-    }
 
     public bool CanUndo => _undo.Count > 0;
 
@@ -110,14 +85,12 @@ public sealed class RomImage
     /// this ROM. The copy counts today's bytes as "as opened", so it shows no unsaved changes:
     /// don't use it to tell whether this ROM has any.
     /// </summary>
-    public RomImage CopyAsItIsNow()
-    {
-        var copy = new RomImage(FileName, _current, Tables, EcuKind, ChecksumModule, FoundChecksumTables);
-        // The found table's bytes as they were when this ROM was opened, not as they are now,
-        // so the copy still notices an edit to its ranges.
-        copy._foundTableAsOpened = _foundTableAsOpened;
-        return copy;
-    }
+    public RomImage CopyAsItIsNow() => MakeCopy(_current);
+
+    /// <summary>
+    /// A new ROM of the same class with these bytes, and everything else as this one has it.
+    /// </summary>
+    protected abstract RomImage MakeCopy(byte[] bytes);
 
     public double ReadStored(StoredValues values, int index) => values.Storage.Read(_current, values.AddressOf(index));
 
@@ -275,10 +248,7 @@ public sealed class RomImage
     {
         // Fix the checksums on a copy, so nothing changes here if writing fails.
         byte[] bytes = (byte[])_current.Clone();
-        foreach (TableDefinition table in ChecksumTables(bytes))
-        {
-            SubaruChecksum.Fix(bytes, table);
-        }
+        FixChecksumsIn(bytes);
 
         // If a checksum covers another checksum table, fixing them in the wrong order would
         // leave one wrong. Check, rather than trust it, before anything is written.
@@ -333,160 +303,26 @@ public sealed class RomImage
         return report;
     }
 
-    // A 16-bit ECU doesn't use the 32-bit Subaru checksum, so running it there would write
-    // numbers where the ECU doesn't want them. Its checksum is left to the flashing tool.
-    private static readonly ChecksumReport NotForThisEcu = new(ChecksumStatus.NotForThisEcu,
-        "Like RomRaider, RomTrace doesn't check or fix a 16-bit ECU's checksum. Your flashing tool must.");
-
     /// <summary>
     /// Why a checksum table can't be changed or copied by hand, for the message that refuses it.
     /// </summary>
     /// <param name="theyArent">what isn't done, like "They aren't copied.", where the checksums are fixed on saving</param>
-    public string WhyChecksumsArentEdited(string theyArent)
-    {
-        // On a 16-bit ECU they aren't fixed on saving either, so saying they are would be wrong.
-        if (!ChecksumsAreFixedHere)
-        {
-            return "The checksum table isn't used on a 16-bit ECU. Your flashing tool must fix the checksum.";
-        }
-        return $"The checksums are fixed when the ROM is saved. {theyArent}";
-    }
+    public abstract string WhyChecksumsArentEdited(string theyArent);
 
     /// <summary>
-    /// What the checksums in these bytes are like. On a 16-bit ECU they're never checked.
+    /// What to say about the checksums when the ROM is opened.
+    /// </summary>
+    /// <param name="checksums">what the ROM's checksums are like, as just checked</param>
+    public abstract ChecksumSentences SayOnOpening(ChecksumReport checksums);
+
+    /// <summary>
+    /// What the checksums in these bytes are like.
     /// </summary>
     /// <param name="justFixed">true when the bytes are the ones being saved, with their checksums just fixed</param>
-    private ChecksumReport CheckChecksumsOf(byte[] bytes, bool justFixed)
-    {
-        if (!ChecksumsAreFixedHere)
-        {
-            return NotForThisEcu;
-        }
-
-        // The found table was only proved right with the ranges it had when the ROM was opened.
-        // With different ranges it may not be a checksum table at all, so it isn't used.
-        TableDefinition? found = FoundChecksumTableInUse;
-        if (found is not null && FoundTableRangesWereEdited(bytes))
-        {
-            return new ChecksumReport(ChecksumStatus.NoTable,
-                $"An edit changed the checksum table RomTrace found in the ROM (at 0x{found.SwitchAddress:X}), so RomTrace didn't check or fix the checksums. Your flashing tool must fix them.");
-        }
-
-        ChecksumReport report = SubaruChecksum.Check(bytes, ChecksumTables(bytes));
-
-        // A tuner flashing the ROM should know the table didn't come from its definition, and
-        // that only the one table found was checked.
-        if (found is not null && report.Status == ChecksumStatus.Good)
-        {
-            int checksums = found.SwitchSize / SubaruChecksum.EntrySize;
-            string foundOne = $"This ROM's definition doesn't say where the checksum table is, so RomTrace looked in the ROM and found one (at 0x{found.SwitchAddress:X}, {checksums} checksums).";
-            if (justFixed)
-            {
-                return new ChecksumReport(ChecksumStatus.Good, $"{foundOne} RomTrace fixed the checksums in that table.");
-            }
-            return new ChecksumReport(ChecksumStatus.Good, $"{foundOne} The checksums in that table are good, and RomTrace fixes them on saving.");
-        }
-
-        // Some definitions name the flashing tool's own checksum code instead of saying where
-        // the checksum table is. When RomTrace can't find the table in the ROM for certain, it
-        // doesn't guess, so the user is told the checksums are the flashing tool's job.
-        if (report.Status == ChecksumStatus.NoTable && ChecksumModule is not null)
-        {
-            return new ChecksumReport(ChecksumStatus.NoTable,
-                $"This ROM's definition leaves its checksums to the flashing tool (checksum module \"{ShortenedForMessage(ChecksumModule)}\"){WhyNoTableWasFound()}. Your flashing tool must fix them.");
-        }
-        return report;
-    }
-
-    // How many found tables' addresses a message names. The log has them all.
-    private const int FoundTablesNamed = 5;
+    protected abstract ChecksumReport CheckChecksumsOf(byte[] bytes, bool justFixed);
 
     /// <summary>
-    /// The end of the sentence saying the checksums weren't checked, after the checksum module:
-    /// what looking in the ROM for the table came to, if it was looked for.
+    /// Puts the checksums in these bytes right, where RomTrace fixes them for this kind of ROM.
     /// </summary>
-    private string WhyNoTableWasFound()
-    {
-        if (FoundChecksumTables is null)
-        {
-            return ", so RomTrace didn't check or fix them";
-        }
-        if (FoundChecksumTables.Count == 0)
-        {
-            return ", and RomTrace couldn't find its checksum table in the ROM (it can't when they're wrong or turned off), so RomTrace didn't check or fix them";
-        }
-
-        var addresses = new List<string>();
-        foreach (TableDefinition table in FoundChecksumTables.Take(FoundTablesNamed))
-        {
-            addresses.Add($"0x{table.SwitchAddress:X}");
-        }
-        string firstFew = FoundChecksumTables.Count > FoundTablesNamed ? $"; the first {FoundTablesNamed}" : "";
-        return $", and RomTrace found {FoundChecksumTables.Count} tables in the ROM that could be its checksum table (at {string.Join(", ", addresses)}{firstFew}), so it didn't check or fix them rather than guess";
-    }
-
-    /// <summary>
-    /// Text from a definition, cut to its first 40 characters with "..." after if it's longer.
-    /// A definition can hold text of any length, and pages of it would hide what the message says.
-    /// </summary>
-    private static string ShortenedForMessage(string text)
-    {
-        const int longest = 40;
-        return text.Length <= longest ? text : text[..longest] + "...";
-    }
-
-    /// <summary>
-    /// The tables whose checksums are checked and fixed in these bytes: the definition's, or
-    /// failing that, the one found in the ROM, as long as no edit has changed its ranges. None
-    /// on a 16-bit ECU, even if its definition has one: the table stays in the list, read only,
-    /// but isn't used.
-    /// </summary>
-    private List<TableDefinition> ChecksumTables(byte[] bytes)
-    {
-        if (!ChecksumsAreFixedHere)
-        {
-            return [];
-        }
-
-        List<TableDefinition> fromDefinition = DefinitionChecksumTables();
-        TableDefinition? found = FoundChecksumTableInUse;
-        if (fromDefinition.Count == 0 && found is not null && !FoundTableRangesWereEdited(bytes))
-        {
-            return [found];
-        }
-        return fromDefinition;
-    }
-
-    /// <summary>
-    /// True when any start or end of a range in the found table differs in these bytes from the
-    /// ROM as opened. Its stored numbers may differ: those are put right on saving.
-    /// </summary>
-    private bool FoundTableRangesWereEdited(byte[] bytes)
-    {
-        TableDefinition? found = FoundChecksumTableInUse;
-        if (found is null || _foundTableAsOpened is null)
-        {
-            return false;
-        }
-
-        for (int entry = 0; entry + SubaruChecksum.EntrySize <= found.SwitchSize; entry += SubaruChecksum.EntrySize)
-        {
-            // The start and end are the first 8 of the entry's 12 bytes.
-            ReadOnlySpan<byte> rangeNow = bytes.AsSpan(found.SwitchAddress + entry, 8);
-            ReadOnlySpan<byte> rangeAsOpened = _foundTableAsOpened.AsSpan(entry, 8);
-            if (!rangeNow.SequenceEqual(rangeAsOpened))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private List<TableDefinition> DefinitionChecksumTables() =>
-        Tables.Where(t => t.IsChecksum && t.Kind == TableKind.Switch).ToList();
-
-    // The one rule for whether RomTrace checks and fixes this ROM's checksums: always, unless
-    // the definition says it's a 16-bit ECU. One RomTrace can't tell is treated as 32-bit, as
-    // before the kind was known.
-    private bool ChecksumsAreFixedHere => EcuKind != EcuKind.SixteenBit;
+    protected abstract void FixChecksumsIn(byte[] bytes);
 }

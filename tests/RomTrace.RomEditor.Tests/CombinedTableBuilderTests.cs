@@ -382,7 +382,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
     public void ARomWithOnlySwitches_HasNothingToCombine()
     {
         var onlySwitch = new TableDefinition { Name = "Only Switch", Category = "Switches", Kind = TableKind.Switch, SwitchAddress = 0x1A0, SwitchSize = 2 };
-        var rom = new RomImage("switches.bin", TestRom.Bytes(), [onlySwitch, TestRom.ChecksumTable]);
+        var rom = new ThirtyTwoBitRom("switches.bin", TestRom.Bytes(), [onlySwitch, TestRom.ChecksumTable]);
 
         List<string> problems = CombinedTableBuilder.Problems(rom, SamplePlus(), null, [], out _);
 

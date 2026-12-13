@@ -108,7 +108,7 @@ public sealed class SameRomInEachFormatTests : IDisposable
         FoundDefinition found = FindIn(formatFolder);
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, RomBytes().Length);
         Assert.Empty(resolved.LeftOut);
-        return new RomImage("same.bin", RomBytes(), resolved.Tables, found.EcuKind, found.ChecksumModule);
+        return new ThirtyTwoBitRom("same.bin", RomBytes(), resolved.Tables, found.EcuKind, found.ChecksumModule);
     }
 
     [Theory]

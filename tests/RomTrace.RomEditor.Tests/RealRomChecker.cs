@@ -479,9 +479,8 @@ public sealed class RealRomChecker
         {
             FoundDefinition found = _finder.Find(_definitionFolder, bytes);
             ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-            // Looked for in the ROM just as opening it does, so the two say the same about its checksums.
-            IReadOnlyList<TableDefinition>? foundChecksumTables = RomSession.FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
-            rom = new RomImage(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind, found.ChecksumModule, foundChecksumTables);
+            // Made just as opening it does, so the two say the same about its checksums.
+            rom = RomImage.Create(Path.GetFileName(romFile), bytes, resolved.Tables, found.EcuKind, found.ChecksumModule);
         }
         catch (RomDefinitionException)
         {
@@ -530,7 +529,7 @@ public sealed class RealRomChecker
         switch (status)
         {
             case ChecksumStatus.Good:
-                return kind + (rom.FoundChecksumTableInUse is null ? ", checksums good" : ", checksums good, with the table found in the ROM");
+                return kind + ((rom as ThirtyTwoBitRom)?.FoundChecksumTableInUse is null ? ", checksums good" : ", checksums good, with the table found in the ROM");
             case ChecksumStatus.Off:
                 return kind + ", checksums turned off";
             case ChecksumStatus.NoTable:
@@ -736,7 +735,7 @@ public sealed class RealRomChecker
             }
         }
         // A table found in the ROM, when its definition has none, is fixed on saving too.
-        TableDefinition? found = rom.FoundChecksumTableInUse;
+        TableDefinition? found = (rom as ThirtyTwoBitRom)?.FoundChecksumTableInUse;
         if (found is not null)
         {
             ranges.Add(new ByteRange(found.SwitchAddress, found.SwitchAddress + found.SwitchSize));

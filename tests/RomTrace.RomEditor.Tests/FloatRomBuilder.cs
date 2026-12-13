@@ -46,7 +46,7 @@ internal sealed class FloatRomBuilder
     // Adds a table made elsewhere, stored wherever it says.
     public void Add(TableDefinition table) => _tables.Add(table);
 
-    public RomImage Build() => new("parts.bin", _bytes, _tables);
+    public RomImage Build() => new ThirtyTwoBitRom("parts.bin", _bytes, _tables);
 
     private StoredValues Floats(string units, double[] values, string format = "0.00")
     {

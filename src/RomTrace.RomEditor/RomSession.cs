@@ -500,8 +500,8 @@ public sealed partial class RomSession
 
         _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
         // Straight after the opening sentence, so it's read before anything else.
-        _status += ChecksumsNotChecked(_rom, checksums);
-        _status += ChecksumTableFoundInRom(_rom);
+        ChecksumSentences aboutChecksums = _rom.SayOnOpening(checksums);
+        _status += aboutChecksums.First;
         if (resolved.LeftOut.Count > 0)
         {
             _status += $" {resolved.LeftOut.Count} tables in the definition couldn't be used (RomTrace's own log says which, and why).";
@@ -512,7 +512,7 @@ public sealed partial class RomSession
             _status += " " + LimitsIgnoredSentence;
         }
         _status += RomDefinitionFinder.UnreadableSentence(found.Unreadable);
-        _status += CheckedAs32Bit(_rom, checksums);
+        _status += aboutChecksums.Last;
         _status += _opened.SizeWarning;
         _status += recipes.Problem;
     }
@@ -520,36 +520,6 @@ public sealed partial class RomSession
     // Said on opening a ROM while the user has chosen to ignore the definition's limits. One
     // setting covers every ROM, so a tuner moving on to the next car is reminded it's still on.
     private const string LimitsIgnoredSentence = "The definition's min and max are being ignored (Settings).";
-
-    /// <summary>
-    /// The checksum sentence, for the status, when RomTrace won't fix this ROM's checksums on
-    /// saving, or "". A saved ROM with wrong checksums can stop the car starting, so this is
-    /// said in the status on opening, not only in the ROM's details.
-    /// </summary>
-    private static string ChecksumsNotChecked(RomImage rom, ChecksumReport checksums)
-    {
-        if (checksums.Status == ChecksumStatus.NoTable || checksums.Status == ChecksumStatus.Off)
-        {
-            return " " + checksums.Text;
-        }
-
-        // On a 16-bit ECU whose definition lists a checksum table, the user is told first that
-        // the table isn't used, then that the flashing tool must fix the checksums.
-        if (checksums.Status == ChecksumStatus.NotForThisEcu)
-        {
-            return UnusedChecksumTable(rom) + " " + checksums.Text;
-        }
-        return "";
-    }
-
-    /// <summary>
-    /// A sentence for the status when the checksum table being fixed was found in the ROM, not
-    /// given by its definition, or "". A tuner about to flash the ROM should know that.
-    /// </summary>
-    private static string ChecksumTableFoundInRom(RomImage rom)
-    {
-        return rom.FoundChecksumTableInUse is null ? "" : " RomTrace found its checksum table in the ROM itself.";
-    }
 
     /// <summary>
     /// A sentence for the status saying which definition file was used, in which format, and
@@ -563,40 +533,6 @@ public sealed partial class RomSession
             return used;
         }
         return used + $" This ROM is also in {RomDefinitionFinder.NameSome(found.AlsoMatching)}, but {found.File} was used.";
-    }
-
-    /// <summary>
-    /// A sentence for the status when the checksums are wrong on a ROM whose definition doesn't
-    /// say what kind of ECU it is, or "". They were checked as a 32-bit ECU's, and if it's
-    /// really a 16-bit one, that's why they look wrong.
-    /// </summary>
-    private static string CheckedAs32Bit(RomImage rom, ChecksumReport checksums)
-    {
-        if (rom.EcuKind != EcuKind.Unknown || checksums.Status != ChecksumStatus.Wrong)
-        {
-            return "";
-        }
-        return " RomTrace couldn't tell from the definition whether this is a 16-bit or 32-bit ECU, so it checked the checksums as a 32-bit one's.";
-    }
-
-    /// <summary>
-    /// A sentence for the status when a 16-bit ROM's definition has a checksum table, or "".
-    /// The table is still listed, so the user should know it's never fixed.
-    /// </summary>
-    private static string UnusedChecksumTable(RomImage rom)
-    {
-        if (rom.EcuKind != EcuKind.SixteenBit)
-        {
-            return "";
-        }
-        foreach (TableDefinition table in rom.Tables)
-        {
-            if (table.IsChecksum)
-            {
-                return $" Its definition has \"{table.Name}\", but it isn't used on a 16-bit ECU.";
-            }
-        }
-        return "";
     }
 
     /// <summary>
@@ -641,46 +577,14 @@ public sealed partial class RomSession
         LogUnreadable(found.Unreadable);
 
         ResolvedTables resolved = TableResolver.Resolve(found.Chain, bytes.Length);
-        IReadOnlyList<TableDefinition>? foundChecksumTables = FindChecksumTablesIfNeeded(bytes, found, resolved.Tables);
-        LogChecksumSearch(file, foundChecksumTables);
         // The kind is worked out once, here, and goes with the ROM: it decides the IAM's scale
         // and whether the checksums are checked and fixed.
-        var rom = new RomImage(file, bytes, resolved.Tables, found.EcuKind, found.ChecksumModule, foundChecksumTables);
+        RomImage rom = RomImage.Create(file, bytes, resolved.Tables, found.EcuKind, found.ChecksumModule);
+        if (rom is ThirtyTwoBitRom thirtyTwoBitRom)
+        {
+            LogChecksumSearch(file, thirtyTwoBitRom.FoundChecksumTables);
+        }
         return new LoadedRom(path, bytes.Length, rom, found, resolved);
-    }
-
-    // The checksum module some definitions name for Subaru's 32-bit checksums, where the
-    // flashing tool finds the checksum table itself.
-    private const string SubaruChecksumModule = "subarudbw";
-
-    /// <summary>
-    /// Looks in the ROM's own bytes for its checksum table, when its definition has none but
-    /// says the ROM uses Subaru's 32-bit checksums. Null when it isn't looked for.
-    /// </summary>
-    /// <remarks>
-    /// It goes by the checksum module, not by the definition's format: a definition saved as
-    /// JSON from one that names the module is searched too, and one that names nothing gives no
-    /// reason to think its ROM has this kind of table. It's searched on every opening and
-    /// never kept, so two ROMs with the same ID each get their own table.
-    /// </remarks>
-    internal static IReadOnlyList<TableDefinition>? FindChecksumTablesIfNeeded(byte[] bytes, FoundDefinition found, IReadOnlyList<TableDefinition> tables)
-    {
-        if (found.EcuKind == EcuKind.SixteenBit)
-        {
-            return null; // a 16-bit ECU's checksums are never checked or fixed
-        }
-        if (!string.Equals(found.ChecksumModule, SubaruChecksumModule, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        foreach (TableDefinition table in tables)
-        {
-            if (table.IsChecksum && table.Kind == TableKind.Switch)
-            {
-                return null; // the definition says where it is
-            }
-        }
-        return SubaruChecksumFinder.Find(bytes);
     }
 
     /// <summary>

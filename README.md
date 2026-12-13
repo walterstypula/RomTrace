@@ -756,6 +756,8 @@ list, never by file name.
 | `StorageType.cs`            | How a number is stored: uint8, int16, float and so on.               |
 | `Scaling.cs`                | Turns stored numbers into values, and back, with the definition's formulas. |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
+| `SixteenBitRom.cs`          | A 16-bit ECU's ROM: its checksums are never checked or fixed.        |
+| `ThirtyTwoBitRom.cs`        | A 32-bit ECU's ROM: its checksums are checked, and fixed on saving.  |
 | `RomFiles.cs`               | Reading ROM files, the paths typed for them, and where to save.      |
 | `ValueEditor.cs`            | Sets, adds, multiplies, steps and pastes values.                     |
 | `ComparedRom.cs`            | A second ROM to compare with: which tables and values differ.        |

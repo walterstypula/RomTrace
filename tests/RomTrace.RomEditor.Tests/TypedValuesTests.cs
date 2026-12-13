@@ -349,7 +349,7 @@ public sealed class TypedValuesTests
         bytes[4000] = 1;
         bytes[4001] = 2;
         bytes[4002] = 3;
-        var rom = new RomImage("parts.bin", bytes, built.Tables);
+        var rom = new ThirtyTwoBitRom("parts.bin", bytes, built.Tables);
         CombinedTable combined = Make(rom, Recipe("Base", Part("Comp", PartWay.Add)));
 
         // Make sure the label really has the leftovers, or this test would show nothing.
