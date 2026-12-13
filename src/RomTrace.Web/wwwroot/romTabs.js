@@ -14,6 +14,7 @@ let openTables = [];        // the open tables' names, in the order of their tab
 let frontTable = null;      // the name of the one in front, or null
 let tabs = [];              // one per open table: { name, box, tabButton, closeButton }
 let widthsHeld = false;     // whether the tabs keep their widths while the mouse closes them
+let widthsTimer = 0;        // the wait before the tabs are resized after a close
 
 // The places in the open tables, by tableKey: whatever the caller gave keepPlace.
 const places = new Map();
@@ -86,12 +87,20 @@ function closeTab(name) {
   send("rom.closeTable", { table: name, romNumber });
 }
 
-// Closes a tab with the mouse. The other tabs keep their widths until the mouse leaves them, so the
-// next tab's close button comes under the mouse, and several can be closed without moving it.
+// Closes a tab with the mouse. The other tabs keep their widths for a moment, so several can be
+// closed without moving it.
 function closeTabWithMouse(name, event) {
-  // A finger has nothing to leave with, and Enter or Space on the button isn't the mouse.
-  if (event.pointerType === "mouse") widthsHeld = true;
+  // Only for the mouse, which stays where it is for the next close. A finger or the keyboard doesn't.
+  if (event.pointerType === "mouse") holdWidths();
   closeTab(name);
+}
+
+// Keeps the widths until half a second after the last close, so the next close button comes under the
+// mouse when closing several, and the tabs still resize soon after the last one.
+function holdWidths() {
+  widthsHeld = true;
+  clearTimeout(widthsTimer);
+  widthsTimer = setTimeout(letWidthsGo, 500);
 }
 
 // Lets the tabs take the widths that suit how many there are.
