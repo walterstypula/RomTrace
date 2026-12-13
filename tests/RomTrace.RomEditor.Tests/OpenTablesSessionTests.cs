@@ -8,8 +8,8 @@ namespace RomTrace.RomEditor.Tests;
 /// temporary folder.
 /// </summary>
 /// <remarks>
-/// The recipe file has Total 1 to Total 12, each Sample Timing with Sample Advance added, so
-/// there are enough tables to fill every tab.
+/// The recipe file has Total 1 to Total 20, each Sample Timing with Sample Advance added, so
+/// many can be open at once.
 /// </remarks>
 public sealed class OpenTablesSessionTests : IDisposable
 {
@@ -29,7 +29,7 @@ public sealed class OpenTablesSessionTests : IDisposable
 
     public void Dispose() => _testRom.Dispose();
 
-    private static List<string> AllTotals() => Enumerable.Range(1, OpenTables.Most).Select(number => $"Total {number}").ToList();
+    private static List<string> AllTotals() => Enumerable.Range(1, 20).Select(number => $"Total {number}").ToList();
 
     private static string RecipeJson(string name, string part = "Sample Advance") =>
         $$"""{ "name": "{{name}}", "base": ["Sample Timing"], "parts": [ { "tables": ["{{part}}"], "way": "add" } ] }""";
@@ -153,19 +153,19 @@ public sealed class OpenTablesSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task A13thTable_IsRefused_AndNothingChanges()
+    public async Task ManyTables_CanBeOpenAtOnce()
     {
         await OpenRomAsync();
         await OpenTablesAsync(AllTotals());
 
         await OpenTablesAsync("Sample Timing");
 
-        Assert.Equal("12 tables are open, and that's the most there can be. Close one first.", LastError?.Text);
-        AssertOpen("Total 12", AllTotals().ToArray());
+        Assert.Null(LastError);
+        AssertOpen("Sample Timing", [.. AllTotals(), "Sample Timing"]);
     }
 
     [Fact]
-    public async Task With12Open_OneOfThemStillComesForward_AndAnUnknownOneGetsItsOwnError()
+    public async Task WithManyOpen_OneOfThemComesForward_AndAnUnknownOneGetsItsOwnError()
     {
         await OpenRomAsync();
         await OpenTablesAsync(AllTotals());
@@ -319,21 +319,7 @@ public sealed class OpenTablesSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task SavingANewCombinedTable_With12Open_SavesIt_AndSaysWhyItWasntOpened()
-    {
-        await OpenRomAsync();
-        await OpenTablesAsync(AllTotals());
-
-        await SaveAsync("Brand New");
-
-        Assert.Null(LastError);
-        Assert.Contains(Recipes.ReadFile(_recipesPath).Recipes, recipe => recipe.Name == "Brand New");
-        AssertOpen("Total 12", AllTotals().ToArray());
-        Assert.EndsWith("Brand New wasn't opened, as 12 tables are open, and that's the most there can be. Close one first.", LastState.Status);
-    }
-
-    [Fact]
-    public async Task RenamingACombinedTableBehind_RenamesItsTab_AndBringsItForward_EvenWith12Open()
+    public async Task RenamingACombinedTableBehind_RenamesItsTab_AndBringsItForward()
     {
         await OpenRomAsync();
         await OpenTablesAsync(AllTotals());
@@ -344,7 +330,6 @@ public sealed class OpenTablesSessionTests : IDisposable
         expected[1] = "Renamed";
         AssertOpen("Renamed", expected.ToArray());
         Assert.Equal("Renamed", LastTable.Name);
-        Assert.DoesNotContain("wasn't opened", LastState.Status);
     }
 
     [Fact]

@@ -188,7 +188,7 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    address (a `ramoffset` other than 0) isn't opened.
 2. Pick a table from the list. Tables are in their categories; **Search tables** finds them
    by name, and **Modified only** shows only the ones you've changed (they have a dot).
-   Each table opens in a tab of its own above the grid, up to 12 at a time, all from the open
+   Each table opens in a tab of its own above the grid, as many as you like, all from the open
    ROM. Picking one that's already open brings its tab to the front. The **×** on a tab, or a
    middle-click, closes it; the changes you made stay in the ROM. The tabs get narrower
    once two rows are full, and keep their size while you close several one after another. With

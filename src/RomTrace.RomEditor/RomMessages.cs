@@ -12,7 +12,7 @@ namespace RomTrace.RomEditor;
 /// <item>rom.open (File): open a ROM file. Unsaved changes to the ROM that
 /// was open are lost, so the page asks the user first.</item>
 /// <item>rom.openTable (Table): open a table in a tab of its own, in front. One that's open already
-/// is only brought to the front. At most 12 can be open: one more is refused.</item>
+/// is only brought to the front.</item>
 /// <item>rom.closeTable (Table): close a table's tab. If it was in front, the one in front before it
 /// is again. It does nothing if the table isn't open.</item>
 /// <item>rom.set (Table, Part, Indexes, Value): set the cells to a value.</item>

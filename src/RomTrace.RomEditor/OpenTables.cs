@@ -9,11 +9,6 @@ namespace RomTrace.RomEditor;
 /// </remarks>
 internal sealed class OpenTables
 {
-    /// <summary>
-    /// The most tables that can be open at once, so the page stays quick and the row of tabs readable.
-    /// </summary>
-    public const int Most = 12;
-
     // The same names twice: in the order of their tabs, and in the order they were last in front,
     // with the one in front now at the end. So when that one closes, the next is always known.
     private readonly List<string> _inTabOrder = [];
@@ -29,8 +24,6 @@ internal sealed class OpenTables
     /// </summary>
     public string? Front => _lastInFront.LastOrDefault();
 
-    public bool IsFull => _inTabOrder.Count >= Most;
-
     public bool Contains(string name) => _inTabOrder.Contains(name);
 
     /// <summary>
@@ -41,10 +34,6 @@ internal sealed class OpenTables
     {
         if (!Contains(name))
         {
-            if (IsFull)
-            {
-                throw new InvalidOperationException($"{Most} tables are open, and that's the most there can be. Close one first.");
-            }
             _inTabOrder.Add(name);
         }
         _lastInFront.Remove(name);

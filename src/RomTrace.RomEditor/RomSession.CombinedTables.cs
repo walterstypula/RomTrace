@@ -174,7 +174,7 @@ public sealed partial class RomSession
 
     /// <summary>
     /// Saves a recipe made or changed in the builder to the user's file, then works the combined
-    /// tables out again and shows it, if there's room for its tab.
+    /// tables out again and shows it.
     /// </summary>
     /// <param name="oldName">the combined table that was changed, or null for a new one</param>
     private void SaveCombined(RecipeInfo recipe, string? oldName)
@@ -210,11 +210,6 @@ public sealed partial class RomSession
         foreach (string closed in CloseTablesThatCantBeShown(rom, removed: null))
         {
             _status += " " + closed;
-        }
-        if (_openTables.IsFull && !_openTables.Contains(saved.Name))
-        {
-            _status += $" {saved.Name} wasn't opened, as {OpenTables.Most} tables are open, and that's the most there can be. Close one first.";
-            return;
         }
         _openTables.Open(saved.Name);
     }

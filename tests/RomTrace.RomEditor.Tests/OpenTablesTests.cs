@@ -120,29 +120,6 @@ public sealed class OpenTablesTests
     }
 
     [Fact]
-    public void OneMoreThanTheMost_IsRefused_AndChangesNothing_ButAnOpenOneStillComesForward()
-    {
-        for (int i = 1; i <= 12; i++)
-        {
-            _tables.Open($"Table {i}");
-        }
-        Assert.True(_tables.IsFull);
-
-        var refused = Assert.Throws<InvalidOperationException>(() => _tables.Open("Table 13"));
-        Assert.Equal("12 tables are open, and that's the most there can be. Close one first.", refused.Message);
-        Assert.Equal(12, _tables.Names.Count);
-        Assert.Equal("Table 12", _tables.Front);
-
-        _tables.Open("Table 3");
-        Assert.Equal("Table 3", _tables.Front);
-
-        _tables.Close("Table 5");
-        Assert.False(_tables.IsFull);
-        _tables.Open("Table 13");
-        Assert.Equal("Table 13", _tables.Names.Last());
-    }
-
-    [Fact]
     public void Clear_ClosesThemAll()
     {
         Open("Fuel", "Timing");
