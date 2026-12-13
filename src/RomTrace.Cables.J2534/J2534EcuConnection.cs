@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using J2534;
 using Microsoft.Extensions.Logging;
+using RomTrace.Core;
 
-namespace RomTrace.Core;
+namespace RomTrace.Cables.J2534;
 
 /// <summary>
 /// Talks to the ECU through a J2534 pass-thru cable, such as a Tactrix OpenPort 2.0.
@@ -30,7 +31,7 @@ public sealed class J2534EcuConnection : IEcuConnection
 
     private readonly ILogger? _packetLogger; // null unless the caller wants packets logged
 
-    /// <param name="libraryPath">The cable's J2534 DLL. See <see cref="FindDevices"/>.</param>
+    /// <param name="libraryPath">The cable's J2534 DLL.</param>
     /// <param name="packetLogger">Where to write every packet sent and received, or null for nowhere.</param>
     public J2534EcuConnection(string libraryPath, ILogger? packetLogger = null)
     {
@@ -61,14 +62,6 @@ public sealed class J2534EcuConnection : IEcuConnection
             Dispose();
             throw;
         }
-    }
-
-    /// <summary>
-    /// The installed J2534 cables that can talk SSM (which needs the ISO 9141 protocol).
-    /// </summary>
-    public static List<PassThruDevice> FindDevices()
-    {
-        return PassThruDevice.FindInstalled().Where(device => device.Protocols.Contains("ISO9141")).ToList();
     }
 
     public EcuInfo ReadEcuInfo()
@@ -126,7 +119,9 @@ public sealed class J2534EcuConnection : IEcuConnection
     {
         uint channelId = _channelId!.Value;
         _fastPollRequest = null;
-        byte[] stop = SsmPacket.CreateStopFastPolling();
+        // Something sent on the line interrupts the ECU. RomRaider sends 20 zeros through J2534,
+        // which can't be mistaken for a request.
+        byte[] stop = new byte[20];
         LogPacket("Sent", stop);
         _api.WriteMessage(channelId, Protocol.Iso9141, stop, TimeoutMs);
 

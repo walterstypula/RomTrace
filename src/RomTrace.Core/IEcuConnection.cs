@@ -1,7 +1,7 @@
 namespace RomTrace.Core;
 
 /// <summary>
-/// A connection to the ECU: either a real cable (serial or J2534) or a pretend ECU for testing
+/// A connection to the ECU: either through a real cable or to a pretend ECU for testing
 /// at your desk.
 /// </summary>
 /// <remarks>

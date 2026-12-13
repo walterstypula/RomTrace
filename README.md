@@ -613,6 +613,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
 | `RomTrace.Core`   | Talks to the ECU and devices: connects, sends requests, reads values. No UI code. |
+| `RomTrace.Cables.J2534` | Finds J2534 cables and talks to the ECU through them (Windows only). Any other kind of cable that isn't for every computer gets a project of its own too. Uses Core and J2534. |
 | `RomTrace.Session` | What the app does (connect, tick, read, log to CSV, settings, profiles), without the UI. Uses Core, Profiles and Trace. |
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it, and can save the open ROM's definition as RomTrace JSON. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
 | `RomTrace.Definitions.Json` | Reads and writes RomTrace's own JSON definition files. Uses RomEditor. |
@@ -628,8 +629,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
-| `RomTrace.Tests` | xUnit tests for Core and Session. They run without a car or a cable.   |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, RomEditor, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Tests` | xUnit tests for Core, Session and Cables.J2534. They run without a car or a cable. |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
@@ -712,7 +713,8 @@ list, never by file name.
 | `SsmPacket.cs`              | Builds request packets and reads the ECU's responses.                |
 | `IEcuConnection.cs`         | What every kind of cable can do: identify the ECU, read addresses.   |
 | `SerialEcuConnection.cs`    | Sends packets through a COM port at 4800 baud.                       |
-| `J2534EcuConnection.cs`     | Sends packets through a J2534 cable, using the `J2534` library.      |
+| `ICableFinder.cs`           | Finds one kind of cable. A kind that isn't for every computer implements it in its own project. |
+| `Cable.cs`                  | One entry in the Cable list: its name, and how to connect through it. |
 | `SimulatedEcuConnection.cs` | A fake ECU for testing at your desk.                                 |
 | `SimulatedDrive.cs`         | The fake ECU's pretend drives, second by second.                     |
 | `SimulatedValues.cs`        | Matches a parameter to the pretend drive by its name, in its units.  |

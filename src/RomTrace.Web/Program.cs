@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Connections;
 #if LINUX_FILE_WINDOWS
 using RomTrace.Dialogs.Linux;
 #endif
+using RomTrace.Cables.J2534;
+using RomTrace.Core;
 using RomTrace.Definitions.EcuFlash;
 using RomTrace.Definitions.Json;
 using RomTrace.Definitions.RomRaider;
@@ -49,7 +51,9 @@ AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
 
 Log.Information("RomTrace starting");
 using var loggerFactory = new SerilogLoggerFactory(Log.Logger);
-var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory);
+// The kinds of cable offered besides serial ports and the simulator.
+List<ICableFinder> cableFinders = [new J2534CableFinder()];
+var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory, cableFinders);
 
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
 // so a change in the Settings window counts straight away. The user's own combined tables, if

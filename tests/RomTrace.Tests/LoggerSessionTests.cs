@@ -76,6 +76,25 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.Equal(SimulatedDrive.AroundTown.At(27).EngineSpeed, rpm, tolerance: 0.125);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACableFromACableFinder_IsListed_AndLogsPacketsOnlyWhenAskedTo(bool logRawPackets)
+    {
+        AppSettings settings = AppSettings.Load(SettingsPath);
+        settings.LogRawPackets = logRawPackets;
+        settings.Save(SettingsPath);
+        var finder = new TestCableFinder();
+        using var session = new LoggerSession(SettingsPath, cableFinders: [finder]);
+        session.Send += _messages.Enqueue;
+
+        await session.RunAsync(new Command("connect", Cable: "Test cable"));
+
+        Assert.Contains("Test cable", LastState().Cables);
+        Assert.Equal("ROM ID: 2F12785206", LastState().Ecu);
+        Assert.Equal(logRawPackets, finder.WasGivenPacketLogs);
+    }
+
     [Fact]
     public async Task EachSimulatedDrive_IsACable_ThatConnectsToThatDrive()
     {
@@ -1336,6 +1355,22 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.Equal(["Track day"], LastState().Profiles);
         Assert.Equal("Track day", LastState().Profile);
         Assert.Equal("Saved the ticked parameters to profile \"Track day\".", LastState().Status);
+    }
+
+    /// <summary>
+    /// Finds one pretend cable, with the simulator at the other end.
+    /// </summary>
+    private sealed class TestCableFinder : ICableFinder
+    {
+        public bool? WasGivenPacketLogs { get; private set; } // null until the cable is connected to
+
+        public IReadOnlyList<Cable> FindCables() => [new Cable("Test cable", Open)];
+
+        private IEcuConnection Open(ILoggerFactory? packetLogs)
+        {
+            WasGivenPacketLogs = packetLogs is not null;
+            return new SimulatedEcuConnection();
+        }
     }
 
     private LoggerSession CreateSession(TestLoggerFactory? logs = null)

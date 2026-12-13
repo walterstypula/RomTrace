@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using J2534;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using RomTrace.Core;
@@ -29,6 +28,7 @@ public sealed class LoggerSession : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _settingsPath;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IReadOnlyList<ICableFinder> _cableFinders;
     private readonly ILogger _logger;
     private readonly List<DeviceType> _deviceTypes;
     private readonly List<string> _notices = [];
@@ -62,11 +62,18 @@ public sealed class LoggerSession : IDisposable
     /// <param name="loggerFactory">
     /// Where RomTrace's own log goes (what it did, and what went wrong). Without one, nothing is logged.
     /// </param>
-    public LoggerSession(string settingsPath, ILoggerFactory? loggerFactory = null)
+    /// <param name="cableFinders">
+    /// The kinds of cable to offer besides serial ports and the simulator. Without any, there are only those.
+    /// </param>
+    public LoggerSession(
+        string settingsPath,
+        ILoggerFactory? loggerFactory = null,
+        IReadOnlyList<ICableFinder>? cableFinders = null)
     {
         _settingsPath = settingsPath;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = _loggerFactory.CreateLogger<LoggerSession>();
+        _cableFinders = cableFinders ?? [];
         _csvLogging = new CsvLogging(_logger);
 
         try
@@ -396,12 +403,12 @@ public sealed class LoggerSession : IDisposable
         var cables = new List<Cable>();
         foreach (string portName in _ports)
         {
-            cables.Add(new Cable(portName, () => new SerialEcuConnection(portName, PacketLogger<SerialEcuConnection>())));
+            cables.Add(new Cable(portName, packetLogs => new SerialEcuConnection(portName, packetLogs?.CreateLogger<SerialEcuConnection>())));
         }
 
-        foreach (PassThruDevice device in J2534EcuConnection.FindDevices())
+        foreach (ICableFinder finder in _cableFinders)
         {
-            cables.Add(new Cable($"J2534: {device.Name}", () => new J2534EcuConnection(device.LibraryPath, PacketLogger<J2534EcuConnection>())));
+            cables.AddRange(finder.FindCables());
         }
 
         if (_settings.ShowSimulator)
@@ -409,7 +416,7 @@ public sealed class LoggerSession : IDisposable
             // One for each pretend drive, so the one to log is picked like a cable.
             foreach (SimulatedDrive drive in SimulatedDrive.All)
             {
-                cables.Add(new Cable($"Simulator: {drive.Name}", () => OpenSimulator(drive)));
+                cables.Add(new Cable($"Simulator: {drive.Name}", _ => OpenSimulator(drive)));
             }
         }
 
@@ -417,17 +424,12 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
-    /// A logger for a cable connection to write every packet to, or null when the
-    /// LogRawPackets setting is off. Asked for when connecting, so a change counts from the next Connect.
+    /// Where a cable connection logs every packet, or null when the LogRawPackets setting is
+    /// off. Asked for when connecting, so a change counts from the next Connect.
     /// </summary>
-    private ILogger? PacketLogger<T>()
+    private ILoggerFactory? PacketLogs()
     {
-        if (!_settings.LogRawPackets)
-        {
-            return null;
-        }
-
-        return _loggerFactory.CreateLogger<T>();
+        return _settings.LogRawPackets ? _loggerFactory : null;
     }
 
     private async Task ConnectAsync(string? cableName)
@@ -471,7 +473,7 @@ public sealed class LoggerSession : IDisposable
         string? leftOutNote = null; // parameters that couldn't be used
         try
         {
-            IEcuConnection ecu = await Task.Run(cable.Open);
+            IEcuConnection ecu = await Task.Run(() => cable.Open(PacketLogs()));
             _ecu = ecu;
 
             EcuInfo ecuInfo = await Task.Run(ecu.ReadEcuInfo);
@@ -1719,11 +1721,6 @@ public sealed class LoggerSession : IDisposable
             // See above.
         }
     }
-
-    /// <summary>
-    /// One entry in the Cable list: a name to show, and how to connect through it.
-    /// </summary>
-    private sealed record Cable(string Name, Func<IEcuConnection> Open);
 
     /// <summary>
     /// An external device that's connected, the port it's on, and the values it supplies.

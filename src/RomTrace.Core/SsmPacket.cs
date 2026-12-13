@@ -53,13 +53,6 @@ public static class SsmPacket
     public static byte[] CreateFastPollRequest(IReadOnlyList<int> addresses) =>
         CreateReadAddresses(KeepAnswering, addresses);
 
-    /// <summary>
-    /// Ends fast polling through a J2534 cable: something sent on the line interrupts the ECU.
-    /// RomRaider sends these through J2534: 20 zeros, which can't be mistaken for a request.
-    /// (A serial cable sends a line break instead.)
-    /// </summary>
-    public static byte[] CreateStopFastPolling() => new byte[20];
-
     private static byte[] CreateReadAddresses(byte answerHowOften, IReadOnlyList<int> addresses)
     {
         if (addresses.Count == 0 || addresses.Count > MaxAddressesPerRequest)
