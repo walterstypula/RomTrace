@@ -122,4 +122,27 @@ public sealed class KnockWatcherTests
         Assert.False(watcher.HeardKnock([Value("Test Knock Correction", null), Value("Test Knock Correction", -3)], Settings));
         Assert.False(watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings));
     }
+
+    [Fact]
+    public void UntickingOneOfTwoIdenticalValues_IsntKnock()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Correction", 0), Value("Test Knock Correction", -3)], Settings);
+
+        // The first is unticked. The second is still at -3, and mustn't be compared with the first one's 0.
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -3)], Settings));
+        // From then on it's compared with itself.
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -4)], Settings));
+    }
+
+    [Fact]
+    public void TickingAnotherIdenticalValue_IsntKnock()
+    {
+        var watcher = new KnockWatcher();
+        watcher.HeardKnock([Value("Test Knock Correction", 0)], Settings);
+
+        // The one ticked comes first in the row, and has been at -3 all along.
+        Assert.False(watcher.HeardKnock([Value("Test Knock Correction", -3), Value("Test Knock Correction", 0)], Settings));
+        Assert.True(watcher.HeardKnock([Value("Test Knock Correction", -3), Value("Test Knock Correction", -1)], Settings));
+    }
 }

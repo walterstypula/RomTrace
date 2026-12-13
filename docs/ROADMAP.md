@@ -37,13 +37,12 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Knock that didn't happen when two devices' values are the same](#knock-that-didnt-happen-when-two-devices-values-are-the-same) | Later | | A rare case, live only |
 | [Open more than 12 tables](#open-more-than-12-tables) | Done | 2026-12-13 | Try it in the real app |
 | [Switch to an open table from the keyboard](#switch-to-an-open-table-from-the-keyboard) | Done | 2026-12-13 | Try it in the real app |
 | [Say when typing a value makes no difference](#say-when-typing-a-value-makes-no-difference) | Done | 2026-12-13 | Try it in the real app |
 | [Open tables' tabs: wrapped, and all one size](#open-tables-tabs-wrapped-and-all-one-size) | Done | 2026-12-13 | |
 | [Say which table an undo changed](#say-which-table-an-undo-changed) | Done | 2026-12-13 | |
-| [Two logged values with one name and units, as knock values](#two-logged-values-with-one-name-and-units-as-knock-values) | Done | 2026-12-13 | The live case above |
+| [Two logged values with one name and units, as knock values](#two-logged-values-with-one-name-and-units-as-knock-values) | Done | 2026-12-13 | |
 | [Several tables open at once, in tabs](#several-tables-open-at-once-in-tabs) | Done | 2026-12-12 | Try it in the real app |
 | [Small gaps in saying why a table can't follow the car](#small-gaps-in-saying-why-a-table-cant-follow-the-car) | Done | 2026-12-12 | Try it in the real app |
 | [Say why a table can't follow the car, on the table itself](#say-why-a-table-cant-follow-the-car-on-the-table-itself) | Done | 2026-12-12 | Try it in the real app |
@@ -122,13 +121,7 @@ the page, but not in RomTrace itself with the simulator or a car.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### Knock that didn't happen when two devices' values are the same
-
-**The problem.** Live, two devices can each give a knock value with the same name and units.
-Unticking the first while logging can then show one knock that didn't happen.
-
-**Done means.**
-- Unticking or ticking one of them while logging never marks a knock by itself.
+Nothing.
 
 ## Done
 
@@ -200,8 +193,10 @@ When a log had two columns with the same name and units, and both were knock val
 compared with the other, which could show knocks that didn't happen. Now each is compared only
 with itself: two the same are told apart by their order in the row.
 
-One case is left: live, if two devices' values are the same in this way, unticking the first
-while logging can show one knock that didn't happen.
+Live, two devices' values can be the same in this way too. Unticking or ticking one while logging
+could show a knock that didn't happen, as the other was then compared with it. Now each is compared
+afresh when the number of them in a row changes. Unticking one and ticking the other before another
+row is read would still mix them up, which is too unlikely to be worth more code.
 
 ### Several tables open at once, in tabs
 

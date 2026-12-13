@@ -96,6 +96,18 @@ public sealed class KnockCollectorTests
         Assert.Equal([1.7, 2.6], LoadsOf(collector.Events[1]));
     }
 
+    [Fact]
+    public void AMissedReading_IsntFilledFromAnIdenticalValueThatWasUnticked()
+    {
+        var collector = new KnockCollector();
+        collector.Add(RowWithTwoLoads(1.5, 2.5, 0), "a", Settings);
+
+        collector.Add(Row(null, -1.4), "b", Settings); // the first load is unticked, and the second wasn't read
+
+        KnockEvent knock = Assert.Single(collector.Events);
+        Assert.Null(knock.Values[0].Number);
+    }
+
     private static List<LiveValue> RowWithTwoLoads(double? firstLoad, double? secondLoad, double correction)
     {
         // The second load has the same ID, name and units as the first.
