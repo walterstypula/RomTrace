@@ -214,7 +214,7 @@ ends in `.tmp` may be left in the folder: it can be deleted.
      the box next to them: multiplying by 1.1 makes them 10% bigger.
    - Ctrl+C and Ctrl+V copy and paste, also to and from Excel.
    - Ctrl+Z and Ctrl+Y undo and redo, as do the arrows above the table. They undo the last
-     change to the ROM, whichever table it was in.
+     change to the ROM, whichever table it was in, and the status says which.
    - Right-click the picked cells for a menu of the most used of these. The **?** button above
      the table lists the keys.
 

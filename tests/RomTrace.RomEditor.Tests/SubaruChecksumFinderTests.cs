@@ -403,7 +403,7 @@ public class SubaruChecksumFinderTests
         RomImage rom = OpenWithFoundTable(bytes);
         Assert.NotNull(rom.FoundChecksumTableInUse);
 
-        rom.Apply([new ByteEdit(0x1234, [before[0x1234]], [(byte)(before[0x1234] + 1)])]);
+        rom.Apply([new ByteEdit(0x1234, [before[0x1234]], [(byte)(before[0x1234] + 1)])], whatChanged: null);
         string text = SaveToTempFolder(rom, out byte[] saved);
 
         Assert.EndsWith("RomTrace fixed the checksums in that table.", text);
@@ -435,7 +435,7 @@ public class SubaruChecksumFinderTests
         const string editedText = "An edit changed the checksum table RomTrace found in the ROM (at 0x40000), so RomTrace didn't check or fix the checksums. Your flashing tool must fix them.";
 
         byte[] newWord = [0x00, 0x04, 0x02, 0x00];
-        rom.Apply([new ByteEdit(rangeWord, rom.ReadBytes(rangeWord, 4), newWord)]);
+        rom.Apply([new ByteEdit(rangeWord, rom.ReadBytes(rangeWord, 4), newWord)], whatChanged: null);
         ChecksumReport beforeSaving = rom.CheckChecksums();
         string text = SaveToTempFolder(rom, out byte[] saved);
 
@@ -455,7 +455,7 @@ public class SubaruChecksumFinderTests
         byte[] bytes = RandomRom(HalfMegabyte, seed: 8);
         WriteTable(bytes, 0x40000, [(0, 0x3FF00), (0x40100, 0x60000)], unusedEntries: 2);
         RomImage rom = OpenWithFoundTable(bytes);
-        rom.Apply([new ByteEdit(0x40010, rom.ReadBytes(0x40010, 4), [0x00, 0x05, 0x00, 0x00])]);
+        rom.Apply([new ByteEdit(0x40010, rom.ReadBytes(0x40010, 4), [0x00, 0x05, 0x00, 0x00])], whatChanged: null);
 
         RomImage copy = rom.CopyAsItIsNow();
 
@@ -470,7 +470,7 @@ public class SubaruChecksumFinderTests
         byte[] before = (byte[])bytes.Clone();
         RomImage rom = OpenWithFoundTable(bytes);
 
-        rom.Apply([new ByteEdit(0x40008, rom.ReadBytes(0x40008, 4), [1, 2, 3, 4])]);
+        rom.Apply([new ByteEdit(0x40008, rom.ReadBytes(0x40008, 4), [1, 2, 3, 4])], whatChanged: null);
         SaveToTempFolder(rom, out byte[] saved);
 
         Assert.Equal(before, saved);
@@ -482,7 +482,7 @@ public class SubaruChecksumFinderTests
         byte[] bytes = RandomRom(HalfMegabyte, seed: 10);
         WriteTable(bytes, 0x40000, [(0, 0x3FF00), (0x40100, 0x60000)], unusedEntries: 2);
         RomImage rom = OpenWithFoundTable(bytes);
-        rom.Apply([new ByteEdit(0x500, rom.ReadBytes(0x500, 1), [(byte)(bytes[0x500] ^ 0xFF)])]);
+        rom.Apply([new ByteEdit(0x500, rom.ReadBytes(0x500, 1), [(byte)(bytes[0x500] ^ 0xFF)])], whatChanged: null);
 
         Assert.NotEqual(ChecksumStatus.Good, rom.CheckChecksums().Status);
         // Opened again as it is now, the ROM would have no table to find.

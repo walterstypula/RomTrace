@@ -395,13 +395,13 @@ public sealed partial class RomSession
                 break;
 
             case "rom.undo":
-                OpenRom().Undo();
-                _status = "Undone.";
+                string? undone = OpenRom().Undo();
+                _status = undone is null ? "Undone." : $"Undid the change to {undone}.";
                 break;
 
             case "rom.redo":
-                OpenRom().Redo();
-                _status = "Redone.";
+                string? redone = OpenRom().Redo();
+                _status = redone is null ? "Redone." : $"Redid the change to {redone}.";
                 break;
 
             case "rom.saveAs":
@@ -746,22 +746,22 @@ public sealed partial class RomSession
         {
             case "rom.set":
                 double value = ParseNumber(Required(command.Value, "value"));
-                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.ShownAs, ignoreLimits);
+                return ValueEditor.Set(rom, target.Values, target.Indexes, value, target.ShownAs, ignoreLimits, target.TableName);
 
             case "rom.add":
-                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits);
+                return ValueEditor.Add(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits, target.TableName);
 
             case "rom.multiply":
-                return ValueEditor.MultiplyBy(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits);
+                return ValueEditor.MultiplyBy(rom, target.Values, target.Indexes, Required(command.Amount, "amount"), target.ShownAs, ignoreLimits, target.TableName);
 
             case "rom.step":
                 int steps = (int)Required(command.Amount, "amount");
-                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.ShownAs, ignoreLimits);
+                return ValueEditor.Step(rom, target.Values, target.Indexes, steps, command.Coarse, target.ShownAs, ignoreLimits, target.TableName);
 
             case "rom.paste":
                 // The pasted rows go with their top left at the first index.
                 List<List<string>> rows = Required(command.Rows, "rows");
-                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.ShownAs, ignoreLimits);
+                return ValueEditor.Paste(rom, target.Values, WidthOf(command), target.Indexes[0], rows, target.ShownAs, ignoreLimits, target.TableName);
 
             default:
                 throw new ArgumentException($"\"{command.Type}\" doesn't change values.");
@@ -787,7 +787,7 @@ public sealed partial class RomSession
             // The total typed is worked back through the parts and typed values as they are
             // now. If they changed after it was sent, it was typed against other totals.
             CheckCombinedNumber(command, "nothing was changed");
-            return new EditTarget(combined.Base.Cells!, indexes, combined.ShownAs(rom, _typedValues));
+            return new EditTarget(combined.Base.Name, combined.Base.Cells!, indexes, combined.ShownAs(rom, _typedValues));
         }
 
         TableDefinition table = Table(command);
@@ -797,7 +797,7 @@ public sealed partial class RomSession
         }
         StoredValues values = PartOf(table, command.Part)
             ?? throw new InvalidOperationException("That axis has fixed labels, so it can't be changed.");
-        return new EditTarget(values, indexes, ShownAs: null);
+        return new EditTarget(table.Name, values, indexes, ShownAs: null);
     }
 
     /// <summary>
@@ -1474,7 +1474,8 @@ public sealed partial class RomSession
         List<UnavailableCombinedTable> Unavailable, List<OtherRecipeInfo> Others, string Problem);
 
     /// <summary>
-    /// The values a command changes. ShownAs is null, except for a combined table.
+    /// The values a command changes, and the table they're in: for a combined table, its base
+    /// table. ShownAs is null, except for a combined table.
     /// </summary>
-    private sealed record EditTarget(StoredValues Values, List<int> Indexes, IReadOnlyList<FactorAndAdded>? ShownAs);
+    private sealed record EditTarget(string TableName, StoredValues Values, List<int> Indexes, IReadOnlyList<FactorAndAdded>? ShownAs);
 }

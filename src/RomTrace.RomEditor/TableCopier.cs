@@ -40,7 +40,7 @@ public static class TableCopier
             planned = PlanAxis(rom, AxisOf(mine, part), indexes, other.Rom, AxisOf(theirs, part));
         }
 
-        rom.Apply(planned.Edits);
+        rom.Apply(planned.Edits, mine.Name);
         return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
     }
 
@@ -66,7 +66,7 @@ public static class TableCopier
             clamped += axes.Clamped;
         }
 
-        rom.Apply(edits);
+        rom.Apply(edits, mine.Name);
         return new EditResult(edits.Count, clamped, Unreachable: cells.Unreachable);
     }
 
@@ -80,7 +80,7 @@ public static class TableCopier
     {
         List<double> theirTotals = other.TotalsOf(mine, theirs, typedValues);
         PlannedChange planned = PlanCells(rom, mine.Base, indexes, other.Rom, theirs.Base, theirTotals, interpolate, mine.ShownAs(rom, typedValues));
-        rom.Apply(planned.Edits);
+        rom.Apply(planned.Edits, mine.Base.Name);
         return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable);
     }
 
@@ -111,7 +111,7 @@ public static class TableCopier
         // and nothing changes here until it's all worked out. A copy rather than just the new
         // axis values, as a part's axis can be the same bytes as the base's and must move with it.
         RomImage withNewAxes = rom.CopyAsItIsNow();
-        withNewAxes.Apply(axes.Edits);
+        withNewAxes.Apply(axes.Edits, whatChanged: null);
         PlannedChange cells = PlanCells(withNewAxes, mine.Base, EveryCell(mine.Base), other.Rom, theirs.Base, theirTotals,
             interpolate: false, mine.ShownAs(withNewAxes, typedValues));
 
@@ -119,7 +119,7 @@ public static class TableCopier
         // puts the cells back, then the axes.
         var edits = new List<ByteEdit>(axes.Edits);
         edits.AddRange(cells.Edits);
-        rom.Apply(edits);
+        rom.Apply(edits, mine.Base.Name);
         return new EditResult(edits.Count, axes.Clamped + cells.Clamped, Unreachable: cells.Unreachable);
     }
 

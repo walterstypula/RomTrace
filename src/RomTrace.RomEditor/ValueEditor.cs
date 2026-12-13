@@ -49,6 +49,9 @@ public sealed record FactorAndAdded(double Factor, double Added)
 /// several tables put together, as value × Factor + Added. Then the change is to the values as
 /// shown, and the stored ones are set to what gives that: setting 30 where the Factor is 1 and
 /// 4 is added stores 26. Without it, values are shown as they are.
+///
+/// Each change can also be given <c>tableName</c>, the table the values are in, so undoing the
+/// change can say which table it was in.
 /// </remarks>
 public static class ValueEditor
 {
@@ -61,12 +64,12 @@ public static class ValueEditor
     private const double FactorTolerance = 1e-9;
 
     public static EditResult Set(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double value, IReadOnlyList<FactorAndAdded>? shownAs = null,
-        bool ignoreLimits = false) =>
-        Change(rom, values, indexes, (index, current) => value, shownAs: shownAs, ignoreLimits: ignoreLimits);
+        bool ignoreLimits = false, string? tableName = null) =>
+        Change(rom, values, indexes, (index, current) => value, shownAs: shownAs, ignoreLimits: ignoreLimits, tableName: tableName);
 
     public static EditResult Add(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double amount, IReadOnlyList<FactorAndAdded>? shownAs = null,
-        bool ignoreLimits = false) =>
-        Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs, ignoreLimits: ignoreLimits);
+        bool ignoreLimits = false, string? tableName = null) =>
+        Change(rom, values, indexes, (index, current) => current + amount, shownAs: shownAs, ignoreLimits: ignoreLimits, tableName: tableName);
 
     /// <summary>
     /// Multiplies by a factor: 1.1 makes values 10% bigger, 0.9 makes them 10% smaller, and 1
@@ -74,7 +77,7 @@ public static class ValueEditor
     /// result is clamped to what the ROM can store, as for every edit.
     /// </summary>
     public static EditResult MultiplyBy(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, double factor, IReadOnlyList<FactorAndAdded>? shownAs = null,
-        bool ignoreLimits = false)
+        bool ignoreLimits = false, string? tableName = null)
     {
         // Not a number, or infinity, would leave every value at nothing, or at the ends of what
         // it can hold.
@@ -82,7 +85,7 @@ public static class ValueEditor
         {
             throw new ArgumentException("Multiply by a number, like 1.1 for 10% more.");
         }
-        return Change(rom, values, indexes, (index, current) => current * factor, shownAs: shownAs, ignoreLimits: ignoreLimits);
+        return Change(rom, values, indexes, (index, current) => current * factor, shownAs: shownAs, ignoreLimits: ignoreLimits, tableName: tableName);
     }
 
     /// <summary>
@@ -90,10 +93,10 @@ public static class ValueEditor
     /// increment, or its coarse one.
     /// </summary>
     public static EditResult Step(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, int steps, bool coarse, IReadOnlyList<FactorAndAdded>? shownAs = null,
-        bool ignoreLimits = false)
+        bool ignoreLimits = false, string? tableName = null)
     {
         double increment = coarse ? values.Scaling.CoarseIncrement : values.Scaling.FineIncrement;
-        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), shownAs: shownAs, ignoreLimits: ignoreLimits);
+        return Change(rom, values, indexes, (index, current) => current + steps * increment, nudge: Math.Sign(steps), shownAs: shownAs, ignoreLimits: ignoreLimits, tableName: tableName);
     }
 
     /// <summary>
@@ -104,7 +107,7 @@ public static class ValueEditor
     /// </summary>
     /// <param name="width">how many values are in a row: the table's width, or 1 for a column</param>
     public static EditResult Paste(RomImage rom, StoredValues values, int width, int firstIndex, IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<FactorAndAdded>? shownAs = null, bool ignoreLimits = false)
+        IReadOnlyList<FactorAndAdded>? shownAs = null, bool ignoreLimits = false, string? tableName = null)
     {
         CheckIndex(values, firstIndex);
         int height = values.Count / width;
@@ -147,7 +150,7 @@ public static class ValueEditor
             }
         }
 
-        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], shownAs: shownAs, ignoreLimits: ignoreLimits);
+        EditResult result = Change(rom, values, pasted.Keys.ToList(), (index, current) => pasted[index], shownAs: shownAs, ignoreLimits: ignoreLimits, tableName: tableName);
         return result with { LeftOut = leftOut };
     }
 
@@ -197,7 +200,7 @@ public static class ValueEditor
             return new EditResult(Changed: 0);
         }
 
-        rom.Apply([new ByteEdit(table.SwitchAddress, before, (byte[])state.Data.Clone())]);
+        rom.Apply([new ByteEdit(table.SwitchAddress, before, (byte[])state.Data.Clone())], $"the switch \"{table.Name}\"");
         return new EditResult(Changed: 1);
     }
 
@@ -214,11 +217,11 @@ public static class ValueEditor
     /// true to leave out the definition's min and max, for definitions whose limits are wrong.
     /// Values are still kept to what the ROM can store.
     /// </param>
-    private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue,
+    private static EditResult Change(RomImage rom, StoredValues values, IReadOnlyList<int> indexes, Func<int, double, double> newValue, string? tableName,
         int nudge = 0, IReadOnlyList<FactorAndAdded>? shownAs = null, bool ignoreLimits = false)
     {
         PlannedChange planned = Plan(rom, values, indexes, newValue, nudge, shownAs, applyLimits: !ignoreLimits);
-        rom.Apply(planned.Edits);
+        rom.Apply(planned.Edits, tableName);
         return new EditResult(planned.Edits.Count, planned.Clamped, Unreachable: planned.Unreachable,
             NotKeptInsideLimits: planned.NotKeptInsideLimits, PastLimits: planned.PastLimits);
     }

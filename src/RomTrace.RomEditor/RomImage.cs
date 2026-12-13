@@ -16,8 +16,11 @@ public sealed class RomImage
 {
     private byte[] _original;           // as opened, or as last saved
     private readonly byte[] _current;   // with the user's changes
-    private readonly Stack<IReadOnlyList<ByteEdit>> _undo = new();
-    private readonly Stack<IReadOnlyList<ByteEdit>> _redo = new();
+    private readonly Stack<UndoStep> _undo = new();
+    private readonly Stack<UndoStep> _redo = new();
+
+    // One thing the user did. WhatChanged is what it changed, in words, or null if it wasn't said.
+    private sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged);
 
     // The bytes of the checksum table found in the ROM, as they were when it was opened, or
     // null if none is used. Kept so an edit to the table's own ranges can be noticed: the table
@@ -200,7 +203,11 @@ public sealed class RomImage
     /// <summary>
     /// Makes the changes, as one step for Undo. Nothing happens if there aren't any.
     /// </summary>
-    public void Apply(IReadOnlyList<ByteEdit> edits)
+    /// <param name="whatChanged">
+    /// what the user would say they changed, like the table's name. Kept with the step, so
+    /// undoing or redoing it can say what it changed. Null if there's no name for it.
+    /// </param>
+    public void Apply(IReadOnlyList<ByteEdit> edits, string? whatChanged)
     {
         if (edits.Count == 0)
         {
@@ -211,33 +218,47 @@ public sealed class RomImage
         {
             edit.After.CopyTo(_current, edit.Address);
         }
-        _undo.Push(edits);
+        _undo.Push(new UndoStep(edits, whatChanged));
         _redo.Clear(); // a new change replaces whatever could have been redone
     }
 
-    public void Undo()
+    /// <summary>
+    /// Undoes the last step. Nothing happens if there's nothing to undo.
+    /// </summary>
+    /// <returns>What the step had changed, or null if there was nothing to undo or no name was kept.</returns>
+    public string? Undo()
     {
-        if (_undo.TryPop(out IReadOnlyList<ByteEdit>? edits))
+        if (!_undo.TryPop(out UndoStep? step))
         {
-            // Backwards, in case two edits in one step touched the same bytes.
-            for (int i = edits.Count - 1; i >= 0; i--)
-            {
-                edits[i].Before.CopyTo(_current, edits[i].Address);
-            }
-            _redo.Push(edits);
+            return null;
         }
+
+        // Backwards, in case two edits in one step touched the same bytes.
+        for (int i = step.Edits.Count - 1; i >= 0; i--)
+        {
+            step.Edits[i].Before.CopyTo(_current, step.Edits[i].Address);
+        }
+        _redo.Push(step);
+        return step.WhatChanged;
     }
 
-    public void Redo()
+    /// <summary>
+    /// Makes the last step undone again. Nothing happens if there's nothing to redo.
+    /// </summary>
+    /// <returns>What the step changed, or null if there was nothing to redo or no name was kept.</returns>
+    public string? Redo()
     {
-        if (_redo.TryPop(out IReadOnlyList<ByteEdit>? edits))
+        if (!_redo.TryPop(out UndoStep? step))
         {
-            foreach (ByteEdit edit in edits)
-            {
-                edit.After.CopyTo(_current, edit.Address);
-            }
-            _undo.Push(edits);
+            return null;
         }
+
+        foreach (ByteEdit edit in step.Edits)
+        {
+            edit.After.CopyTo(_current, edit.Address);
+        }
+        _undo.Push(step);
+        return step.WhatChanged;
     }
 
     /// <summary>

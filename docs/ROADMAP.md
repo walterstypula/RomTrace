@@ -73,13 +73,16 @@ user.
   is wrong; and what RomTrace says about its checksums is true.
 - Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
 
+## Done
+
 ### Say which table an undo changed
 
-Undo is the ROM's, so with several tables open it can change one whose tab is behind, while the
-status only says "Undone." It should name the table. The undo history only knows which bytes
-changed, so it would have to keep the table with each change.
+Done 2026-12-13.
 
-## Done
+Undo is the ROM's, so with several tables open it can change one whose tab is behind. The status
+only said "Undone." Now it names the table, like "Undid the change to Sample Timing.", and the
+same for redo. A combined table's change names its base table, as that's where the change is. A
+switch is named as a switch.
 
 ### Two logged values with one name and units, as knock values
 

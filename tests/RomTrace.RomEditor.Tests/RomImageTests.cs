@@ -89,6 +89,17 @@ public sealed class RomImageTests : IDisposable
     }
 
     [Fact]
+    public void ANewEditAfterUndo_IsTheOneNamedByUndoAndRedo()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 1, tableName: "First Table");
+        _rom.Undo();
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 2, tableName: "Second Table");
+
+        Assert.Equal("Second Table", _rom.Undo());
+        Assert.Equal("Second Table", _rom.Redo());
+    }
+
+    [Fact]
     public void AnEditThatChangesNothing_IsntAnUndoStep()
     {
         ValueEditor.Set(_rom, _timing.Cells!, [1], 5);
@@ -104,5 +115,29 @@ public sealed class RomImageTests : IDisposable
 
         Assert.False(_rom.HasUnsavedChanges);
         Assert.True(_rom.CanUndo);
+    }
+
+    [Fact]
+    public void UndoAndRedo_GiveWhatEachStepChanged()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 1, tableName: "Sample Timing");
+        _rom.Apply([new ByteEdit(0x1C0, [1], [2])], "Sample Row");
+
+        Assert.Equal("Sample Row", _rom.Undo());
+        Assert.Equal("Sample Timing", _rom.Undo());
+        Assert.Null(_rom.Undo()); // nothing left to undo
+
+        Assert.Equal("Sample Timing", _rom.Redo());
+        Assert.Equal("Sample Row", _rom.Redo());
+        Assert.Null(_rom.Redo()); // nothing left to redo
+    }
+
+    [Fact]
+    public void AnEditThatChangesNothing_LeavesTheLastStepsNameAlone()
+    {
+        ValueEditor.Set(_rom, _timing.Cells!, [0], 1, tableName: "Sample Timing");
+        _rom.Apply([], "Sample Row");
+
+        Assert.Equal("Sample Timing", _rom.Undo());
     }
 }
