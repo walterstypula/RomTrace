@@ -714,6 +714,9 @@ To write a plugin, see [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi
 
 ## Projects
 
+Before adding a project or a feature, read [the design rules](docs/DESIGN-RULES.md): how the projects
+are kept apart.
+
 The app's projects are in `src`. The test projects, and the pretend plugin they use, are in
 `tests`. `RomTrace.slnx` has them all.
 

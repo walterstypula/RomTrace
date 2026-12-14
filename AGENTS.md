@@ -121,6 +121,8 @@ what it does and why. So:
   - **Developers** run only the test projects that use the code they changed
     (`dotnet test tests/<project> -c Release --nologo -v q`), so the full run isn't done
     twice.
+- **Keep the projects apart.** Follow `docs/DESIGN-RULES.md`: check a design against it before
+  building, and the code against it in the review.
 - **Each outside file format in a project of its own.** When RomTrace reads more than one
   format of the same thing (like ECU definitions in RomTrace's JSON, EcuFlash's XML and
   RomRaider's XML), or keeps reading an older one, the main project defines an interface, and

@@ -188,7 +188,7 @@ server that reaches the car. A web page can't open a pipe, and another user is r
 
 `RomTrace.Mcp` keeps the MCP protocol, the tools' descriptions, its options, allowed folders, log
 tools and list of copies. It and `RomTrace.Web` each use the new project, never each other. The
-ROM editor doesn't know it.
+ROM editor doesn't know it, or that there is an agent.
 
 *What goes over the link.* One JSON object a line, at most 1 MB:
 ```
@@ -215,23 +215,28 @@ another ROM, or RomTrace closing ends it. The next call is refused with the `clo
   are in it. `.changes.txt` says which changes were the agent's. `--rom-folder` isn't needed for
   this ROM, as the switch is the user's permission for it, and for it only.
 
-*ROM editor* (`RomSession`, `RomImage`):
-- Command `rom.allowAgent` `{ romNumber, on }`. `romState` gets `agentAllowed` (bool) and
-  `agentChanges` (a count that only goes up). `romTable` gets `agentCells` (`[{ part, index }]`),
-  apart from `changed`.
-- `RunForAgentAsync(switchNumber, work)`: the link's only way in. Each time the switch is turned on
-  it gets a new number. It takes the session's lock, checks the number, and runs the whole tool
-  inside: trial copy, checks and change. So a change is checked against the ROM as it is then, and
-  lands whole, as one undo step, or not at all. It passes `ignoreLimits: false`, whatever Settings
-  says.
-- It waits at most 5 seconds for the lock, as an open file window holds it for minutes. Then it's
-  refused, "RomTrace is busy, nothing was changed", and nothing happens later.
-- After a change it opens the table or brings it forward (a closed tab is opened again), sends the
-  state, and the status says "The AI agent changed <table>." Reading sends nothing to the page.
-- An undo step knows if it's the agent's, and `RomImage` which bytes the agent changed last. Undo
-  and redo work that out again. A save empties the steps but keeps the marks.
-- It's off for every new ROM. Turning it off doesn't wait for the lock: a change already running
-  finishes, the next is refused.
+*ROM editor* (`RomSession`, `RomImage`). It knows nothing about an agent
+(see [the design rules](DESIGN-RULES.md)). It gets one general way for other code to
+edit the open ROM:
+- A method that takes the ROM number expected, a name for who makes the changes (any text, or none),
+  how long to wait for the lock, and the work to do. Inside the lock it checks the number and runs
+  the whole work. So a change is checked against the ROM as it is then, and lands whole, as one undo
+  step, or not at all. After a change it opens the table or brings it forward, sends the state, and
+  shows the status the work gave. Work that changed nothing sends nothing.
+- If the lock isn't free in time, it's refused and nothing happens later. An open file window holds
+  the lock for minutes.
+- An undo step, and the bytes it changed, carry the name. Undo and redo work it out again; a save
+  empties the steps but keeps the names. `romTable` gets `changedBy` (`[{ part, index, name }]`),
+  apart from `changed`. `romState` gets `changesByOthers`, a count that goes up with each change or save
+  by other code, so the page knows when a change wasn't its own.
+- Other code can tell when the open ROM is replaced or closed.
+
+*The switch* is in `RomTrace.AgentRom`, with everything else about the agent: the page's command
+`agent.allow` `{ romNumber, on }` and the message `agentState`, the 5-second wait ("RomTrace is busy,
+nothing was changed"), `ignoreLimits: false` whatever Settings says, and the status "The AI agent
+changed <table>." Each time it's turned on it gets a new number, checked before each tool runs. It's
+off for every new ROM. Turning it off doesn't wait for the lock: a change already running finishes,
+the next is refused.
 
 *Web.* `Program.cs` starts and stops `AgentLink` when the switch changes, and stops it on shutdown.
 If it can't start, the switch goes back off, and the status says why. `ClientHub` turns it off when
@@ -245,7 +250,7 @@ page.
 
 *Page.* The switch, with a clear sign while it's on. The agent's cells get their own mark, not by
 colour alone, and their hover text says "Changed by the AI agent". Drawing a table closes a value
-being typed. So when `agentChanges` went up while the user is typing a value, the page keeps the
+being typed. So when the agent changes something while the user is typing a value, the page keeps the
 newest `romState`, `romTable`, `romTrace` and `romKnocks`, says "The AI agent changed <table>" and
 draws them once the typing ends. What was typed still goes to the table it was typed for. It doesn't
 wait if it's another ROM.
@@ -254,7 +259,8 @@ wait if it's another ROM.
 1. Make `RomTrace.AgentRom` and move the shared code. Nothing the agent sees changes: today's tests
    pass with only their namespaces changed. A test that `RomTrace.Mcp` and `RomTrace.AgentRom`
    reach neither `RomTrace.Web`, `RomTrace.Session` nor a cable project, also through others.
-2. The ROM editor's part. Tests: undo and redo with the user's and the agent's changes mixed, and
+2. The ROM editor's general way in, and the switch in `RomTrace.AgentRom`. Tests: the ROM editor doesn't
+   use `RomTrace.AgentRom`; undo and redo with the user's and the agent's changes mixed, and
    the marks each time; marks after a save; limits kept with the ignore setting on; an old switch
    number; a new ROM; a busy lock refused with nothing changed later; reading sends nothing.
 3. The link, both ends. Tests, with a made-up name and a temporary folder: the same answers from a
@@ -262,7 +268,7 @@ wait if it's another ROM.
    `link` number; a line that's too long; a second agent; the switch off, or the app gone, midway;
    a leftover `agent.sock` after a crash; a second RomTrace.
 4. `RomTrace.Web` joins it. Tests: a page going away turns it off, also with a late
-   `rom.allowAgent`; a link that can't start turns it off with the reason; a clean shutdown.
+   `agent.allow`; a link that can't start turns it off with the reason; a clean shutdown.
 5. `RomTrace.Mcp` uses it: `open_rom`, `list_roms`, `close_rom`, `save_rom`, its instructions to the
    agent, where each answer is from. Tests: never a copy instead; an old `rom-N` refused; save
    refused without `--allow-save`; the log tools the same with and without the link.
