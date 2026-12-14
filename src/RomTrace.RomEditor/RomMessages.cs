@@ -113,7 +113,8 @@ public sealed record RomStateMessage(
     string Status,                          // a line of text about what's going on
     // The recipes whose base table the open ROM hasn't got, each with why, for the builder's
     // list. They aren't in Tables. Empty with no ROM open.
-    IReadOnlyList<OtherRecipeInfo> OtherRecipes)
+    IReadOnlyList<OtherRecipeInfo> OtherRecipes,
+    int ChangesByOthers)                    // goes up by one with each edit or save that isn't a user's command, and never down, also when another ROM is opened
     : RomMessage("romState");
 
 /// <summary>
@@ -246,6 +247,10 @@ public sealed record RomTableMessage(
     IReadOnlyList<double?> CellValues,      // the cells as numbers, at full precision, for the graphs (null for one that isn't a number)
     IReadOnlyList<string> CellColours,      // a colour for each cell, like "#60a5fa", from the lowest value (blue) to the highest (red)
     IReadOnlyList<ChangedValue> Changed,    // values that differ from the file, and what they were
+    // Values that something other than the user changed last, with its name. They stay here after
+    // saving, so a value can be in Changed, in this, or in both. For a combined table, its base
+    // table's.
+    IReadOnlyList<NamedChange> ChangedBy,
     IReadOnlyList<string> States,
     string? State,
     double FineIncrement,
@@ -378,6 +383,12 @@ public sealed record KnockDetail(string When, IReadOnlyList<LiveValue> Values);
 /// A cell or axis value that differs from the file, and what it was. Part is "cells", "x" or "y".
 /// </summary>
 public sealed record ChangedValue(string Part, int Index, string Original);
+
+/// <summary>
+/// A cell or axis value last changed by something other than the user. Part is "cells", "x" or
+/// "y", and Name is who changed it.
+/// </summary>
+public sealed record NamedChange(string Part, int Index, string Name);
 
 /// <summary>
 /// Something went wrong that the user should see straight away.

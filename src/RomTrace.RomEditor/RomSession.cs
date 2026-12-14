@@ -29,8 +29,9 @@ namespace RomTrace.RomEditor;
 /// The locks are always taken in the order _gate, _sentLock, then the trace's own, so two threads
 /// can never wait for each other. Messages are never sent while holding the trace's.
 ///
-/// The class is in three files: this one has the state, the commands, opening, saving and
-/// changing values; the others have the combined tables, and comparing with another ROM.
+/// The class is in four files: this one has the state, the commands, opening, saving and
+/// changing values; the others have the combined tables, comparing with another ROM, and the way
+/// for other code to edit and save the open one.
 /// </remarks>
 public sealed partial class RomSession
 {
@@ -49,10 +50,13 @@ public sealed partial class RomSession
     private bool _limitsIgnoredAsLogged;
 
     private RomImage? _rom;                 // null until a ROM is opened
-    private int _romNumber;                 // goes up by one each time a ROM is opened; 0 before the first
+    // Goes up by one each time a ROM is opened; 0 before the first. Volatile, as it's also read
+    // outside _gate.
+    private volatile int _romNumber;
     private string? _romPath;               // the open ROM's full path
     private OpenedRom? _opened;             // what was found out about it when it was opened
-    private string _checksums = "";         // what its checksums were like when opened or last saved
+    private DateTime _lastWrittenUtc;       // when its file had last been written, as it was opened or saved
+    private ChecksumReport? _checksums;     // what its checksums were like when opened or last saved
     private readonly OpenTables _openTables = new();
     private List<CombinedTable> _combined = []; // the open ROM's combined tables
     // The recipes whose base table the open ROM has, but which it can't work out, with why.
@@ -307,6 +311,8 @@ public sealed partial class RomSession
     public async Task RunAsync(RomCommand command)
     {
         await _gate.WaitAsync();
+        int romNumberBefore = _romNumber;
+        int romNumberAfter;
         try
         {
             RunCommand(command);
@@ -331,8 +337,14 @@ public sealed partial class RomSession
             }
             finally
             {
+                romNumberAfter = _romNumber;
                 _gate.Release();
             }
+        }
+
+        if (romNumberAfter != romNumberBefore)
+        {
+            SayRomOpened(romNumberAfter);
         }
     }
 
@@ -479,10 +491,11 @@ public sealed partial class RomSession
         _rom = loaded.Rom;
         _romNumber++;
         _romPath = path;
+        _lastWrittenUtc = loaded.LastWrittenUtc;
         _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File, found.Format, found.Chain,
-            RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize));
+            RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize), loaded.FileSize, found, resolved.LeftOut);
         ChecksumReport checksums = _rom.CheckChecksums();
-        _checksums = checksums.Text;
+        _checksums = checksums;
         _openTables.Clear();
         UseRecipes(recipes);
 
@@ -550,11 +563,13 @@ public sealed partial class RomSession
             return null; // cancelled
         }
 
+        // Taken before reading, so a file written meanwhile is seen as changed later.
+        DateTime lastWrittenUtc = File.GetLastWriteTimeUtc(path);
         byte[] bytes = RomFiles.Read(path);
         string file = Path.GetFileName(path);
         // Finding the definition can take a second or two the first time, so show that it's busy.
         ShowBusy($"Opening {file}...");
-        return MakeLoadedRom(path, file, bytes);
+        return MakeLoadedRom(path, file, bytes, lastWrittenUtc);
     }
 
     /// <summary>
@@ -562,7 +577,8 @@ public sealed partial class RomSession
     /// </summary>
     /// <param name="path">the ROM's full path</param>
     /// <param name="file">the ROM's file name</param>
-    private LoadedRom MakeLoadedRom(string path, string file, byte[] bytes)
+    /// <param name="lastWrittenUtc">when the file had last been written, just before it was read</param>
+    private LoadedRom MakeLoadedRom(string path, string file, byte[] bytes, DateTime lastWrittenUtc)
     {
         FoundDefinition found;
         try
@@ -584,7 +600,7 @@ public sealed partial class RomSession
         {
             LogChecksumSearch(file, thirtyTwoBitRom.FoundChecksumTables);
         }
-        return new LoadedRom(path, bytes.Length, rom, found, resolved);
+        return new LoadedRom(path, lastWrittenUtc, bytes.Length, rom, found, resolved);
     }
 
     /// <summary>
@@ -807,7 +823,6 @@ public sealed partial class RomSession
     /// <param name="sentPath">The full path the page sent, or null to ask the user in the Save As window.</param>
     private void SaveAs(string? sentPath)
     {
-        RomImage rom = OpenRom();
         string suggestedPath = RomFiles.SuggestedSavePath(OpenRomPath());
         string folder = Path.GetDirectoryName(suggestedPath) ?? "";
         string suggestedName = Path.GetFileName(suggestedPath);
@@ -817,26 +832,55 @@ public sealed partial class RomSession
         {
             return; // cancelled
         }
+        SaveAsNewFile(path);
+    }
 
+    /// <summary>
+    /// Saves the open ROM as a new file, with its checksums fixed, and goes on with that file.
+    /// </summary>
+    /// <param name="path">the new file's full path; it gets .bin if it has no ROM file's ending</param>
+    /// <param name="status">what the status says was done, without a full stop; null for "Saved" and the file's name</param>
+    private SavedRom SaveAsNewFile(string path, string? status = null)
+    {
+        RomImage rom = OpenRom();
         path = RomFiles.SavePathFor(path);
         string name = Path.GetFileName(path);
         ChecksumReport report = rom.SaveAs(path);
         _romPath = path;
-        _checksums = report.Text;
+        _checksums = report;
+        _lastWrittenUtc = LastWrittenOrDefault(path);
+        string whatWasDone = status ?? $"Saved {name}";
         // A ROM flashed with wrong checksums can stop the car starting, so when they weren't
         // fixed, the status leads with that, where it can't be missed.
         if (report.Status == ChecksumStatus.Good)
         {
-            _status = $"Saved {name}. {report.Text}";
+            _status = $"{whatWasDone}. {report.Text}";
         }
         else
         {
-            _status = $"Saved {name}, but its checksums were NOT fixed. {report.Text}";
+            _status = $"{whatWasDone}, but its checksums were NOT fixed. {report.Text}";
         }
         // Said again on saving: it may be the wrong ROM for this definition, and this is the
         // file that would be flashed.
         _status += _opened?.SizeWarning;
         _logger.LogInformation("Saved {Path}. {Checksums}", path, report.Text);
+        return new SavedRom(path, report);
+    }
+
+    // The ROM is saved by now. Failing to read its time, say because a network drive has just gone,
+    // mustn't make it look as if it wasn't. A file that can't be found gives a
+    // made-up time instead of an error, so that's checked first.
+    private static DateTime LastWrittenOrDefault(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? file.LastWriteTimeUtc : default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return default;
+        }
     }
 
     /// <summary>
@@ -1140,7 +1184,7 @@ public sealed partial class RomSession
         if (_rom is not null && _opened is not null)
         {
             info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
-                _opened.DefinitionFile, _checksums, _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat,
+                _opened.DefinitionFile, _checksums?.Text ?? "", _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat,
                 LimitsIgnored());
             foreach (TableDefinition table in _rom.Tables)
             {
@@ -1162,7 +1206,8 @@ public sealed partial class RomSession
             CanRedo: _rom?.CanRedo ?? false,
             Busy: _busy,
             Status: _status,
-            OtherRecipes: _rom is null ? [] : _otherRecipes);
+            OtherRecipes: _rom is null ? [] : _otherRecipes,
+            ChangesByOthers: _changesByOthers);
     }
 
     /// <summary>
@@ -1360,14 +1405,16 @@ public sealed partial class RomSession
     /// What was found out about the open ROM when it was opened.
     /// </summary>
     // SizeWarning: a sentence saying the file isn't the size its definition says, or "".
+    // TablesLeftOut: the definition's tables that couldn't be used, each as "Name: why".
     private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile, string DefinitionFormat,
-        IReadOnlyList<DefinitionRom> Chain, string SizeWarning);
+        IReadOnlyList<DefinitionRom> Chain, string SizeWarning, int FileSize, FoundDefinition Found, IReadOnlyList<string> TablesLeftOut);
 
     /// <summary>
     /// A ROM file just read, with what its definition says about it.
     /// </summary>
-    // Path: the file's full path. FileSize: how many bytes the file has.
-    private sealed record LoadedRom(string Path, int FileSize, RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
+    // Path: the file's full path. LastWrittenUtc: when it had last been written, just before it
+    // was read. FileSize: how many bytes it has.
+    private sealed record LoadedRom(string Path, DateTime LastWrittenUtc, int FileSize, RomImage Rom, FoundDefinition Found, ResolvedTables Resolved);
 
     /// <summary>
     /// The recipes as read, and what a ROM makes of them: the combined tables it can show, the

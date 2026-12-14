@@ -856,6 +856,9 @@ list, never by file name.
 | `RomSession.cs`             | What each ROM tab command does, without the UI. **Read this one first.** |
 | `RomSession.CombinedTables.cs` | The same class: combined tables' recipes, checking, saving and removing them, and the typed values. |
 | `RomSession.Compare.cs`     | The same class: opening a ROM to compare with, and copying from it.  |
+| `RomSession.OtherCode.cs`   | The same class: the way for other code to edit and save the open ROM, and to hear when another is opened. |
+| `RomToEdit.cs`              | What that other code gets, and what it gives back.                   |
+| `RomEditRefusedException.cs` | Why the open ROM couldn't be edited or saved now.                   |
 | `OpenTables.cs`             | The open tables, in the order of their tabs, and which is in front.  |
 | `OpenTableTrace.cs`         | Follows the car across every open table, on the reader's thread.     |
 | `AxisFollowing.cs`          | Says why the car can't be followed along a table's axis.             |
@@ -870,7 +873,7 @@ list, never by file name.
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
 | `StorageType.cs`            | How a number is stored: uint8, int16, float and so on.               |
 | `Scaling.cs`                | Turns stored numbers into values, and back, with the definition's formulas. |
-| `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo.       |
+| `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo, and the name of who changed each value last. |
 | `SixteenBitRom.cs`          | A 16-bit ECU's ROM: its checksums are never checked or fixed.        |
 | `ThirtyTwoBitRom.cs`        | A 32-bit ECU's ROM: its checksums are checked, and fixed on saving.  |
 | `RomFiles.cs`               | Reading ROM files, the paths typed for them, and where to save.      |

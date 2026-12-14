@@ -33,6 +33,7 @@ internal static class TableMessages
             CellValues: GraphValues(numbers),
             CellColours: ValueColours.ColoursFor(numbers),
             Changed: changed,
+            ChangedBy: NamedChanges(rom, table),
             States: table.States.Select(state => state.Name).ToList(),
             State: table.Kind == TableKind.Switch ? rom.SwitchState(table) : null,
             FineIncrement: scaling.FineIncrement,
@@ -148,6 +149,34 @@ internal static class TableMessages
             }
         }
         return changed;
+    }
+
+    /// <summary>
+    /// The table's cells and axis values that something other than the user changed last, with its name.
+    /// </summary>
+    private static List<NamedChange> NamedChanges(RomImage rom, TableDefinition table)
+    {
+        var found = new List<NamedChange>();
+        AddNamedChanges(rom, table.Cells, "cells", found);
+        AddNamedChanges(rom, table.XAxis?.Values, "x", found);
+        AddNamedChanges(rom, table.YAxis?.Values, "y", found);
+        return found;
+    }
+
+    private static void AddNamedChanges(RomImage rom, StoredValues? values, string part, List<NamedChange> found)
+    {
+        if (values is null)
+        {
+            return;
+        }
+        for (int i = 0; i < values.Count; i++)
+        {
+            string? name = rom.ChangedBy(values, i);
+            if (name is not null)
+            {
+                found.Add(new NamedChange(part, i, name));
+            }
+        }
     }
 
     // "3D", "2D" or "Switch", as the page shows it.

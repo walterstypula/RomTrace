@@ -28,11 +28,16 @@ public abstract class RomImage
 {
     private byte[] _original;           // as opened, or as last saved
     private readonly byte[] _current;   // with the user's changes
+    // Who was the last to change a byte, by its address. Only for the bytes whose change had a
+    // name: the user's own changes have none.
+    private readonly Dictionary<int, string> _changedBy = [];
     private readonly Stack<UndoStep> _undo = new();
     private readonly Stack<UndoStep> _redo = new();
 
-    // One thing the user did. WhatChanged is what it changed, in words, or null if it wasn't said.
-    private sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged);
+    // One change made. WhatChanged is what it changed, in words, or null if it wasn't said.
+    // ChangedBy is who made it, or null for the user. NamesBefore has, for each edit, its bytes'
+    // names in _changedBy from before it, for Undo.
+    private sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged, string? ChangedBy, IReadOnlyList<string?[]> NamesBefore);
 
     /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
     protected RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind)
@@ -73,6 +78,21 @@ public abstract class RomImage
     public bool CanUndo => _undo.Count > 0;
 
     public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>
+    /// How many steps can be undone.
+    /// </summary>
+    public int UndoSteps => _undo.Count;
+
+    /// <summary>
+    /// What the last step that can be undone changed, or null if there's none or no name was kept.
+    /// </summary>
+    public string? LastChange => _undo.TryPeek(out UndoStep? step) ? step.WhatChanged : null;
+
+    /// <summary>
+    /// Who makes the changes from now on, to mark the values changed with; null for the user.
+    /// </summary>
+    internal string? WhoIsChanging { get; set; }
 
     /// <summary>
     /// True if anything differs from the file as opened or last saved.
@@ -141,6 +161,23 @@ public abstract class RomImage
         !_current.AsSpan(address, count).SequenceEqual(_original.AsSpan(address, count));
 
     /// <summary>
+    /// The name of who was the last to change this cell, or null if that was the user or nobody.
+    /// Stays the same after saving.
+    /// </summary>
+    public string? ChangedBy(StoredValues values, int index)
+    {
+        int address = values.AddressOf(index);
+        for (int i = 0; i < values.Storage.Size; i++)
+        {
+            if (_changedBy.TryGetValue(address + i, out string? name))
+            {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// True if any of the table's cells, axes or switch bytes have unsaved changes.
     /// </summary>
     public bool IsModified(TableDefinition table)
@@ -189,11 +226,13 @@ public abstract class RomImage
             return;
         }
 
+        var namesBefore = new List<string?[]>();
         foreach (ByteEdit edit in edits)
         {
-            edit.After.CopyTo(_current, edit.Address);
+            namesBefore.Add(NamesAt(edit.Address, edit.After.Length));
+            Make(edit, WhoIsChanging);
         }
-        _undo.Push(new UndoStep(edits, whatChanged));
+        _undo.Push(new UndoStep(edits, whatChanged, WhoIsChanging, namesBefore));
         _redo.Clear(); // a new change replaces whatever could have been redone
     }
 
@@ -208,13 +247,67 @@ public abstract class RomImage
             return null;
         }
 
+        PutBack(step);
+        _redo.Push(step);
+        return step.WhatChanged;
+    }
+
+    /// <summary>
+    /// Undoes the last steps until only this many are left, for a change that failed after all.
+    /// They can't be redone.
+    /// </summary>
+    internal void TakeBackTo(int steps)
+    {
+        while (_undo.Count > steps)
+        {
+            PutBack(_undo.Pop());
+        }
+    }
+
+    private string?[] NamesAt(int address, int count)
+    {
+        var names = new string?[count];
+        for (int i = 0; i < count; i++)
+        {
+            names[i] = _changedBy.GetValueOrDefault(address + i);
+        }
+        return names;
+    }
+
+    private void SetName(int address, string? name)
+    {
+        if (name is null)
+        {
+            _changedBy.Remove(address);
+        }
+        else
+        {
+            _changedBy[address] = name;
+        }
+    }
+
+    private void Make(ByteEdit edit, string? changedBy)
+    {
+        edit.After.CopyTo(_current, edit.Address);
+        for (int i = 0; i < edit.After.Length; i++)
+        {
+            SetName(edit.Address + i, changedBy);
+        }
+    }
+
+    private void PutBack(UndoStep step)
+    {
         // Backwards, in case two edits in one step touched the same bytes.
         for (int i = step.Edits.Count - 1; i >= 0; i--)
         {
-            step.Edits[i].Before.CopyTo(_current, step.Edits[i].Address);
+            int address = step.Edits[i].Address;
+            step.Edits[i].Before.CopyTo(_current, address);
+            string?[] names = step.NamesBefore[i];
+            for (int j = 0; j < names.Length; j++)
+            {
+                SetName(address + j, names[j]);
+            }
         }
-        _redo.Push(step);
-        return step.WhatChanged;
     }
 
     /// <summary>
@@ -230,7 +323,7 @@ public abstract class RomImage
 
         foreach (ByteEdit edit in step.Edits)
         {
-            edit.After.CopyTo(_current, edit.Address);
+            Make(edit, step.ChangedBy);
         }
         _undo.Push(step);
         return step.WhatChanged;
