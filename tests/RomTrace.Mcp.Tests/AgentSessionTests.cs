@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using RomTrace.AgentRom;
 using RomTrace.Definitions.Json;
 using RomTrace.RomEditor;
 

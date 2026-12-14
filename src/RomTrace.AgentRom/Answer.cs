@@ -1,20 +1,13 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using RomTrace.Mcp.Protocol;
 
-namespace RomTrace.Mcp.Tools;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// What every tool's answer does the same way: numbers, and long lists given a part at a time.
 /// </summary>
 public static class Answer
 {
-    /// <summary>
-    /// The argument that says where to start in a long list.
-    /// </summary>
-    public static readonly ToolArgument From = new("from", "integer",
-        "Which one to start at, counting from 1. To get the rest of a long list, give the \"next\" from the answer before.");
-
     /// <summary>
     /// A number with up to 7 significant digits: what a ROM's values can hold, without the long
     /// tails that working them out leaves (0.30000000000000004). Null if it isn't a number.

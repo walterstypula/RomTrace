@@ -12,6 +12,7 @@
       Never the web server, the live session or a cable project: an AI agent uses this program,
       and it must have no way to reach a car.
     -->
+    <ProjectReference Include="..\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.EcuFlash\RomTrace.Definitions.EcuFlash.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
     <ProjectReference Include="..\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />

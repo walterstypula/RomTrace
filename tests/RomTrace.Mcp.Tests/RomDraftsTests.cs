@@ -1,4 +1,4 @@
-using RomTrace.Mcp.Protocol;
+using RomTrace.AgentRom;
 using RomTrace.RomEditor;
 
 namespace RomTrace.Mcp.Tests;
@@ -47,5 +47,22 @@ public sealed class RomDraftsTests
         draft.Rom.Apply([new ByteEdit(1, [0], [5]), new ByteEdit(8, [0], [5])], whatChanged: null);
 
         Assert.Equal(2, draft.CountChanges());
+    }
+
+    [Fact]
+    public void FileHasChanged_GoesByTheTime_OnlyIfItsKnown()
+    {
+        using var folders = new TestFolders();
+        string path = Path.Combine(folders.Roms, "time.bin");
+        File.WriteAllBytes(path, new byte[16]);
+        RomDraft draft = new RomDrafts().Add(path, File.GetLastWriteTimeUtc(path), 16, Rom(), Found, []);
+
+        Assert.False(draft.FileHasChanged());
+        Assert.True((draft with { LastWrittenUtc = DateTime.UnixEpoch }).FileHasChanged());
+        RomDraft timeNotKnown = draft with { LastWrittenUtc = default };
+        Assert.False(timeNotKnown.FileHasChanged());
+        Assert.True((timeNotKnown with { FileSize = 15 }).FileHasChanged());
+        File.Delete(path);
+        Assert.True(timeNotKnown.FileHasChanged());
     }
 }

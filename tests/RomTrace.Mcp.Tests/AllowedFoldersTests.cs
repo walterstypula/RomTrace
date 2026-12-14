@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using RomTrace.Mcp.Protocol;
+using RomTrace.AgentRom;
 
 namespace RomTrace.Mcp.Tests;
 

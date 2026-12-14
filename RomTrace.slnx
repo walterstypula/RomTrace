@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/J2534/J2534.csproj" />
+    <Project Path="src/RomTrace.AgentRom/RomTrace.AgentRom.csproj" />
     <Project Path="src/RomTrace.Dialogs.Linux/RomTrace.Dialogs.Linux.csproj" />
     <Project Path="src/RomTrace.Dialogs.Mac/RomTrace.Dialogs.Mac.csproj" />
     <Project Path="src/RomTrace.Dialogs.Windows/RomTrace.Dialogs.Windows.csproj" />
@@ -21,6 +22,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
+    <Project Path="tests/RomTrace.AgentRom.Tests/RomTrace.AgentRom.Tests.csproj" />
     <Project Path="tests/RomTrace.Definitions.Tests/RomTrace.Definitions.Tests.csproj" />
     <Project Path="tests/RomTrace.Dialogs.Tests/RomTrace.Dialogs.Tests.csproj" />
     <Project Path="tests/RomTrace.Mcp.Tests/RomTrace.Mcp.Tests.csproj" />

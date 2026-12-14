@@ -1,4 +1,4 @@
-using RomTrace.Mcp.Protocol;
+using RomTrace.AgentRom;
 
 namespace RomTrace.Mcp;
 
@@ -159,7 +159,7 @@ public sealed class AllowedFolders
             {
                 // After a colon comes a stream hidden in the file, which no folder list shows.
                 // Windows takes off a dot or space at the end, and opens a device for its name.
-                isPlain = isPlain && !part.Contains(':') && !part.EndsWith('.') && !part.EndsWith(' ') && !IsDeviceName(part);
+                isPlain = isPlain && !part.Contains(':') && !part.EndsWith('.') && !part.EndsWith(' ') && !NewFileName.IsDeviceName(part);
             }
             if (!isPlain)
             {
@@ -184,21 +184,6 @@ public sealed class AllowedFolders
 
     private static ToolException NotWrittenPlainly() =>
         new("That path isn't written plainly: it has \"..\", a short name, a device's name, or something else that would have to be worked out. Give a ROM's path just as list_roms gives it.");
-
-    /// <summary>
-    /// Whether Windows takes this name for a device rather than a file: CON, or COM1, which can
-    /// be a cable. It does whatever comes after a dot, so CON.bin is one too.
-    /// </summary>
-    public static bool IsDeviceName(string name)
-    {
-        string start = name.Split('.', ':')[0].TrimEnd(' ').ToUpperInvariant();
-        if (start is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$")
-        {
-            return true;
-        }
-        // Windows counts the small raised 1, 2 and 3 as digits here.
-        return start.Length == 4 && (start.StartsWith("COM") || start.StartsWith("LPT")) && "0123456789\u00B9\u00B2\u00B3".Contains(start[3]);
-    }
 
     /// <summary>
     /// Throws if the file, or a folder on the way to it, is a link, as it can lead out of the

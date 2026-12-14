@@ -740,8 +740,10 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
-| `RomTrace.Mcp.Tests` | Tests for it, with made-up logs, ROMs and settings, and no agent. |
+| `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace (not on the page yet). It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
+| `RomTrace.AgentRom.Tests` | Tests for that switch, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
+| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
+| `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
 | `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
@@ -931,11 +933,29 @@ list, never by file name.
 | `Tools/LogTools.cs`         | The tools for logs.                                                  |
 | `Tools/RomTools.cs`         | The tools that find, open and read ROMs.                             |
 | `Tools/RomChangeTools.cs`   | The tools that change a ROM in memory, list the changes and close it. |
-| `Tools/RomSaveTool.cs`      | The tool that saves a ROM: the only one that writes files.           |
+| `Tools/RomSaveTool.cs`      | The tool that saves a ROM, if the user allows it.                    |
 | `AllowedFolders.cs`         | Says which paths the agent may use.                                  |
 | `RomDrafts.cs`              | The ROMs that are open, with their changes.                          |
+
+## Where to look in RomTrace.AgentRom
+
+| File                        | What it does                                                         |
+|-----------------------------|----------------------------------------------------------------------|
+| `TableChanger.cs`           | Changes a table, with every check a change must pass, and lists the changes. **Read this one first.** |
+| `TableReader.cs`            | Lists a ROM's tables, and reads one.                                 |
+| `RomSaver.cs`               | Saves a ROM as a new file, with the list of its changes beside it: the only one that writes files. |
+| `AgentAccess.cs`            | The switch that lets an agent work on the ROM open in RomTrace, and the agent's only way to that ROM. |
+| `AgentMessages.cs`          | That switch's command and message.                                   |
+| `NewFileName.cs`            | The rules for a new file's name.                                     |
+| `RomDraft.cs`               | An open ROM, with its definition and its changes.                    |
+| `RomAnswer.cs`              | What the answers about a ROM have in common.                         |
 | `SharedValues.cs`           | Finds other tables in the same bytes as a change, and any that mean it must be refused. |
 | `ChangeList.cs`             | Every change in a ROM, for the answer and the text file.             |
+| `TablePart.cs`              | A table's cells or one of its axes, by the name the agent uses.      |
+| `CellRange.cs`              | Which cells the agent asked for.                                     |
+| `ToolArguments.cs`          | Reads what the agent sent with a tool.                               |
+| `ToolException.cs`          | Why a tool was refused, in words for the agent.                      |
+| `Answer.cs`                 | Puts together the answers, a part of a long list at a time.          |
 
 ## How the page and RomTrace talk
 

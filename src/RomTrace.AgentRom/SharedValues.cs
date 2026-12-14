@@ -1,6 +1,6 @@
 using RomTrace.RomEditor;
 
-namespace RomTrace.Mcp;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// Finds what a change does to other tables. A definition can give two tables the same axis, or

@@ -1,17 +1,22 @@
 using System.Globalization;
 using System.Text;
-using RomTrace.Mcp.Tools;
 using RomTrace.RomEditor;
 
-namespace RomTrace.Mcp;
+namespace RomTrace.AgentRom;
 
 /// <summary>
-/// One value that differs from the ROM as it was opened.
+/// One value that differs from the ROM as it was opened or last saved.
 /// </summary>
 /// <param name="X">which column it's in, counting from 1</param>
 /// <param name="Y">which row it's in, counting from 1</param>
 public sealed record ChangedValue(TablePart Part, int X, int Y, double Old, double New)
 {
+    /// <summary>
+    /// The name of who changed it last, or null if none was kept: in a ROM the user has open, their
+    /// own changes have none, and on an agent's own copy nothing has.
+    /// </summary>
+    public string? ChangedBy { get; init; }
+
     /// <param name="index">which of the part's values it is, row by row, counting from 0</param>
     public static ChangedValue At(TablePart part, int index, double oldValue, double newValue) =>
         new(part, index % part.Width + 1, index / part.Width + 1, oldValue, newValue);
@@ -67,8 +72,9 @@ public static class ChangeList
     public const string DontFlashYet = "Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by RomTrace yet.";
 
     /// <summary>
-    /// Finds the changes. Tables can share an axis, or even their cells. A change to those is
-    /// given under each of the tables, as it changes them all.
+    /// Finds the values that were changed. Tables can share an axis, or even their cells. A change
+    /// to those is given under each of the tables, as it changes them all. Changed switches aren't
+    /// values: <see cref="SwitchesChanged"/> finds those.
     /// </summary>
     public static List<ChangedValue> Of(RomImage rom)
     {
@@ -83,13 +89,47 @@ public static class ChangeList
         return changes;
     }
 
+    /// <summary>
+    /// The switches that differ from the ROM as it was opened or last saved. The agent can't change
+    /// one, so in a ROM the user has open, these are the user's own changes. A checksum table isn't
+    /// a switch, though a definition gives it as one.
+    /// </summary>
+    public static List<TableDefinition> SwitchesChanged(RomImage rom)
+    {
+        var switches = new List<TableDefinition>();
+        foreach (TableDefinition table in rom.Tables)
+        {
+            if (table.Kind == TableKind.Switch && !table.IsChecksum && rom.IsModified(table))
+            {
+                switches.Add(table);
+            }
+        }
+        return switches;
+    }
+
+    /// <summary>
+    /// Each changed switch in words, like "Sample Switch: switch changed, now off".
+    /// </summary>
+    public static List<string> DescribeSwitchesChanged(RomImage rom)
+    {
+        var texts = new List<string>();
+        foreach (TableDefinition table in SwitchesChanged(rom))
+        {
+            // Another table in some of the same bytes can leave a switch in no state at all.
+            string state = rom.SwitchState(table) ?? "in none of the states its definition gives";
+            texts.Add($"{table.Name}: switch changed, now {state}");
+        }
+        return texts;
+    }
+
     private static void AddChangesIn(TablePart part, RomImage rom, List<ChangedValue> changes)
     {
         for (int i = 0; i < part.Values.Count; i++)
         {
             if (rom.IsChanged(part.Values, i))
             {
-                changes.Add(ChangedValue.At(part, i, rom.ReadOriginalValue(part.Values, i), rom.ReadValue(part.Values, i)));
+                ChangedValue change = ChangedValue.At(part, i, rom.ReadOriginalValue(part.Values, i), rom.ReadValue(part.Values, i));
+                changes.Add(change with { ChangedBy = rom.ChangedBy(part.Values, i) });
             }
         }
     }
@@ -98,14 +138,19 @@ public static class ChangeList
     /// The text file that goes beside a saved ROM. It has no folders in it, as it may be passed
     /// on with the ROM, and a folder's name can be a customer's.
     /// </summary>
-    /// <param name="changes">the changes, found before the ROM was saved</param>
+    /// <param name="changes">the changed values, found before the ROM was saved</param>
+    /// <param name="switchesChanged">the changed switches in words, found then too</param>
     /// <param name="savedPath">the new ROM</param>
     /// <param name="checksums">what was done about its checksums</param>
     /// <param name="warnings">what else the user must know</param>
-    public static string ToText(RomDraft draft, IReadOnlyList<ChangedValue> changes, string savedPath, string checksums, IReadOnlyList<string> warnings)
+    /// <param name="isUsersRom">whether it's the ROM the user has open, so some of the changes can be their own</param>
+    public static string ToText(RomDraft draft, IReadOnlyList<ChangedValue> changes, IReadOnlyList<string> switchesChanged,
+        string savedPath, string checksums, IReadOnlyList<string> warnings, bool isUsersRom)
     {
         var text = new StringBuilder();
-        text.AppendLine("Changes an AI agent made to a ROM, saved by RomTrace.Mcp.");
+        text.AppendLine(isUsersRom
+            ? "Changes made to the ROM open in RomTrace, saved by an AI agent. Those the agent made last say so; the others are the user's."
+            : "Changes an AI agent made to a ROM, saved by RomTrace.Mcp.");
         text.AppendLine(DontFlashYet);
         text.AppendLine();
         text.AppendLine($"New ROM:    {OneLine(Path.GetFileName(savedPath))}");
@@ -123,6 +168,7 @@ public static class ChangeList
         text.AppendLine("axis or cells, and a change to those is listed under each of them.");
 
         AddChanges(text, changes);
+        AddSwitches(text, switchesChanged);
         return text.ToString();
     }
 
@@ -138,7 +184,21 @@ public static class ChangeList
                 text.AppendLine(HeadingOf(part));
             }
             string pastLimit = change.PastLimit is null ? "" : $" ({change.PastLimit})";
-            text.AppendLine($"  {change.Place}: {Answer.NumberText(change.Old)} -> {Answer.NumberText(change.New)}{pastLimit}");
+            string changedBy = change.ChangedBy is null ? "" : $", by {change.ChangedBy}";
+            text.AppendLine($"  {change.Place}: {Answer.NumberText(change.Old)} -> {Answer.NumberText(change.New)}{pastLimit}{changedBy}");
+        }
+    }
+
+    private static void AddSwitches(StringBuilder text, IReadOnlyList<string> switchesChanged)
+    {
+        if (switchesChanged.Count == 0)
+        {
+            return;
+        }
+        text.AppendLine();
+        foreach (string change in switchesChanged)
+        {
+            text.AppendLine(OneLine(change));
         }
     }
 

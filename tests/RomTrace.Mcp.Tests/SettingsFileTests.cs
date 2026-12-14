@@ -1,4 +1,4 @@
-using RomTrace.Mcp.Protocol;
+using RomTrace.AgentRom;
 using RomTrace.Settings;
 
 namespace RomTrace.Mcp.Tests;

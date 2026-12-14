@@ -1,6 +1,6 @@
 using RomTrace.RomEditor;
 
-namespace RomTrace.Mcp;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// One of the sets of numbers a table has in the ROM: its cells, or one of its axes.

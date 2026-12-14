@@ -1,25 +1,10 @@
-using RomTrace.Mcp.Protocol;
-
-namespace RomTrace.Mcp.Tools;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// The cells of a table the agent asks for, counting from 1 at the top left.
 /// </summary>
 public sealed record CellRange(int FromX, int ToX, int FromY, int ToY)
 {
-    /// <summary>
-    /// The argument that says which cells.
-    /// </summary>
-    public static readonly ToolArgument Argument = new("range", "object",
-        "Only these cells, counting from 1 at the top left. Whatever isn't given is the table's edge, so without a range it's the whole table.",
-        Parts:
-        [
-            new ToolArgument("fromX", "integer", "The first column."),
-            new ToolArgument("toX", "integer", "The last column."),
-            new ToolArgument("fromY", "integer", "The first row."),
-            new ToolArgument("toY", "integer", "The last row."),
-        ]);
-
     public int Count => (ToX - FromX + 1) * (ToY - FromY + 1);
 
     /// <summary>

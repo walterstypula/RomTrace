@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
 using RomTrace.Replay;
 using RomTrace.Settings;
@@ -43,7 +44,7 @@ public sealed class LogTools
     [
         new McpTool("list_logs",
             $"Lists the logs in RomTrace's log folder, newest first, {LogsAtOnce} at a time: name, size in bytes, when last written (UTC) and length in milliseconds.",
-            [Answer.From],
+            [SharedArguments.From],
             ReadOnly: true, Destructive: false, arguments => ListLogs(new ToolArguments(arguments))),
 
         new McpTool("analyze_log",

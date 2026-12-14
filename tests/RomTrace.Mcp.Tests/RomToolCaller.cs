@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RomTrace.AgentRom;
 using RomTrace.Definitions.Json;
 using RomTrace.Mcp.Protocol;
 using RomTrace.Mcp.Tools;

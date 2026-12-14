@@ -1,4 +1,4 @@
-namespace RomTrace.Mcp.Protocol;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// A tool couldn't do what was asked. The message is sent to the agent as it is, so it must say

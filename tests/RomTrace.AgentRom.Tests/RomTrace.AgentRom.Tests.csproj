@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The ROM editor's made-up ROM and file windows, shared so there's only one of each. -->
+    <Compile Include="..\RomTrace.RomEditor.Tests\TestRom.cs" Link="Shared\TestRom.cs" />
+    <Compile Include="..\RomTrace.RomEditor.Tests\FakeFileDialogs.cs" Link="Shared\FakeFileDialogs.cs" />
+    <None Include="..\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json" Link="TestData\sample-rom-defs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

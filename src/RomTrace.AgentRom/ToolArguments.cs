@@ -1,7 +1,6 @@
 using System.Text.Json;
-using RomTrace.Mcp.Protocol;
 
-namespace RomTrace.Mcp.Tools;
+namespace RomTrace.AgentRom;
 
 /// <summary>
 /// Reads what the agent gave a tool. Whatever is wrong is a <see cref="ToolException"/> saying

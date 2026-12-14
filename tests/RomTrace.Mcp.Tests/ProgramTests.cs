@@ -71,6 +71,7 @@ public sealed class ProgramTests : IDisposable
         string parts = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "RomTrace.Mcp.deps.json"));
 
         Assert.Contains("RomTrace.Replay/", parts);
+        Assert.Contains("RomTrace.AgentRom/", parts); // so what it uses is checked here too
         Assert.DoesNotContain("RomTrace.Web/", parts);
         Assert.DoesNotContain("RomTrace.Session/", parts);
         Assert.DoesNotContain("RomTrace.Cables", parts);

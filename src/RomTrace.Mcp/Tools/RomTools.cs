@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
 using RomTrace.RomEditor;
 
@@ -10,16 +11,8 @@ namespace RomTrace.Mcp.Tools;
 public sealed class RomTools
 {
     private const int RomsAtOnce = 100;
-    private const int TablesAtOnce = 200;
-
-    // Keeps a full answer to about 60 KB, even for a table one cell wide, which has as many axis
-    // values as cells. Agent apps cut off or refuse one much longer.
-    private const int MostCells = 1500;
 
     private const int MostProblems = 20;
-    private const int MostNearNames = 5;
-
-    internal static readonly ToolArgument RomId = new("romId", "string", "The ROM's romId, as open_rom gives it.", Required: true);
 
     private readonly SettingsFile _settingsFile;
     private readonly AllowedFolders _folders;
@@ -44,7 +37,7 @@ public sealed class RomTools
             $"Lists the ROM files (.bin and .hex) in the folders the user allows, and their subfolders, by full path, {RomsAtOnce} at a time.",
             [
                 new ToolArgument("search", "string", "Only the ROMs with this in their path, ignoring capitals."),
-                Answer.From,
+                SharedArguments.From,
             ],
             ReadOnly: true, Destructive: false, arguments => ListRoms(new ToolArguments(arguments))),
 
@@ -54,21 +47,21 @@ public sealed class RomTools
             ReadOnly: true, Destructive: false, arguments => OpenRom(new ToolArguments(arguments))),
 
         new McpTool("list_tables",
-            $"Lists an open ROM's categories, with how many tables each has, and its tables, {TablesAtOnce} at a time.",
+            $"Lists an open ROM's categories, with how many tables each has, and its tables, {TableReader.TablesAtOnce} at a time.",
             [
-                RomId,
+                SharedArguments.RomId,
                 new ToolArgument("category", "string", "Only the tables in this category."),
                 new ToolArgument("search", "string", "Only the tables with this in their name, ignoring capitals."),
-                Answer.From,
+                SharedArguments.From,
             ],
             ReadOnly: true, Destructive: false, arguments => ListTables(new ToolArguments(arguments))),
 
         new McpTool("read_table",
-            $"Reads a table of an open ROM: its axes, units, the min and max its definition allows, and its values, row by row, with any changes made. Cells count from 1 at the top left: x goes across and y goes down. A table of more than {MostCells} cells needs a range.",
+            $"Reads a table of an open ROM: its axes, units, the min and max its definition allows, and its values, row by row, with any changes made. Cells count from 1 at the top left: x goes across and y goes down. A table of more than {TableReader.MostCells} cells needs a range.",
             [
-                RomId,
+                SharedArguments.RomId,
                 new ToolArgument("table", "string", "The table's name, as list_tables gives it.", Required: true),
-                CellRange.Argument,
+                SharedArguments.Range,
             ],
             ReadOnly: true, Destructive: false, arguments => ReadTable(new ToolArguments(arguments))),
     ];
@@ -185,7 +178,7 @@ public sealed class RomTools
         // must never look like a bad read.
         ChecksumReport checksums = draft.ChecksumsAsOpened;
 
-        JsonObject answer = AboutRom(draft);
+        JsonObject answer = RomAnswer.AboutRom(draft);
         answer["definitionId"] = draft.Found.RomId.XmlId;
         answer["car"] = RomFiles.Car(draft.Found.RomId);
         answer["ecu"] = EcuKinds.Name(draft.Rom.EcuKind) ?? "The definition doesn't say whether it's 16-bit or 32-bit.";
@@ -224,31 +217,10 @@ public sealed class RomTools
             warnings.Add($"This ROM's checksums are wrong, so the file may be a bad read. The user should look at it in RomTrace before using it.{maybeWhy}");
         }
 
-        warnings.AddRange(DefinitionWarnings(draft));
+        warnings.AddRange(RomAnswer.DefinitionWarnings(draft));
         foreach (UnreadableFile file in draft.Found.Unreadable.Take(MostProblems))
         {
             warnings.Add($"The definition file {file.File} couldn't be read or used: {file.Problem}");
-        }
-        return warnings;
-    }
-
-    /// <summary>
-    /// Why the definition may not be the right one for this ROM. They name no folders, as they
-    /// also go in the text file beside a saved ROM.
-    /// </summary>
-    internal static List<string> DefinitionWarnings(RomDraft draft)
-    {
-        var warnings = new List<string>();
-        string sizeWarning = RomFiles.SizeWarning(draft.FileSize, draft.Found.RomId.FileSize).Trim();
-        if (sizeWarning.Length > 0)
-        {
-            warnings.Add(sizeWarning);
-        }
-        int others = draft.Found.AlsoMatching.Count;
-        if (others > 0)
-        {
-            string files = others == 1 ? "1 other definition file has" : $"{others} other definition files have";
-            warnings.Add($"{files} this ROM too, and may say other things about it. {Path.GetFileName(draft.Found.File)} was used.");
         }
         return warnings;
     }
@@ -259,222 +231,14 @@ public sealed class RomTools
     private JsonObject ListTables(ToolArguments arguments)
     {
         RomDraft draft = _drafts.Get(arguments.RequiredText("romId"));
-        string? category = arguments.Text("category");
-        string search = arguments.Text("search") ?? "";
-        int from = arguments.WholeNumber("from", ifNotGiven: 1, lowest: 1);
-
-        var categories = new JsonArray();
-        foreach (var group in draft.Rom.Tables.GroupBy(table => table.Category))
-        {
-            categories.Add(new JsonObject { ["category"] = group.Key, ["tables"] = group.Count() });
-        }
-
-        var tables = new List<TableDefinition>();
-        foreach (TableDefinition table in draft.Rom.Tables)
-        {
-            bool isInCategory = category is null || IsSameName(table.Category, category);
-            if (isInCategory && Has(table.Name, search))
-            {
-                tables.Add(table);
-            }
-        }
-
-        JsonObject answer = AboutRom(draft);
-        answer["categories"] = categories;
-        Answer.AddPage(answer, "tables", tables, from, TablesAtOnce, table => new JsonObject
-        {
-            ["name"] = table.Name,
-            ["category"] = table.Category,
-            ["kind"] = KindOf(table),
-            ["sizeX"] = table.SizeX,
-            ["sizeY"] = table.SizeY,
-            ["units"] = table.Cells?.Scaling.Units,
-        });
-        return answer;
+        return TableReader.ListTables(draft, arguments);
     }
 
     private JsonObject ReadTable(ToolArguments arguments)
     {
         RomDraft draft = _drafts.Get(arguments.RequiredText("romId"));
-        TableDefinition table = FindTable(draft.Rom, arguments.RequiredText("table"), out int sameName);
-
-        JsonObject answer = AboutRom(draft);
-        answer["table"] = table.Name;
-        answer["category"] = table.Category;
-        answer["kind"] = KindOf(table);
-        if (table.Description.Length > 0)
-        {
-            answer["description"] = table.Description;
-        }
-        answer["changed"] = draft.Rom.IsModified(table);
-        if (sameName > 1)
-        {
-            answer["warning"] = $"This ROM's definition has {sameName} tables with this name, and this is only one of them.";
-        }
-
-        if (table.Cells is null)
-        {
-            AddSwitch(answer, draft.Rom, table);
-        }
-        else
-        {
-            AddCells(answer, draft.Rom, table, table.Cells, CellRange.Read(arguments.Parts("range"), table.SizeX, table.SizeY));
-        }
-        return answer;
-    }
-
-    private static void AddSwitch(JsonObject answer, RomImage rom, TableDefinition table)
-    {
-        if (table.IsChecksum)
-        {
-            answer["note"] = "This table holds the ROM's checksums. It can't be changed by hand.";
-            return;
-        }
-        // Null when the ROM has none of them.
-        answer["state"] = rom.SwitchState(table);
-        answer["states"] = Answer.TextArray(table.States.Select(state => state.Name));
-        answer["note"] = "This is a switch. It can be read here, but only changed in RomTrace.";
-    }
-
-    private static void AddCells(JsonObject answer, RomImage rom, TableDefinition table, StoredValues cells, CellRange range)
-    {
-        (int fromX, int toX, int fromY, int toY) = range;
-        if (range.Count > MostCells)
-        {
-            throw new ToolException($"That's {range.Count} cells, and up to {MostCells} can be read at once. \"{table.Name}\" is {table.SizeX} across and {table.SizeY} down: give a \"range\" with fromX, toX, fromY and toY.");
-        }
-
-        AddUnitsAndLimits(answer, cells.Scaling);
-        answer["sizeX"] = table.SizeX;
-        answer["sizeY"] = table.SizeY;
-        answer["fromX"] = fromX;
-        answer["toX"] = toX;
-        answer["fromY"] = fromY;
-        answer["toY"] = toY;
-        answer["xAxis"] = DescribeAxis(rom, table.XAxis, fromX, toX);
-        answer["yAxis"] = DescribeAxis(rom, table.YAxis, fromY, toY);
-
-        var rows = new JsonArray();
-        for (int y = fromY; y <= toY; y++)
-        {
-            var row = new JsonArray();
-            for (int x = fromX; x <= toX; x++)
-            {
-                int index = (y - 1) * table.SizeX + (x - 1);
-                row.Add(Answer.Number(rom.ReadValue(cells, index)));
-            }
-            rows.Add(row);
-        }
-        answer["rows"] = rows;
-    }
-
-    // The axis beside the cells in the range, or null if the table has none there.
-    private static JsonObject? DescribeAxis(RomImage rom, Axis? axis, int from, int to)
-    {
-        if (axis is null)
-        {
-            return null;
-        }
-
-        var answer = new JsonObject { ["name"] = axis.Name };
-        if (axis.Values is null)
-        {
-            // A definition can have fewer labels than the table has cells.
-            answer["units"] = axis.Units;
-            answer["labels"] = Answer.TextArray((axis.Labels ?? []).Skip(from - 1).Take(to - from + 1));
-            return answer;
-        }
-
-        AddUnitsAndLimits(answer, axis.Values.Scaling);
-        var values = new JsonArray();
-        for (int i = from; i <= to && i <= axis.Values.Count; i++)
-        {
-            values.Add(Answer.Number(rom.ReadValue(axis.Values, i - 1)));
-        }
-        answer["values"] = values;
-        return answer;
-    }
-
-    internal static void AddUnitsAndLimits(JsonObject answer, Scaling scaling)
-    {
-        answer["units"] = scaling.Units;
-        answer["min"] = Answer.Number(scaling.Min);
-        answer["max"] = Answer.Number(scaling.Max);
-        if (scaling.Min is null && scaling.Max is null)
-        {
-            answer["limits"] = "The definition gives no min or max, so nothing says which values are safe.";
-        }
-        else if (scaling.Min is null)
-        {
-            answer["limits"] = "The definition gives no min.";
-        }
-        else if (scaling.Max is null)
-        {
-            answer["limits"] = "The definition gives no max.";
-        }
-    }
-
-    /// <summary>
-    /// The table with this name, ignoring capitals and spaces round it. Throws if there's none,
-    /// naming a few that are close.
-    /// </summary>
-    /// <param name="sameName">how many tables have the name</param>
-    internal static TableDefinition FindTable(RomImage rom, string name, out int sameName)
-    {
-        List<TableDefinition> named = rom.Tables.Where(table => IsSameName(table.Name, name)).ToList();
-        sameName = named.Count;
-        if (named.Count == 0)
-        {
-            List<string> near = NearNames(rom, name);
-            string hint = near.Count == 0
-                ? "list_tables gives their names."
-                : $"Close ones are: {string.Join(", ", near.Select(close => $"\"{close}\""))}.";
-            throw new ToolException($"This ROM has no table \"{name}\". {hint}");
-        }
-        // Two can differ only by a space at the end, so the one written just the same comes first.
-        return named.Find(table => table.Name == name) ?? named[0];
-    }
-
-    // The names that share the most words with this one.
-    private static List<string> NearNames(RomImage rom, string name)
-    {
-        string[] words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return rom.Tables
-            .Select(table => (table.Name, Shared: words.Count(word => Has(table.Name, word))))
-            .Where(candidate => candidate.Shared > 0)
-            .OrderByDescending(candidate => candidate.Shared)
-            .Take(MostNearNames)
-            .Select(candidate => candidate.Name)
-            .ToList();
-    }
-
-    // In every answer about a ROM, so that with several open nothing gets mixed up.
-    internal static JsonObject AboutRom(RomDraft draft)
-    {
-        return new JsonObject
-        {
-            ["romId"] = draft.Id,
-            ["path"] = draft.Path,
-            ["idInRom"] = draft.Found.RomId.InternalIdString,
-        };
-    }
-
-    private static string KindOf(TableDefinition table)
-    {
-        if (table.IsChecksum)
-        {
-            return "checksums";
-        }
-        return table.Kind switch
-        {
-            TableKind.Table3D => "3D",
-            TableKind.Table2D => "2D",
-            _ => "switch",
-        };
+        return TableReader.ReadTable(draft, arguments);
     }
 
     private static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsSameName(string name, string other) =>
-        string.Equals(name.Trim(), other.Trim(), StringComparison.OrdinalIgnoreCase);
 }
