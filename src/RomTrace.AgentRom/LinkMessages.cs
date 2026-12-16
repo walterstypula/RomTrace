@@ -12,7 +12,7 @@ internal static class LinkMessages
     /// Goes up whenever these messages, or a tool's arguments or answer, change. Each end may be
     /// from another release, and guessing what the other means isn't safe with a ROM.
     /// </summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>
     /// Comes first: which ROM the agent can work on.

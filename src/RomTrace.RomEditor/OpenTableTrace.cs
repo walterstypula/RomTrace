@@ -458,18 +458,6 @@ internal sealed record FollowedTable(int RomNumber, string Name, TableDefinition
     /// </summary>
     public static FollowedTable Read(int romNumber, string name, RomImage rom, TableDefinition table, FollowNotes notes)
     {
-        return new FollowedTable(romNumber, name, table, ReadAxis(rom, table.XAxis), ReadAxis(rom, table.YAxis), notes);
-    }
-
-    // What the trace needs to know about an axis. One with fixed labels has no values to follow.
-    // Its name goes too, for an axis whose definition doesn't say which logged value it is.
-    private static TracedAxis? ReadAxis(RomImage rom, Axis? axis)
-    {
-        if (axis is null)
-        {
-            return null;
-        }
-        List<double> values = axis.Values is null ? [] : rom.ReadAllValues(axis.Values);
-        return new TracedAxis(axis.LogParam, axis.Name, axis.Units, values);
+        return new FollowedTable(romNumber, name, table, rom.ReadTracedAxis(table.XAxis), rom.ReadTracedAxis(table.YAxis), notes);
     }
 }

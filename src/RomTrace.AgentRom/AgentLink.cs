@@ -369,7 +369,8 @@ public sealed class AgentLink
         }
     }
 
-    // The only tools an agent can use here. Nothing it sends is passed on to any other part of RomTrace.
+    // The only tools an agent can use here, and a table's shape, which is only read. Nothing it
+    // sends is passed on to any other part of RomTrace.
     private async Task<JsonObject> RunToolAsync(JsonElement request, int switchNumber)
     {
         if (request.ValueKind != JsonValueKind.Object)
@@ -387,6 +388,7 @@ public sealed class AgentLink
         {
             "list_tables" => await _access.RunAsync(switchNumber, rom => TableReader.ListTables(rom, arguments)),
             "read_table" => await _access.RunAsync(switchNumber, rom => TableReader.ReadTable(rom, arguments)),
+            TableShape.Request => await _access.RunAsync(switchNumber, rom => TableShape.Describe(rom, arguments)),
             "change_table" => await _access.RunAsync(switchNumber, rom => TableChanger.ChangeTable(rom, arguments)),
             "list_changes" => await _access.RunAsync(switchNumber, rom => TableChanger.ListChanges(rom, arguments)),
             "save_rom" => await _access.SaveAsync(switchNumber, arguments),

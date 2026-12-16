@@ -313,7 +313,7 @@ public sealed class RomInRomTraceTests : IAsyncLifetime
         Task serving = Task.Run(async () =>
         {
             await pipe.WaitForConnectionAsync();
-            await pipe.WriteAsync("{\"link\":1,\"version\":\"1\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}\n"u8.ToArray());
+            await pipe.WriteAsync("{\"link\":2,\"version\":\"1\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}\n"u8.ToArray());
             using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
             await reader.ReadLineAsync();
             await pipe.WriteAsync("{\"answer\":{\"path\":\"a\"}}\n"u8.ToArray());

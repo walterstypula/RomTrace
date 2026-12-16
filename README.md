@@ -993,10 +993,11 @@ list, never by file name.
 |-----------------------------|----------------------------------------------------------------------|
 | `TableChanger.cs`           | Changes a table, with every check a change must pass, and lists the changes. **Read this one first.** |
 | `TableReader.cs`            | Lists a ROM's tables, and reads one.                                 |
+| `TableShape.cs`             | A table's size and the full values of its axes, to place a log's rows on it. Only reads. |
 | `RomSaver.cs`               | Saves a ROM as a new file, with the list of its changes beside it: the only one that writes files. |
 | `AgentAccess.cs`            | The switch that lets an agent work on the ROM open in RomTrace, and the agent's only way to that ROM. |
 | `AgentMessages.cs`          | That switch's command and message.                                   |
-| `AgentLink.cs`              | RomTrace's end of the link, there only while the switch is on. Runs five of the agent's tools, and nothing else. |
+| `AgentLink.cs`              | RomTrace's end of the link, there only while the switch is on. It takes six requests and nothing else: five of the agent's tools, and one that only reads a table's shape, for seeing a log on it. |
 | `AgentLinkClient.cs`        | The agent's end of it.                                               |
 | `AgentLinkName.cs`, `LinkMessages.cs`, `LinkLines.cs` | Where the two ends meet, what they say, and how it's sent: one JSON object a line. |
 | `NewFileName.cs`            | The rules for a new file's name.                                     |

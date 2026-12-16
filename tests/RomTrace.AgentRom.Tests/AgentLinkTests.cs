@@ -140,6 +140,7 @@ public sealed class AgentLinkTests : IAsyncLifetime
         var save = new JsonObject { ["fileName"] = "saved.bin" };
         AssertSame(TableReader.ListTables(copy, Arguments([])), agent.Call("list_tables", Json([])));
         AssertSame(TableReader.ReadTable(copy, Arguments(readTiming)), agent.Call("read_table", Json(readTiming)));
+        AssertSame(TableShape.Describe(copy, Arguments(readTiming)), agent.Call("table_shape", Json(readTiming)));
         AssertSame(TableChanger.ChangeTable(copy, Arguments(SetCell(1))), agent.Call("change_table", Json(SetCell(1))));
         AssertSame(TableChanger.ListChanges(copy, Arguments([])), agent.Call("list_changes", Json([])));
         AssertSame(RomSaver.Save(copy, Arguments(save), path => path, _ => { }), agent.Call("save_rom", Json(save)));
@@ -180,7 +181,7 @@ public sealed class AgentLinkTests : IAsyncLifetime
     [InlineData("agent.allow")]
     [InlineData("open_rom")]
     [InlineData("List_Tables")]
-    public void AnythingButTheFiveTools_IsRefusedByName_AndTheAgentCanGoOn(string tool)
+    public void AnythingButTheSixRequests_IsRefusedByName_AndTheAgentCanGoOn(string tool)
     {
         Switch(on: true);
         using AgentLinkClient agent = Connect();
@@ -260,7 +261,7 @@ public sealed class AgentLinkTests : IAsyncLifetime
         Switch(on: true);
         using NamedPipeClientStream silent = await ConnectRawAsync();
 
-        await _session.RunAsync(new RomCommand("rom.table", Table: Timing)).WaitAsync(LongWait);
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: Timing)).WaitAsync(LongWait);
         Switch(on: false);
 
         Assert.False(_access.State.Allowed);
@@ -283,7 +284,7 @@ public sealed class AgentLinkTests : IAsyncLifetime
             }
         });
 
-        await _session.RunAsync(new RomCommand("rom.table", Table: Timing)).WaitAsync(TimeSpan.FromSeconds(2));
+        await _session.RunAsync(new RomCommand("rom.openTable", Table: Timing)).WaitAsync(TimeSpan.FromSeconds(2));
         await Task.Run(() => Switch(on: false)).WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(_access.State.Allowed);
     }
@@ -405,7 +406,8 @@ public sealed class AgentLinkTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("{\"link\":2,\"version\":\"9.0.0\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}")]
+    [InlineData("{\"link\":1,\"version\":\"1.0.0\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}")]
+    [InlineData("{\"link\":3,\"version\":\"9.0.0\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}")]
     [InlineData("{\"version\":\"9.0.0\"}")]
     [InlineData("not json")]
     public async Task ARomTraceFromAnotherRelease_IsRefused(string firstLine)
@@ -425,7 +427,7 @@ public sealed class AgentLinkTests : IAsyncLifetime
     public async Task WithNoAnswer_ItsSaidNotToBeKnown_AndTheConnectionHasEnded(bool hangsUp)
     {
         using NamedPipeServerStream romTrace = PretendPipe();
-        string hello = "{\"link\":1,\"version\":\"1.2.3\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}";
+        string hello = "{\"link\":2,\"version\":\"1.2.3\",\"rom\":{\"name\":\"a\",\"path\":\"a\",\"idInRom\":\"a\"}}";
         Task serving = PretendRomTraceAsync(romTrace, hello, hangsUp);
         TimeSpan answer = hangsUp ? LongWait : TimeSpan.FromMilliseconds(200);
         using AgentLinkClient agent = AgentLinkClient.Connect(_name, new LinkWaits { Connect = LongWait, FirstLine = LongWait, Answer = answer });

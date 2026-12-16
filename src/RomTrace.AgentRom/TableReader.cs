@@ -67,7 +67,7 @@ public static class TableReader
         answer["changed"] = draft.Rom.IsModified(table);
         if (sameName > 1)
         {
-            answer["warning"] = $"This ROM's definition has {sameName} tables with this name, and this is only one of them.";
+            answer["warning"] = SameNameWarning(sameName);
         }
 
         if (table.Cells is null)
@@ -173,6 +173,9 @@ public static class TableReader
         // Two can differ only by a space at the end, so the one written just the same comes first.
         return named.Find(table => table.Name == name) ?? named[0];
     }
+
+    internal static string SameNameWarning(int sameName) =>
+        $"This ROM's definition has {sameName} tables with this name, and this is only one of them.";
 
     // The names that share the most words with this one.
     private static List<string> NearNames(RomImage rom, string name)

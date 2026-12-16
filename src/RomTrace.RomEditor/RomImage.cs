@@ -1,4 +1,5 @@
 using RomTrace.Profiles;
+using RomTrace.Trace;
 
 namespace RomTrace.RomEditor;
 
@@ -129,6 +130,21 @@ public abstract class RomImage
             numbers.Add(ReadValue(values, i));
         }
         return numbers;
+    }
+
+    /// <summary>
+    /// What's needed to follow the car along a table's axis, with the axis's values as they are
+    /// now. One with fixed labels has no values. Null when the table has no such axis.
+    /// </summary>
+    public TracedAxis? ReadTracedAxis(Axis? axis)
+    {
+        if (axis is null)
+        {
+            return null;
+        }
+        List<double> values = axis.Values is null ? [] : ReadAllValues(axis.Values);
+        // The name goes too, for an axis whose definition doesn't say which logged value it is.
+        return new TracedAxis(axis.LogParam, axis.Name, axis.Units, values);
     }
 
     public double ReadOriginalValue(StoredValues values, int index) =>
