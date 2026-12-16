@@ -46,11 +46,19 @@ public sealed class RomDrafts
     /// </summary>
     public RomDraft Add(string path, DateTime lastWrittenUtc, int fileSize, RomImage rom, FoundDefinition found, IReadOnlyList<string> tablesLeftOut)
     {
-        // Always a new number, so an ID from before can never mean another customer's ROM.
-        _lastNumber++;
-        var draft = new RomDraft($"rom-{_lastNumber}", path, lastWrittenUtc, fileSize, rom, rom.CheckChecksums(), found, tablesLeftOut);
+        var draft = new RomDraft(NextId(), path, lastWrittenUtc, fileSize, rom, rom.CheckChecksums(), found, tablesLeftOut);
         _open.Add(draft);
         return draft;
+    }
+
+    /// <summary>
+    /// An ID for a ROM about to be opened, here or elsewhere. Always a new one, so an ID from
+    /// before can never mean another customer's ROM.
+    /// </summary>
+    public string NextId()
+    {
+        _lastNumber++;
+        return $"rom-{_lastNumber}";
     }
 
     /// <summary>

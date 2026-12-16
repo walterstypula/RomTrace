@@ -479,8 +479,9 @@ replay does. A replay that's open stays open, though it can stutter while a log 
 `RomTrace.Mcp` lets an AI agent you already use, like Claude, work with your logs and ROMs: ask
 it what's in a log, or to take 1 degree of timing out of some cells. It's in each
 [release package](#release-packages). The agent's app starts it, through MCP (the Model Context
-Protocol, the common way agents use programs). RomTrace itself doesn't have to be running, and
-nothing is opened to the network.
+Protocol, the common way agents use programs). RomTrace itself doesn't have to be running, unless
+you want the agent to work on [the ROM open in it](#the-rom-open-in-romtrace). The agent's app
+talks to RomTrace only through this program.
 
 **What the agent can do:**
 
@@ -501,7 +502,8 @@ Agent apps can't take very long answers, so the agent gets big tables, logs and 
 a part at a time.
 
 **What it can't do:** reach the car or a cable, flash anything, write over a file, or open a ROM
-in any other folder. It can read switches and checksum tables but not change them.
+in any other folder, except the one open in RomTrace while you let it. It can read switches and
+checksum tables but not change them.
 
 An agent can be wrong, and a wrong value can damage an engine. When its app asks whether it may
 use `change_table` or `save_rom`, read what it wants to do, and don't pick **Always allow**: then
@@ -518,12 +520,49 @@ check it. **Don't flash it yet:** saving has only been tested on a made-up ROM s
 
 If you work on customers' cars, check that's allowed first.
 
+### The ROM open in RomTrace
+
+The switch for this isn't on the page yet, so it can't be used for now.
+
+Normally the agent works on a copy of its own, and RomTrace doesn't show what it does. While
+RomTrace's switch for AI agents is on, it can work on the ROM open in RomTrace instead, and you see
+each change at once. Ask it to open "the ROM open in RomTrace": it uses `open_rom` with
+`openInRomTrace`. This needs no `--rom-folder`.
+
+**What the agent can do there:** list and read the tables, change them, list the changes (yours
+too), and save, if it was started with `--allow-save`. The same limits and checks hold as for a
+copy, and you can undo its changes as your own. Saving makes a new file beside the ROM, with
+your own changes in it too. That file is then the one open in RomTrace, and undo starts again from
+there.
+
+**What it can't do there:** open another ROM, save over a file, change a setting, or reach the car or
+your logs through RomTrace.
+
+- The switch goes off when you open another ROM, close or reload RomTrace's page (any of its tabs),
+  or close RomTrace. What the agent changed stays, and it's told why it can't go on.
+- While the switch is on, the agent can't open another copy, even if RomTrace is busy or
+  another agent has its ROM. It never works on a copy when you asked for the ROM in RomTrace:
+  every answer says which of the two it is.
+- If RomTrace doesn't answer in time, the agent says it isn't known whether a change was made. Look
+  in RomTrace.
+- Only one agent at a time can work there, and only one RomTrace can have its switch on.
+- Run RomTrace and the agent's app as the same user, and on Windows both as administrator or neither.
+  Use the two programs from the same release.
+- It's for programs on this computer: on Windows, RomTrace refuses sign-ins over the network.
+- While the switch is on, any other program you run here could use it too. It would reach only that
+  ROM's tables, never the car. `--allow-save` is checked by `RomTrace.Mcp` only, so another
+  program could save new files beside the ROM without it, but never over a file.
+- Another program on this computer could also act as RomTrace's page. It could then do all the page
+  can: turn this switch on, and connect to the car too. That includes an AI agent that can run
+  commands. So only run programs and agents you trust.
+- What the agent reads there is sent to the company that runs it too, as above.
+
 ### Options
 
 | Option | What it does |
 |--------|--------------|
-| `--rom-folder <full path>` | Lets the agent open the ROMs in this folder and its subfolders. Give it once for each folder. Without it, the agent can't open any ROM. |
-| `--allow-save` | Lets the agent save a changed ROM as a new file. Off by default: leave it out, and the agent can't write any file. |
+| `--rom-folder <full path>` | Lets the agent open the ROMs in this folder and its subfolders. Give it once for each folder. Without it, the agent can't open any ROM file, only the ROM open in RomTrace while you let it. |
+| `--allow-save` | Lets the agent save a changed ROM as a new file, the one open in RomTrace too. Off by default: leave it out, and the agent can't write any file. |
 
 The log folder and the ECU definitions folder are the ones in RomTrace's [Settings](#settings).
 The paths below are examples: use the folder you unpacked RomTrace to, and your own ROM folder.
@@ -740,13 +779,13 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace (not on the page yet). It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
-| `RomTrace.AgentRom.Tests` | Tests for that switch, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
-| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
+| `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace (not on the page yet), and both ends of the link it does that through: a named pipe, or a socket file on macOS and Linux, for this user only. It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
+| `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
+| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
-| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub. 32-bit on Windows, like RomTrace.Web. |
+| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch on the page. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
@@ -935,7 +974,8 @@ list, never by file name.
 | `Tools/RomChangeTools.cs`   | The tools that change a ROM in memory, list the changes and close it. |
 | `Tools/RomSaveTool.cs`      | The tool that saves a ROM, if the user allows it.                    |
 | `AllowedFolders.cs`         | Says which paths the agent may use.                                  |
-| `RomDrafts.cs`              | The ROMs that are open, with their changes.                          |
+| `RomDrafts.cs`              | The copies that are open, with their changes.                        |
+| `RomInRomTrace.cs`          | The ROM open in RomTrace, for as long as the user lets the agent work on it. |
 
 ## Where to look in RomTrace.AgentRom
 
@@ -946,6 +986,9 @@ list, never by file name.
 | `RomSaver.cs`               | Saves a ROM as a new file, with the list of its changes beside it: the only one that writes files. |
 | `AgentAccess.cs`            | The switch that lets an agent work on the ROM open in RomTrace, and the agent's only way to that ROM. |
 | `AgentMessages.cs`          | That switch's command and message.                                   |
+| `AgentLink.cs`              | RomTrace's end of the link, there only while the switch is on. Runs five of the agent's tools, and nothing else. |
+| `AgentLinkClient.cs`        | The agent's end of it.                                               |
+| `AgentLinkName.cs`, `LinkMessages.cs`, `LinkLines.cs` | Where the two ends meet, what they say, and how it's sent: one JSON object a line. |
 | `NewFileName.cs`            | The rules for a new file's name.                                     |
 | `RomDraft.cs`               | An open ROM, with its definition and its changes.                    |
 | `RomAnswer.cs`              | What the answers about a ROM have in common.                         |
@@ -986,10 +1029,13 @@ whatever RomTrace sends back:
   when they change (`romTrace.js`),
 - a **folderPicked** message with the answer from the folder window (`settings.js`),
 - **replayState** messages for replaying logs (`replay.js`),
-- a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`).
+- a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`),
+- an **agentState** message saying whether an AI agent may work on the open ROM, and if not, why
+  (the page doesn't use it yet).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
+`agent.allow` goes to `AgentAccess`, through `AgentOnPages`, without waiting for any other command.
 `ClientHub` passes messages between them and every open page, so two tabs show the same thing.
 `Program.cs` joins the three: live rows and replayed rows both go to `RomSession`.
 

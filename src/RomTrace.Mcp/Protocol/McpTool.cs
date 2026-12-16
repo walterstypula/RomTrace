@@ -6,7 +6,7 @@ namespace RomTrace.Mcp.Protocol;
 /// <summary>
 /// Something a tool can be given.
 /// </summary>
-/// <param name="Type">"string", "number", "integer", "array" (of strings) or "object"</param>
+/// <param name="Type">"string", "number", "integer", "boolean", "array" (of strings) or "object"</param>
 /// <param name="Description">what it's for, for the agent to read</param>
 /// <param name="Parts">what an "object" has in it; null for the other types</param>
 public sealed record ToolArgument(string Name, string Type, string Description, bool Required = false, IReadOnlyList<ToolArgument>? Parts = null);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
@@ -17,24 +18,27 @@ public sealed class RomTools
     private readonly SettingsFile _settingsFile;
     private readonly AllowedFolders _folders;
     private readonly RomDrafts _drafts;
+    private readonly RomInRomTrace _inRomTrace;
 
     // Kept for the whole run, as it remembers the definition files it has read, and reading them
     // all can take a while.
     private readonly RomDefinitionFinder _finder;
 
     /// <param name="formats">the formats of definition file to read, the preferred one first</param>
-    public RomTools(SettingsFile settingsFile, AllowedFolders folders, RomDrafts drafts, IReadOnlyList<IRomDefinitionFormat> formats)
+    public RomTools(SettingsFile settingsFile, AllowedFolders folders, RomDrafts drafts, RomInRomTrace inRomTrace,
+        IReadOnlyList<IRomDefinitionFormat> formats)
     {
         _settingsFile = settingsFile;
         _folders = folders;
         _drafts = drafts;
+        _inRomTrace = inRomTrace;
         _finder = new RomDefinitionFinder(formats);
     }
 
     public IReadOnlyList<McpTool> Tools() =>
     [
         new McpTool("list_roms",
-            $"Lists the ROM files (.bin and .hex) in the folders the user allows, and their subfolders, by full path, {RomsAtOnce} at a time.",
+            $"Lists the ROM files (.bin and .hex) in the folders the user allows, and their subfolders, by full path, {RomsAtOnce} at a time. \"openInRomTrace\" in the answer says whether the user lets you work on the ROM open in RomTrace itself, and which it is.",
             [
                 new ToolArgument("search", "string", "Only the ROMs with this in their path, ignoring capitals."),
                 SharedArguments.From,
@@ -42,8 +46,11 @@ public sealed class RomTools
             ReadOnly: true, Destructive: false, arguments => ListRoms(new ToolArguments(arguments))),
 
         new McpTool("open_rom",
-            $"Opens a ROM, so its tables can be read: finds its definition and checks its checksums. Gives the romId the other tools need. Up to {RomDrafts.MostOpen} can be open at once. Opening one that's open gives the same romId, with any changes made to it. If the file has changed on disk since, it's read again under a new romId, or if there are changes to lose, a warning says so.",
-            [new ToolArgument("path", "string", "The ROM's full path, just as list_roms gives it.", Required: true)],
+            $"Opens a ROM, so its tables can be read: finds its definition and checks its checksums. Gives the romId the other tools need. Up to {RomDrafts.MostOpen} can be open at once. Opening one that's open gives the same romId, with any changes made to it. If the file has changed on disk since, it's read again under a new romId, or if there are changes to lose, a warning says so. With openInRomTrace it's the ROM the user has open in RomTrace instead of a copy of a file: they see each change at once. While that's available, no copy can be opened.",
+            [
+                new ToolArgument("path", "string", "The ROM's full path, just as list_roms gives it. A copy of it is opened."),
+                new ToolArgument("openInRomTrace", "boolean", "Give true, and no path, to work on the ROM open in RomTrace itself."),
+            ],
             ReadOnly: true, Destructive: false, arguments => OpenRom(new ToolArguments(arguments))),
 
         new McpTool("list_tables",
@@ -54,7 +61,7 @@ public sealed class RomTools
                 new ToolArgument("search", "string", "Only the tables with this in their name, ignoring capitals."),
                 SharedArguments.From,
             ],
-            ReadOnly: true, Destructive: false, arguments => ListTables(new ToolArguments(arguments))),
+            ReadOnly: true, Destructive: false, ListTables),
 
         new McpTool("read_table",
             $"Reads a table of an open ROM: its axes, units, the min and max its definition allows, and its values, row by row, with any changes made. Cells count from 1 at the top left: x goes across and y goes down. A table of more than {TableReader.MostCells} cells needs a range.",
@@ -63,7 +70,7 @@ public sealed class RomTools
                 new ToolArgument("table", "string", "The table's name, as list_tables gives it.", Required: true),
                 SharedArguments.Range,
             ],
-            ReadOnly: true, Destructive: false, arguments => ReadTable(new ToolArguments(arguments))),
+            ReadOnly: true, Destructive: false, ReadTable),
     ];
 
     private JsonObject ListRoms(ToolArguments arguments)
@@ -71,11 +78,16 @@ public sealed class RomTools
         string search = arguments.Text("search") ?? "";
         int from = arguments.WholeNumber("from", ifNotGiven: 1, lowest: 1);
 
-        List<FileInfo> roms;
-        bool stoppedEarly;
+        JsonObject inRomTrace = _inRomTrace.Describe();
+        List<FileInfo> roms = [];
+        bool stoppedEarly = false;
         try
         {
-            roms = _folders.FindRoms(out stoppedEarly);
+            // With no folder allowed, the ROM in RomTrace may still be.
+            if (_folders.Folders.Count > 0 || !(bool)inRomTrace["available"]!)
+            {
+                roms = _folders.FindRoms(out stoppedEarly);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -83,7 +95,11 @@ public sealed class RomTools
         }
         roms = roms.Where(rom => Has(rom.FullName, search)).ToList();
 
-        var answer = new JsonObject { ["folders"] = Answer.TextArray(_folders.Folders) };
+        var answer = new JsonObject
+        {
+            ["openInRomTrace"] = inRomTrace,
+            ["folders"] = Answer.TextArray(_folders.Folders),
+        };
         List<string> missing = _folders.Folders.Where(folder => !Directory.Exists(folder)).ToList();
         if (missing.Count > 0)
         {
@@ -99,7 +115,25 @@ public sealed class RomTools
 
     private JsonObject OpenRom(ToolArguments arguments)
     {
-        string given = arguments.RequiredText("path");
+        string? path = arguments.Text("path");
+        bool openInRomTrace = arguments.YesOrNo("openInRomTrace");
+        if (openInRomTrace == (path is not null))
+        {
+            throw new ToolException("Give either \"path\", to open a copy of a file, or \"openInRomTrace\": true, for the ROM open in RomTrace.");
+        }
+        if (openInRomTrace)
+        {
+            return _inRomTrace.Open();
+        }
+        if (_inRomTrace.WhyNoCopy() is { } whyNot)
+        {
+            throw new ToolException(whyNot);
+        }
+        return OpenCopy(path!);
+    }
+
+    private JsonObject OpenCopy(string given)
+    {
         try
         {
             string path = _folders.Check(given);
@@ -228,15 +262,27 @@ public sealed class RomTools
     private static string ChangedOnDisk(RomDraft draft) =>
         $"The file has changed on disk since it was opened, or is gone. {draft.Id} is still the file as it was then, with the changes made here. To read the file as it is now, close {draft.Id} with close_rom, which throws those changes away, and open it again.";
 
-    private JsonObject ListTables(ToolArguments arguments)
+    private JsonObject ListTables(JsonElement given)
     {
-        RomDraft draft = _drafts.Get(arguments.RequiredText("romId"));
+        var arguments = new ToolArguments(given);
+        string romId = arguments.RequiredText("romId");
+        if (_inRomTrace.HasGiven(romId))
+        {
+            return _inRomTrace.Call(romId, "list_tables", given);
+        }
+        RomDraft draft = _drafts.Get(romId);
         return TableReader.ListTables(draft, arguments);
     }
 
-    private JsonObject ReadTable(ToolArguments arguments)
+    private JsonObject ReadTable(JsonElement given)
     {
-        RomDraft draft = _drafts.Get(arguments.RequiredText("romId"));
+        var arguments = new ToolArguments(given);
+        string romId = arguments.RequiredText("romId");
+        if (_inRomTrace.HasGiven(romId))
+        {
+            return _inRomTrace.Call(romId, "read_table", given);
+        }
+        RomDraft draft = _drafts.Get(romId);
         return TableReader.ReadTable(draft, arguments);
     }
 

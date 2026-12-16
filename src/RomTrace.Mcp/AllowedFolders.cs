@@ -122,7 +122,7 @@ public sealed class AllowedFolders
     {
         if (_folders.Count == 0)
         {
-            throw new ToolException("The user hasn't allowed any ROM folder. They can add --rom-folder and the folder's full path to the options RomTrace.Mcp is started with, in the agent app's MCP settings.");
+            throw new ToolException("The user hasn't allowed any ROM folder. They can add --rom-folder and the folder's full path to the options RomTrace.Mcp is started with, in the agent app's MCP settings. Or they can open the ROM in RomTrace and turn on its switch for AI agents there. Then use open_rom with openInRomTrace.");
         }
     }
 

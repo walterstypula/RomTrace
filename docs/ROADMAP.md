@@ -40,6 +40,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
+| [Logger commands stuck after an error while building the state](#logger-commands-stuck-after-an-error-while-building-the-state) | Later | | A small fix, with a test |
 | [Let an AI agent read logs and edit ROMs (MCP)](#let-an-ai-agent-read-logs-and-edit-roms-mcp) | Done | 2026-12-13 | Try it with a real agent app (Claude Desktop or Claude Code), and on Linux and Mac |
 | [Open more than 12 tables](#open-more-than-12-tables) | Done | 2026-12-13 | Try it in the real app |
 | [Switch to an open table from the keyboard](#switch-to-an-open-table-from-the-keyboard) | Done | 2026-12-13 | Try it in the real app |
@@ -282,8 +283,11 @@ Then the page, with steps to try it by hand, as it has no tests:
   and Linux. If the path is too long, the switch stays off and says why.
 - On Windows, RomTrace run as administrator and the agent's app not (or the other way round) may be
   refused. The README says to run both the same way.
-- An agent that's refused RomTrace's ROM can still open the file by path if its folder is allowed.
-  That's a choice it makes and every answer says it's a copy, but it isn't stopped.
+- While the link is there, the agent can't open a copy by path either, so it can't fall back to one
+  without the user knowing. On macOS and Linux a third agent trying at the same moment might.
+- On Windows the pipe refuses sign-ins over the network. Only a second PC can show that, as this PC's
+  own name counts as a local sign-in.
+- Another program of the same user can act as the page, and so turn the switch on. The README says so.
 
 ## Planned
 
@@ -404,7 +408,10 @@ the page, but not in RomTrace itself with the simulator or a car.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-Nothing.
+### Logger commands stuck after an error while building the state
+
+In `LoggerSession.RunAsync`, if building the state fails in the `finally`, the gate is never released
+and every later logger command waits forever. Found by reading the code, never seen happening.
 
 ## Done
 

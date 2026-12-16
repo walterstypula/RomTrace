@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using RomTrace.AgentRom;
 
 namespace RomTrace.Mcp.Tests;
 
@@ -34,6 +35,9 @@ public sealed class TestFolders : IDisposable
     public string Outside { get; }
 
     public string SettingsPath { get; }
+
+    /// <summary>The link a RomTrace with these settings would have. Never the user's own.</summary>
+    public string LinkName => AgentLinkName.For(_parent);
 
     public void Dispose() => Directory.Delete(_parent, recursive: true);
 
