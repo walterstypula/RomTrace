@@ -16,16 +16,23 @@ internal sealed record FollowNotes(FollowNote? X, FollowNote? Y);
 /// Names and units are matched here by the same rules that place the car from a row of values,
 /// so a note never says an axis can't be followed when a value in the list would be followed.
 /// </remarks>
-internal static class AxisFollowing
+public static class AxisFollowing
 {
-    private const string AcrossTheTop = "across the top";
-    private const string DownTheSide = "down the side";
+    /// <summary>
+    /// Says which axis it is, when it has no name.
+    /// </summary>
+    public const string AcrossTheTop = "across the top";
+
+    /// <summary>
+    /// The same for the other one.
+    /// </summary>
+    public const string DownTheSide = "down the side";
 
     /// <summary>
     /// The notes for both of a table's axes, from its definition and the values that can be logged.
     /// </summary>
     /// <param name="known">every value that can be logged, whatever the ECU; null when that isn't known</param>
-    public static FollowNotes Notes(TableDefinition table, IReadOnlyList<LoggableValue>? known)
+    internal static FollowNotes Notes(TableDefinition table, IReadOnlyList<LoggableValue>? known)
     {
         FollowNote? x = Note(table.XAxis, table.SizeX, AcrossTheTop, known);
         FollowNote? y = Note(table.YAxis, table.SizeY, DownTheSide, known);
@@ -39,7 +46,24 @@ internal static class AxisFollowing
     /// <param name="size">how many cells the table has along the axis</param>
     /// <param name="place">"across the top" or "down the side", to say which axis it is when it has no name</param>
     /// <param name="known">every value that can be logged, whatever the ECU; null when that isn't known</param>
-    public static FollowNote? Note(Axis? axis, int size, string place, IReadOnlyList<LoggableValue>? known)
+    internal static FollowNote? Note(Axis? axis, int size, string place, IReadOnlyList<LoggableValue>? known)
+    {
+        if (size == 1)
+        {
+            return null;
+        }
+        if (axis is null)
+        {
+            return NoAxis(place);
+        }
+        bool hasNumbers = axis.Values is not null && axis.Values.Count == size;
+        return Note(axis.Name.Trim(), axis.LogParam, axis.Units, hasNumbers, place, known);
+    }
+
+    /// <summary>
+    /// The same for an axis that has been read from the ROM.
+    /// </summary>
+    public static FollowNote? NoteForTracedAxis(TracedAxis? axis, int size, string place, IReadOnlyList<LoggableValue>? known)
     {
         // With only one cell along it, the car is always in that cell. A switch's size is one
         // both ways, so it has no notes either.
@@ -49,25 +73,29 @@ internal static class AxisFollowing
         }
         if (axis is null)
         {
-            return CantFollow($"The definition doesn't give the axis {place}, so the car can't be placed along it.");
+            return NoAxis(place);
         }
+        bool hasNumbers = axis.Labels.Count == size;
+        return Note(axis.Name.Trim(), axis.LogParam, axis.Units, hasNumbers, place, known);
+    }
 
-        string name = axis.Name.Trim();
-        if (axis.Values is null || axis.Values.Count != size)
+    private static FollowNote? Note(string name, string? logParam, string units, bool hasNumbers, string place, IReadOnlyList<LoggableValue>? known)
+    {
+        if (!hasNumbers)
         {
             string which = name.Length == 0 ? $"The axis {place}" : $"The {name} axis";
             return CantFollow($"{which} has labels, not numbers, so the car can't be placed along it.");
         }
 
-        if (!string.IsNullOrWhiteSpace(axis.LogParam))
+        if (!string.IsNullOrWhiteSpace(logParam))
         {
-            return known is null ? null : NoteById(axis.LogParam, name, place, axis.Units, known);
+            return known is null ? null : NoteById(logParam, name, place, units, known);
         }
         if (name.Length == 0)
         {
             return CantFollow($"The definition doesn't say which logged value the axis {place} is, and gives it no name.");
         }
-        return known is null ? null : NoteByName(name, axis.Units, known);
+        return known is null ? null : NoteByName(name, units, known);
     }
 
     /// <summary>
@@ -130,6 +158,9 @@ internal static class AxisFollowing
     }
 
     private static FollowNote CantFollow(string text) => new(text, CanFollow: false);
+
+    private static FollowNote NoAxis(string place) =>
+        CantFollow($"The definition doesn't give the axis {place}, so the car can't be placed along it.");
 
     // For an axis whose definition gives the ID of the logged value it is.
     private static FollowNote? NoteById(string id, string name, string place, string tableUnits, IReadOnlyList<LoggableValue> known)

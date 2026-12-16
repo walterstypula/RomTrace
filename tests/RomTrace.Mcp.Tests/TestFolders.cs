@@ -22,6 +22,7 @@ public sealed class TestFolders : IDisposable
         Roms = MakeFolder("roms");
         Definitions = MakeFolder("defs");
         Outside = MakeFolder("outside");
+        LoggerDefinitions = MakeFolder("logger");
         SettingsPath = Path.Combine(_parent, "settings.json");
         File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "made-up-defs.json"), Path.Combine(Definitions, "made-up.json"));
         WriteSettings(Logs);
@@ -30,6 +31,9 @@ public sealed class TestFolders : IDisposable
     public string Logs { get; }
     public string Roms { get; }
     public string Definitions { get; }
+
+    /// <summary>Where logger.json would be. It isn't there until a test writes it.</summary>
+    public string LoggerDefinitions { get; }
 
     /// <summary>A folder the agent isn't allowed to read.</summary>
     public string Outside { get; }
@@ -45,7 +49,31 @@ public sealed class TestFolders : IDisposable
 
     public void WriteSettings(string logFolder, bool ignoreDefinitionLimits = false)
     {
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new { logFolder, romDefinitionFolder = Definitions, ignoreDefinitionLimits }));
+        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(
+            new { logFolder, romDefinitionFolder = Definitions, definitionFolders = new[] { LoggerDefinitions }, ignoreDefinitionLimits }));
+    }
+
+    /// <summary>
+    /// Writes a made-up logger.json with engine speed and engine load, and gives its full path.
+    /// </summary>
+    public string WriteLoggerJson(string loadUnits = "g/rev")
+    {
+        string path = Path.Combine(LoggerDefinitions, "logger.json");
+        File.WriteAllText(path, $$"""
+            {
+              "formatVersion": 1,
+              "protocols": [{
+                "id": "SSM", "baud": 4800,
+                "parameters": [
+                  { "id": "P901", "name": "Engine Speed", "ecuByteIndex": 9, "ecuBit": 1, "addresses": ["0x000101"],
+                    "conversions": [{ "units": "rpm", "expression": "x", "format": "0" }] },
+                  { "id": "P902", "name": "Engine Load", "ecuByteIndex": 9, "ecuBit": 2, "addresses": ["0x000102"],
+                    "conversions": [{ "units": "{{loadUnits}}", "expression": "x", "format": "0.00" }] }
+                ]
+              }]
+            }
+            """);
+        return path;
     }
 
     /// <summary>

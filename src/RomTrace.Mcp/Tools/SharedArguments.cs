@@ -13,6 +13,26 @@ internal static class SharedArguments
     public static readonly ToolArgument RomId = new("romId", "string", "The ROM's romId, as open_rom gives it.", Required: true);
 
     /// <summary>
+    /// Which table.
+    /// </summary>
+    public static readonly ToolArgument Table = new("table", "string", "The table's name, as list_tables gives it.", Required: true);
+
+    /// <summary>
+    /// Which log.
+    /// </summary>
+    public static readonly ToolArgument Log = new("log", "string", "The log's file name, as list_logs gives it.", Required: true);
+
+    /// <summary>
+    /// Where a part of a log starts.
+    /// </summary>
+    public static readonly ToolArgument FromMs = new("fromMs", "number", "Where to start, in milliseconds from the log's start. If not given, the start.");
+
+    /// <summary>
+    /// Where it ends.
+    /// </summary>
+    public static readonly ToolArgument ToMs = new("toMs", "number", "Where to end, in milliseconds from the log's start. If not given, the end.");
+
+    /// <summary>
     /// Where to start in a long list.
     /// </summary>
     public static readonly ToolArgument From = new("from", "integer",

@@ -125,7 +125,7 @@ public sealed class ProtocolTests : IDisposable
 
         List<JsonElement> tools = answer.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
         Assert.Equal(
-            ["list_logs", "analyze_log", "read_log", "list_roms", "open_rom", "list_tables", "read_table", "change_table", "list_changes", "close_rom", "save_rom"],
+            ["list_logs", "analyze_log", "read_log", "list_roms", "open_rom", "list_tables", "read_table", "change_table", "list_changes", "close_rom", "save_rom", "log_on_table"],
             tools.Select(tool => tool.GetProperty("name").GetString()));
         foreach (JsonElement tool in tools)
         {

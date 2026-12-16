@@ -24,20 +24,12 @@ public sealed class LogTools
 
     private const string WhoseCar = "A log doesn't say which car it's from. Ask the user before using it with a ROM.";
 
-    private static readonly ToolArgument Log = new("log", "string", "The log's file name, as list_logs gives it.", Required: true);
-
     private readonly SettingsFile _settingsFile;
-    private readonly LogFolder _logs;
-
-    // Where the logs are, set at the start of every call, so that all of a call uses one folder
-    // even if the user changes it meanwhile.
-    private string _folder = "";
+    private readonly LogFiles _logs = new();
 
     public LogTools(SettingsFile settingsFile)
     {
         _settingsFile = settingsFile;
-        // A link can lead out of the log folder, so links are left out.
-        _logs = new LogFolder(() => _folder, leaveOutLinks: true);
     }
 
     public IReadOnlyList<McpTool> Tools() =>
@@ -49,16 +41,16 @@ public sealed class LogTools
 
         new McpTool("analyze_log",
             $"Says what's in a log: its length, top boost, peak rpm, worst knock, its columns, and up to {MostEvents} pulls, knocks and boost spikes with when and at what rpm. Worst knock is the lowest value of the column it names, the first that the user's settings say falls on knock. Only if that's a feedback knock correction does below 0 mean the ECU heard knock. A null means \"not logged, so can't tell\", never \"none\": \"pulls\" without an engine speed column, \"knocks\" without a knock column. Times are milliseconds from the log's start. The same as RomTrace's Analyze page.",
-            [Log],
+            [SharedArguments.Log],
             ReadOnly: true, Destructive: false, arguments => AnalyzeLog(new ToolArguments(arguments))),
 
         new McpTool("read_log",
             "Reads a log's values over a time, like one pull from analyze_log. A long time is thinned out: the rows are real ones, one in every so many (\"oneRowInEvery\"). Each column's lowest and highest are from every row in that time, even those not given.",
             [
-                Log,
+                SharedArguments.Log,
                 new ToolArgument("columns", "array", $"The names of the columns wanted, up to {MostColumns}. If not given, the most useful ones."),
-                new ToolArgument("fromMs", "number", "Where to start, in milliseconds from the log's start. If not given, the start."),
-                new ToolArgument("toMs", "number", "Where to end, in milliseconds from the log's start. If not given, the end."),
+                SharedArguments.FromMs,
+                SharedArguments.ToMs,
                 new ToolArgument("maxRows", "integer", $"The most rows to give, up to {MostRows}. {RowsIfNotSaid} if not given."),
             ],
             ReadOnly: true, Destructive: false, arguments => ReadLog(new ToolArguments(arguments))),
@@ -67,14 +59,14 @@ public sealed class LogTools
     private JsonObject ListLogs(ToolArguments arguments)
     {
         int from = arguments.WholeNumber("from", ifNotGiven: 1, lowest: 1);
-        UseLogFolderOf(_settingsFile.Read());
+        IReadOnlyList<LogFolderEntry> logs = _logs.List(_settingsFile.Read());
 
-        var answer = new JsonObject { ["folder"] = _folder };
-        if (!Directory.Exists(_folder))
+        var answer = new JsonObject { ["folder"] = _logs.Folder };
+        if (!Directory.Exists(_logs.Folder))
         {
             answer["note"] = "The log folder isn't there. Nothing has been logged yet, or it's been moved.";
         }
-        Answer.AddPage(answer, "logs", ListFolder(), from, LogsAtOnce, log => new JsonObject
+        Answer.AddPage(answer, "logs", logs, from, LogsAtOnce, log => new JsonObject
         {
             ["name"] = log.Name,
             ["bytes"] = log.Bytes,
@@ -113,7 +105,7 @@ public sealed class LogTools
         return new JsonObject
         {
             ["log"] = analysis.File,
-            ["lengthMs"] = LengthOf(analysis),
+            ["lengthMs"] = LogParts.LengthOf(analysis),
             ["rows"] = analysis.TimesMs.Count,
             // Null when the log doesn't have that value. It mustn't look as if there was none.
             ["topBoost"] = Highest(analysis, "boost"),
@@ -137,13 +129,8 @@ public sealed class LogTools
         int maxRows = arguments.WholeNumber("maxRows", RowsIfNotSaid, lowest: 1, highest: MostRows);
 
         LogAnalysisMessage analysis = Analyze(name, _settingsFile.Read());
-        double toMs = toMsGiven ?? LengthOf(analysis);
-        List<int> rows = RowsBetween(analysis, fromMs, toMs);
-        if (rows.Count == 0)
-        {
-            throw new ToolException($"{name} has no rows from {Plain(fromMs)} to {Plain(toMs)} ms. It runs from 0 to {LengthOf(analysis)} ms.");
-        }
-        List<AnalysisColumn> columns = wanted is null ? MostUsefulColumns(analysis) : ColumnsNamed(analysis, wanted);
+        List<int> rows = LogParts.RowsBetween(analysis, fromMs, toMsGiven);
+        List<AnalysisColumn> columns = wanted is null ? MostUsefulColumns(analysis) : LogParts.ColumnsNamed(analysis, wanted, MostColumns);
 
         var describedColumns = new JsonArray();
         foreach (AnalysisColumn column in columns)
@@ -176,54 +163,16 @@ public sealed class LogTools
         };
         if (wanted is null && columns.Count < analysis.Columns.Count)
         {
-            answer["columnsNotGiven"] = Answer.TextArray(analysis.Columns.Except(columns).Select(HeadingOf));
+            answer["columnsNotGiven"] = Answer.TextArray(analysis.Columns.Except(columns).Select(LogParts.HeadingOf));
         }
         return answer;
     }
 
-    private void UseLogFolderOf(AppSettings settings)
-    {
-        _folder = SettingsFile.RealFolder(settings.LogFolder, "log folder");
-    }
-
     private LogAnalysisMessage Analyze(string name, AppSettings settings)
     {
-        UseLogFolderOf(settings);
-
-        // Only a name the folder's own list has, so nothing else on the computer can be reached
-        // through one.
-        if (!ListFolder().Any(log => log.Name == name))
-        {
-            throw new ToolException($"There's no log \"{name}\" in the log folder. list_logs gives their names.");
-        }
-
-        try
-        {
-            _logs.CheckSizeOf([name]);
-            LoggedRun run = _logs.Read(name, known: [], keepTexts: false);
-            return LogAnalyzer.Analyze(run, settings.Knock);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            throw new ToolException($"{name} can't be read. {ex.Message}", ex);
-        }
+        LoggedRun run = _logs.Read(name, settings, known: []);
+        return LogAnalyzer.Analyze(run, settings.Knock);
     }
-
-    private IReadOnlyList<LogFolderEntry> ListFolder()
-    {
-        try
-        {
-            return _logs.List();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new ToolException($"The log folder, {_folder}, can't be read. {ex.Message}", ex);
-        }
-    }
-
-    private static long LengthOf(LogAnalysisMessage analysis) => analysis.TimesMs.Count == 0 ? 0 : TimeAt(analysis, analysis.TimesMs.Count - 1);
-
-    private static long TimeAt(LogAnalysisMessage analysis, int row) => Answer.Milliseconds(analysis.TimesMs[row]);
 
     // The highest value of the first column with this role, as RomTrace's own summary gives it.
     private static JsonObject? Highest(LogAnalysisMessage analysis, string role)
@@ -286,28 +235,13 @@ public sealed class LogTools
         {
             ["value"] = Answer.Number(column.Values[row.Value]),
             ["units"] = column.Units,
-            ["atMs"] = TimeAt(analysis, row.Value),
+            ["atMs"] = LogParts.TimeAt(analysis, row.Value),
         };
-    }
-
-    private static List<int> RowsBetween(LogAnalysisMessage analysis, double fromMs, double toMs)
-    {
-        var rows = new List<int>();
-        for (int i = 0; i < analysis.TimesMs.Count; i++)
-        {
-            // The time as the answers give it, so a row is found by the time it was given with.
-            long time = TimeAt(analysis, i);
-            if (time >= fromMs && time <= toMs)
-            {
-                rows.Add(i);
-            }
-        }
-        return rows;
     }
 
     private static JsonArray Row(LogAnalysisMessage analysis, List<AnalysisColumn> columns, int row)
     {
-        var values = new JsonArray(TimeAt(analysis, row));
+        var values = new JsonArray(LogParts.TimeAt(analysis, row));
         foreach (AnalysisColumn column in columns)
         {
             values.Add(Answer.Number(column.Values[row]));
@@ -324,37 +258,4 @@ public sealed class LogTools
             .Take(MostColumns)
             .ToList();
     }
-
-    private static List<AnalysisColumn> ColumnsNamed(LogAnalysisMessage analysis, List<string> wanted)
-    {
-        var columns = new List<AnalysisColumn>();
-        foreach (string name in wanted)
-        {
-            // Every column with the name, as a log can have one value in two units.
-            List<AnalysisColumn> named = analysis.Columns.Where(column => IsNamed(column, name.Trim())).ToList();
-            if (named.Count == 0)
-            {
-                throw new ToolException($"{analysis.File} has no column \"{name}\". It has: {string.Join(", ", analysis.Columns.Select(HeadingOf))}.");
-            }
-            columns.AddRange(named.Except(columns));
-        }
-
-        if (columns.Count is 0 or > MostColumns)
-        {
-            throw new ToolException($"Ask for 1 to {MostColumns} columns, not {columns.Count}.");
-        }
-        return columns;
-    }
-
-    private static bool IsNamed(AnalysisColumn column, string name)
-    {
-        return string.Equals(column.Name, name, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(HeadingOf(column), name, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // As in the log's first line, like "Engine Speed (rpm)".
-    private static string HeadingOf(AnalysisColumn column) =>
-        column.Units.Length == 0 ? column.Name : $"{column.Name} ({column.Units})";
-
-    private static string Plain(double ms) => ms.ToString(CultureInfo.InvariantCulture);
 }

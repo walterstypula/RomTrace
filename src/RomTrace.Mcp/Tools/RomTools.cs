@@ -67,7 +67,7 @@ public sealed class RomTools
             $"Reads a table of an open ROM: its axes, units, the min and max its definition allows, and its values, row by row, with any changes made. Cells count from 1 at the top left: x goes across and y goes down. A table of more than {TableReader.MostCells} cells needs a range.",
             [
                 SharedArguments.RomId,
-                new ToolArgument("table", "string", "The table's name, as list_tables gives it.", Required: true),
+                SharedArguments.Table,
                 SharedArguments.Range,
             ],
             ReadOnly: true, Destructive: false, ReadTable),

@@ -26,7 +26,7 @@ public sealed class RomChangeTools
             $"Changes cells or axis values of a table in an open ROM, up to {TableChanger.MostCells} at once. Only the ROM in memory changes, not the file: the copy here, or the ROM open in RomTrace if that's the romId. Values are kept inside the definition's min and max, and to what the ROM can store, so look at the new values in the answer: they can differ from those asked for. One that's past a limit already can stay or move back, but not go further. Where the definition gives no min or max, nothing says which values are safe. Tables can share an axis or cells: the answer names the others that changed too, and if any of those would go past its own min or max, nothing is changed. Nor is anything changed if a switch or the checksums would change too, or if a value would become something that isn't a number.",
             [
                 SharedArguments.RomId,
-                new ToolArgument("table", "string", "The table's name, as list_tables gives it.", Required: true),
+                SharedArguments.Table,
                 new ToolArgument("part", "string", "What to change: \"cells\", \"x\" (the axis across the top) or \"y\" (the axis down the side). A 2D table's axis is x.", Required: true),
                 new ToolArgument("way", "string", "How: \"set\" to the amount, \"add\" the amount (a minus number takes off), or \"multiply\" by it (1.1 is 10% more).", Required: true),
                 new ToolArgument("amount", "number", "The number to set, add or multiply by. To set or add, it's in the units read_table gives.", Required: true),

@@ -21,8 +21,15 @@ public sealed class RomToolCaller : IDisposable
         var romFolders = new AllowedFolders([folders.Roms]);
         var drafts = new RomDrafts();
         _inRomTrace = new RomInRomTrace(folders.LinkName, drafts, waits);
-        var romTools = new RomTools(new SettingsFile(folders.SettingsPath), romFolders, drafts, _inRomTrace, [new JsonDefinitionFormat()]);
-        _tools = [.. romTools.Tools(), .. new RomChangeTools(drafts, _inRomTrace).Tools(), new RomSaveTool(romFolders, drafts, _inRomTrace, allowSave).Tool()];
+        var settingsFile = new SettingsFile(folders.SettingsPath);
+        var romTools = new RomTools(settingsFile, romFolders, drafts, _inRomTrace, [new JsonDefinitionFormat()]);
+        _tools =
+        [
+            .. romTools.Tools(),
+            .. new RomChangeTools(drafts, _inRomTrace).Tools(),
+            new RomSaveTool(romFolders, drafts, _inRomTrace, allowSave).Tool(),
+            new LogOnTableTool(settingsFile, drafts, _inRomTrace).Tool(),
+        ];
     }
 
     public void Dispose() => _inRomTrace.Dispose();

@@ -40,6 +40,8 @@ public sealed class AxisFollowingTests : IDisposable
         var traced = new TracedAxis(axis.LogParam, axis.Name, axis.Units, labels);
         var trace = new TableTrace(3, 1, traced, y: null, valueLogParam: null, valueUnits: "");
         Assert.Equal(trace.CanPlaceAlongX(row), note is null || note.CanFollow);
+        // The axis as read from the ROM gets the same note as its definition does.
+        Assert.Equal(note, AxisFollowing.NoteForTracedAxis(traced, size: 3, Across, known));
 
         return note;
     }
@@ -47,6 +49,20 @@ public sealed class AxisFollowingTests : IDisposable
     private static void AssertCantFollow(string text, FollowNote? note)
     {
         Assert.Equal(new FollowNote(text, CanFollow: false), note);
+    }
+
+    [Fact]
+    public void AnAxisReadFromTheRom_NeedsAValueForEachCell()
+    {
+        var load = new LoggableValue("P1", "Engine Load", "g/rev");
+        var axis = new TracedAxis(null, "Engine Load", "g/rev", [0.5, 1.0]);
+
+        Assert.Null(AxisFollowing.NoteForTracedAxis(axis, size: 2, Across, [load]));
+        AssertCantFollow("The Engine Load axis has labels, not numbers, so the car can't be placed along it.",
+            AxisFollowing.NoteForTracedAxis(axis, size: 3, Across, [load]));
+        AssertCantFollow("The definition doesn't give the axis across the top, so the car can't be placed along it.",
+            AxisFollowing.NoteForTracedAxis(null, size: 3, Across, [load]));
+        Assert.Null(AxisFollowing.NoteForTracedAxis(null, size: 1, Across, [load]));
     }
 
     [Fact]

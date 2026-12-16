@@ -35,12 +35,12 @@ One row for each entry below, what's next first. Change the row whenever an entr
 
 | Item | Status | Date | What's left |
 |------|--------|------|-------------|
-| [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | In progress | | |
-| [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Planned | | Build it after the entry above |
+| [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | In progress | | One test missing: two pages open, both get the agent's change |
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
 | [Logger commands stuck after an error while building the state](#logger-commands-stuck-after-an-error-while-building-the-state) | Later | | A small fix, with a test |
+| [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
 | [Let an AI agent read logs and edit ROMs (MCP)](#let-an-ai-agent-read-logs-and-edit-roms-mcp) | Done | 2026-12-13 | Try it with a real agent app (Claude Desktop or Claude Code), and on Linux and Mac |
 | [Open more than 12 tables](#open-more-than-12-tables) | Done | 2026-12-13 | Try it in the real app |
 | [Switch to an open table from the keyboard](#switch-to-an-open-table-from-the-keyboard) | Done | 2026-12-13 | Try it in the real app |
@@ -291,66 +291,6 @@ Then the page, with steps to try it by hand, as it has no tests:
 
 ## Planned
 
-### Let the agent see a log by table cell (MCP)
-
-**The problem.** A tuner wants the agent to change a table because of what's in the logs. For that it
-must know which cells the car used, where it knocked, and what was logged there. The heat map and
-knock marks show the user this, but the agent only gets rows and has to work out the cells itself,
-which is slow and easy to get wrong.
-
-**Done means.**
-- For a log, an open ROM's table, and if wanted a time range and some logged columns, the agent gets
-  each cell the car used: how many rows landed there, how many had knock and the worst of it, and
-  the min, average and max of each of those columns.
-- It works the same on the agent's own copy and on the ROM open in RomTrace, with the axes as they
-  are at that moment, changes included.
-- For the same log, table and settings, the cells, rows and knocks are those the page shows.
-- It says which logged value, in which units, each axis was matched to, or why it couldn't be. Then
-  there are no cells, rather than guessed ones.
-- Cells with few rows are marked as too few to go by. Every answer says nothing checks that the log
-  is from this ROM's car.
-- It changes nothing, and the present tools stay as they are.
-
-**Left out.** Several logs at once; combined tables; switches and checksum tables; suggesting a
-change.
-
-**Design.** Built after "See an AI agent's changes live in the ROM tab", whose step 1 makes
-`RomTrace.AgentRom`, so the shared code is moved only once.
-
-A new tool in `RomTrace.Mcp`, `log_on_table`:
-- Takes `log`, `romId`, `table`, and if wanted `fromMs`, `toMs`, `columns` (at most 5) and `from` (for
-  the next cells).
-- Gives the ROM it's about, `x` and `y` (the logged value's name and units, or why not), the rows in
-  the time range, the rows placed, and `cells`: `{ x, y, rows, fewRows, knocks, worstKnock, columns:
-  [{ name, units, min, average, max }] }`. Cells count from 1, as in `read_table`. Only cells with
-  rows or knock, 250 at a time, under the 60 KB of the other log answers. `fewRows` is under 10 rows.
-
-`RomTrace.Mcp` reads the log itself, with the log tools' checks on its name. It finds which column is
-which parameter from `logger.json`, as a replay does, and is refused with the reason if there's
-none. Only the table's shape comes from the ROM: sizes, full axis values, and what each axis
-follows. One function in `RomTrace.AgentRom` gives it, called directly for a copy, or as a sixth,
-read-only request over the link for the page's ROM. So `link` goes up. The log never goes over it.
-
-Everything else is what the page uses, not a second version:
-- `TableTrace` places and counts the rows, and `AxisFollowing` says why an axis can't be followed
-  (the part needed is made public).
-- `KnockCollector` gets the whole log, and the time range is applied after, so knock at the start of
-  the range is judged as it is on the page. The worst knock is picked as `analyze_log` does.
-
-Nothing new runs at once: the tool runs on `RomTrace.Mcp`'s one thread. The app only holds the ROM
-session's lock while it gives the shape, never while a log is read.
-
-*Steps,* each a commit, all back end:
-1. The table's shape in `RomTrace.AgentRom`, and its request over the link. Tests: the same from a
-   copy and the page's ROM; an axis just changed by the user; tables refused.
-2. The tool and the README. Tests, with made-up logs: the same cells, rows and knocks as the page's
-   heat map and knock marks; an axis not logged, or in other units; no `logger.json`; a time range
-   that starts in a knock; missed readings; a column that isn't in the log; few rows; more than 250
-   cells; a log still being recorded.
-
-*Risk.* An agent may read too much into an average: a cell's rows come from different pulls and
-gears, and a wideband reads late. The tool's description says so.
-
 ### Finish checking saving against real ROMs
 
 **The problem.** Saving was checked unchanged on real ROMs (see Done), but two things need the
@@ -411,6 +351,21 @@ the page, but not in RomTrace itself with the simulator or a car.
   - Typing in a cell, the Value box or a combined table's typed-value box while the agent changes
     another table: the value goes where it was typed, then the other table shows, with its heat map
     also while a replay is paused.
+- The AI agent, step by step (RomTrace with the Simulator, an agent app started with
+  `RomTrace.Mcp`):
+  - Agent asked for the ROM open in RomTrace with the switch off: refused, and no copy opened.
+  - Agent changes a cell: that table comes to the front within about a second.
+  - You and the agent change cells in turn: Ctrl+Z and redo go back and forward in that order.
+  - Switch turned off between two requests: the second is refused. A different ROM opened: the
+    same, and the agent isn't moved to it.
+  - Page open in two windows: both show the agent's change.
+  - RomTrace closed midway: the agent's next request is refused, and doesn't carry on in a copy.
+  - Save through the agent with and without `--allow-save` (on a copy of a ROM): saved as a new
+    file, and refused.
+  - `log_on_table` on a Simulator log: the same cells and knocks as the page shows on replay; an
+    axis the log doesn't have gives a reason and no cells; change an axis value and the cells move.
+  - Needs other machines: on Mac and Linux, the switch after RomTrace was killed, and a second
+    RomTrace or second agent at once; on Windows, a second PC being refused.
 
 ## Later
 
@@ -422,6 +377,26 @@ In `LoggerSession.RunAsync`, if building the state fails in the `finally`, the g
 and every later logger command waits forever. Found by reading the code, never seen happening.
 
 ## Done
+
+### Let the agent see a log by table cell (MCP)
+
+Done 2026-12-16. Checked against "Done means", the README and the tests. Not yet tried with a
+Simulator log (see "Try the finished pages in the real app").
+
+**The problem.** A tuner wants the agent to change a table because of what's in the logs, so it must
+know which cells the car used, where it knocked, and what was logged there. The agent only got rows
+and had to work out the cells itself.
+
+**What it does.** The tool `log_on_table`: for a log and an open ROM's table (the agent's copy or
+the ROM open in RomTrace), and if wanted a time range and up to 5 columns, each cell the car used,
+with its rows, knocks, worst knock, and the min, average and max of each column. Rows and knocks
+are placed as the page does. It says which logged value each axis was matched to, or why not (then
+no cells). Cells with few rows are marked, and every answer says nothing checks the log is from
+this ROM's car. It changes nothing. For the page's ROM, only the table's shape goes over the link;
+the log never does.
+
+**Left out.** Several logs at once; combined tables; switches and checksum tables; suggesting a
+change.
 
 ### Let an AI agent read logs and edit ROMs (MCP)
 

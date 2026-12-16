@@ -487,6 +487,11 @@ talks to RomTrace only through this program.
 **What the agent can do:**
 
 - List and analyze the logs in your log folder, and read values from them.
+- See a log on a table (`log_on_table`): for each cell the car was in, how long it was there (in rows
+  of the log), the knocks, and the lowest, average and highest of up to 5 columns. Rows and knocks
+  go in the same cells as on the page's table when you replay the log. It needs `logger.json`. If
+  the log doesn't have one of the table's axes, or has it in other units, the agent gets the reason
+  and no cells. Nothing checks that the log is from that ROM's car, so check that yourself.
 - Open ROMs in the folders you name with `--rom-folder`, and their subfolders, and read their tables.
 - Change table cells and axes, or a range of them, only in memory, up to 500 at once. Each change
   shows the old and new values. No change can take a value past the definition's min or max, even
@@ -539,10 +544,11 @@ If you're typing a value when a change comes, the page only says what the agent 
 once you've finished. What you typed goes to the table you typed it for.
 
 **What the agent can do there:** list and read the tables, change them, list the changes (yours
-too), and save, if it was started with `--allow-save`. The same limits and checks hold as for a
-copy, and you can undo its changes as your own. Saving makes a new file beside the ROM, with
-your own changes in it too. That file is then the one open in RomTrace, and undo starts again from
-there.
+too), see a log on one, and save, if it was started with `--allow-save`. For a log, RomTrace only
+gives the table's size and axes: the agent's program reads the log itself. The same limits and
+checks hold as for a copy, and you can undo its changes as your own. Saving makes a new file beside
+the ROM, with your own changes in it too. That file is then the one open in RomTrace, and undo
+starts again from there.
 
 **What it can't do there:** open another ROM, save over a file, change a setting, or reach the car or
 your logs through RomTrace.
@@ -791,7 +797,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
 | `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace, and both ends of the link it does that through: a named pipe, or a socket file on macOS and Linux, for this user only. It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
 | `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
-| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
+| `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, see one on a ROM table, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
 | `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
@@ -980,6 +986,10 @@ list, never by file name.
 | `StartOptions.cs`           | The options it's started with.                                       |
 | `Protocol/`                 | Reads the agent's messages, runs the tool asked for, and answers. Knows nothing of logs or ROMs. |
 | `Tools/LogTools.cs`         | The tools for logs.                                                  |
+| `Tools/LogOnTableTool.cs`   | The tool that shows a log on a ROM's table, cell by cell.            |
+| `Tools/CellsUsed.cs`        | Adds up the rows, knocks and values in each cell of the table.       |
+| `Tools/LogFiles.cs`         | Lists and reads the logs in the log folder, for the tools.           |
+| `Tools/LogParts.cs`         | Finds the rows and columns of a log the agent asked for.             |
 | `Tools/RomTools.cs`         | The tools that find, open and read ROMs.                             |
 | `Tools/RomChangeTools.cs`   | The tools that change a ROM in memory, list the changes and close it. |
 | `Tools/RomSaveTool.cs`      | The tool that saves a ROM, if the user allows it.                    |

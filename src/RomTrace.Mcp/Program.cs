@@ -79,9 +79,10 @@ public static class Program
         var romTools = new RomTools(settingsFile, romFolders, drafts, inRomTrace, formats);
         var romChangeTools = new RomChangeTools(drafts, inRomTrace);
         var romSaveTool = new RomSaveTool(romFolders, drafts, inRomTrace, options.AllowSave);
+        var logOnTableTool = new LogOnTableTool(settingsFile, drafts, inRomTrace);
 
         string version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "";
-        McpTool[] tools = [.. logTools.Tools(), .. romTools.Tools(), .. romChangeTools.Tools(), romSaveTool.Tool()];
+        McpTool[] tools = [.. logTools.Tools(), .. romTools.Tools(), .. romChangeTools.Tools(), romSaveTool.Tool(), logOnTableTool.Tool()];
         return new McpServer(version, Instructions, tools, log);
     }
 }
