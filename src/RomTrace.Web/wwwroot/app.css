@@ -1000,6 +1000,26 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 
 #romTablePane { min-width: 0; }
 
+/* Above everything else about the ROM, as it matters whichever table is open. While the agent can
+   change the ROM it has a thick coloured edge. The button goes under the text when it's narrow. */
+.agent-switch { margin-top: 10px; }
+/* With nothing to say it takes no room, but stays on the page for screen readers. */
+.agent-sign { flex: none; }
+.agent-sign.showing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  font-size: 13px;
+}
+.agent-sign.on { border-left: 5px solid var(--changed-by-other); font-weight: 600; }
+.agent-sign span { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+
 /* The open tables' tabs, all the same width. They stay at their widest until two rows are full, then
    get narrower to keep to two rows. At their narrowest they go on to more rows, and after four
    they scroll, so in a small window the table still has room. */
@@ -1252,6 +1272,17 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
    the tint and leaves the top corners to the other marks. */
 .rom-grid .knock {
   background-image: linear-gradient(45deg, var(--knock) 9px, var(--bg) 9px 11px, transparent 11px);
+}
+
+/* A value changed by something other than the user: two stripes across the bottom right corner, so
+   it isn't told apart from the other marks by colour alone. A background image like the knock
+   mark, so a cell with both needs the two together. */
+.rom-grid .changed-by-other {
+  --stripes: linear-gradient(-45deg, var(--changed-by-other) 4px, var(--bg) 4px 6px, var(--changed-by-other) 6px 9px, transparent 9px);
+  background-image: var(--stripes);
+}
+.rom-grid .changed-by-other.knock {
+  background-image: var(--stripes), linear-gradient(45deg, var(--knock) 9px, var(--bg) 9px 11px, transparent 11px);
 }
 
 /* A ring around the cell the car is nearest to now, in the text's colour so it shows on any theme. */

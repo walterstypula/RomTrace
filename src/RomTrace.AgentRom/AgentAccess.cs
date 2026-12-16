@@ -61,7 +61,9 @@ public sealed class AgentAccess
         {
             lock (_lock)
             {
-                return new AgentStateMessage(_allowed, _romNumber, _allowed ? null : _whyOff);
+                // The user doesn't need telling why when they turned it off themself.
+                bool wentOffByItself = !_allowed && _whyOff != SwitchIsOff;
+                return new AgentStateMessage(_allowed, _romNumber, wentOffByItself ? _whyOff : null);
             }
         }
     }

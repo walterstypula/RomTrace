@@ -20,6 +20,7 @@
   --knock: #ff5a3c;            /* the mark in a cell where the ECU heard knock */
   --danger: #f87171;
   --changed: #fbbf24;          /* ROM changes not saved yet: the mark on a value, the dot on a table */
+  --changed-by-other: #34d399; /* ROM values changed by something other than the user */
   --differs: #c084fc;          /* values and tables that differ from the ROM being compared with */
   --value-darken: 0%;          /* how much darker a ROM table's numbers are drawn; light themes need it */
   --graph-lightness: 60%;      /* how light the lines of the graphs by a ROM table are */
@@ -104,6 +105,7 @@
   color-scheme: light;
   --danger: #b91c1c;
   --changed: #b45309;
+  --changed-by-other: #0f766e;
   --differs: #7e22ce;
   --value-darken: 45%;
   --graph-lightness: 30%;

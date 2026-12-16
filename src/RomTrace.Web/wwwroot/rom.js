@@ -4,7 +4,7 @@
 // table in front by romTable.js.
 //
 // From RomTrace: { type: "romState", canPickFiles, romNumber, rom, compare, tables, openTables,
-// openTable, canUndo, canRedo, busy, status, otherRecipes }. openTables are the names of the open
+// openTable, canUndo, canRedo, busy, status, otherRecipes, changesByOthers }. openTables are the names of the open
 // tables, and openTable the one in front, or null. compare is the ROM being compared with, or
 // null. Each table is { name, category, kind, modified, compare, combined, unavailable, recipe,
 // recipeKind, compareProblem }, where compare is "same", "differs", "missing" or null, and
@@ -13,6 +13,7 @@
 // can't work one out, or null when it can (and for every other table). An unavailable one can
 // have the same name as one of the ROM's own tables, so the list tells tables apart by whether
 // they're combined as well as by name. otherRecipes are for the builder of combined tables.
+// changesByOthers goes up by one each time something other than the user changes or saves the ROM.
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";

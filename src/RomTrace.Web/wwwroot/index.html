@@ -125,7 +125,7 @@
           <button type="button" role="tab" data-side-choice="tables" aria-controls="tablesPart">Tables</button>
           <button id="compareTab" type="button" role="tab" data-side-choice="compare" aria-controls="comparePart">Compare</button>
           <button id="replayTab" type="button" role="tab" data-side-choice="replay" aria-controls="replayPart">Replay</button>
-          <button type="button" role="tab" data-side-choice="rom" aria-controls="romPart">ROM</button>
+          <button id="romSideTab" type="button" role="tab" data-side-choice="rom" aria-controls="romPart">ROM</button>
         </div>
         <button id="sidebarToggle" type="button" class="icon-button" title="Hide the side bar" aria-label="Hide the side bar" aria-expanded="true" aria-controls="sidebarParts">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
@@ -143,6 +143,7 @@
           <div id="romDefinitionTools" class="toolbar" hidden>
             <button id="romSaveDefinitionAsJson" type="button" title="Save this ROM's definition as a RomTrace JSON file in the ECU definitions folder" disabled>Save definition as JSON</button>
           </div>
+          <label class="switch agent-switch" title="An AI agent on this computer can then read and change this ROM. It goes off again when you open another ROM."><input id="agentAllowed" type="checkbox" disabled> Let an AI agent work on this ROM</label>
         </div>
 
         <div id="tablesPart" class="side-part" role="tabpanel">
@@ -179,6 +180,13 @@
     </section>
 
     <section id="romTablePane">
+      <!-- While an AI agent can change the ROM: which one, and a way to stop it. Or why it went off.
+           The text is always there, empty at first, so a screen reader says it when it changes. -->
+      <div id="agentSign" class="agent-sign">
+        <span id="agentSignText" role="status"></span>
+        <button id="agentTurnOff" type="button" aria-label="Turn off the AI agent switch" hidden>Turn off</button>
+        <button id="agentReasonSeen" type="button" hidden>OK</button>
+      </div>
       <!-- A tab for each open table, made by the page. Hidden with none open. -->
       <div id="openTableTabs" role="tablist" aria-label="Open tables" hidden></div>
       <!-- The table's name and one row of tools. Each group of tools only shows when it can be used. -->

@@ -3,13 +3,15 @@
 //
 // From RomTrace, only for the table in front:
 // { type: "romTable", romNumber, name, kind, category, description, units,
-// editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, states, state, fineIncrement,
+// editable, sizeX, sizeY, x, y, cells, cellValues, cellColours, changed, changedBy, states, state, fineIncrement,
 // coarseIncrement, compare, combined, typedValues, shownAt, breakdown, recipe, recipeKind,
 // combinedNumber, compareProblem, xFollowNote, yFollowNote }. An axis is { name, units, labels,
 // colours, editable, logParam }, or null when the definition doesn't give it.
 // xFollowNote and yFollowNote are what there is to say about following the car along each axis,
 // before any values are read: { text, canFollow }, or null for nothing. One whose axis is null
 // can still say why the car can't be followed.
+// changedBy lists the values that something other than the user changed last, saved or not:
+// { part, index, name }, where name is who did, in words.
 // compare is the same table in the ROM being compared with (see romCompare.js);
 // compareProblem says why the other ROM can't work out a combined table, or is null.
 // combined is true for a table worked out from a base and other tables. Then typedValues are

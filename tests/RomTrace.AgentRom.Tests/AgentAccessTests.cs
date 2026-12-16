@@ -200,7 +200,8 @@ public sealed class AgentAccessTests : IDisposable
 
         Switch(on: false);
 
-        Assert.False(_access.State.Allowed);
+        // No reason for the page: the user did it themself.
+        Assert.Equal(new AgentStateMessage(false, 1, null), _access.State);
         var refused = await Assert.ThrowsAsync<ToolException>(() => AgentSetsAsync(number, x: 1, value: 2));
         Assert.Contains("is off in RomTrace", refused.Message);
         Assert.True(LastState.CanUndo);

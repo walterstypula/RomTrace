@@ -38,6 +38,7 @@ let lastTrace = null;           // the latest romTrace message for the table sho
 let lastTraceTime = 0;          // when the latest row of values came, from Date.now(), or 0 for none yet
 let followedAxes = [];          // { id, name, units } of the value each axis follows, whose tiles are marked
 let lastKnocks = null;          // the latest romKnocks message, for whichever table it was for
+let shownKnocks = null;         // the latest one for the table shown, or null for none yet
 
 // A new table is shown: forget the last one's trace. key is "romNumber/name", or "" for a
 // switch or no table, which have nothing to trace. followed are the logged values the table's
@@ -48,6 +49,7 @@ export function startTrace(key, columnCount, followed = []) {
   followedAxes = followed;
   trail = [];
   lastTrace = null;
+  shownKnocks = lastKnocks !== null && areForShownTable(lastKnocks) ? lastKnocks : null;
   $("traceValues").replaceChildren();
 }
 
@@ -101,13 +103,19 @@ export function showFollowNotes(xNote, yNote) {
   line.hidden = text === "";
 }
 
-// The knocks can come just before the table they're for is drawn, so they're kept whatever
-// table they're for, and marked once it's the one shown.
+// The knocks can come before the table they're for is drawn, so they're kept whatever table
+// they're for, and marked once it's the one shown. Until then the table shown keeps its own.
 export function showKnocks(message) {
   // Two can be sent at about the same time, and arrive the wrong way round.
   if (lastKnocks && message.version < lastKnocks.version) return;
   lastKnocks = message;
+  if (!areForShownTable(message)) return;
+  shownKnocks = message;
   markKnocks();
+}
+
+function areForShownTable(knocks) {
+  return `${knocks.romNumber}/${knocks.table}` === tracedTable;
 }
 
 // Draws the trace over the grid again. The grid is drawn afresh after every change, which
@@ -161,8 +169,7 @@ function paintHeatMap() {
 // A mark in each cell where the ECU heard knock. With the mouse over it, each knock there:
 // when, and its values (engine speed, load, boost and so on).
 function markKnocks() {
-  const isForThisTable = lastKnocks && `${lastKnocks.romNumber}/${lastKnocks.table}` === tracedTable;
-  const marks = isForThisTable && $("knockMarks").checked ? lastKnocks.marks : [];
+  const marks = shownKnocks !== null && $("knockMarks").checked ? shownKnocks.marks : [];
 
   // The mark for each cell, by "column/row".
   const markIn = new Map();

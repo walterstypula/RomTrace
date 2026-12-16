@@ -403,6 +403,14 @@ the page, but not in RomTrace itself with the simulator or a car.
 - Comparing a combined table with another ROM's, and copying from it.
 - The typed-value boxes above a combined table, and the note when one makes no difference.
 - The Settings window's fifth tab in a narrow window.
+- An AI agent's changes shown live, in a dark and a light theme, wide and narrow:
+  - The switch, the line above the table, **Turn off**, and the reason after opening another ROM or
+    loading the page again. Also with the keyboard only, and with the side bar folded.
+  - The stripes on the cells and axis values it changed, with the heat map and knock marks on, after
+    a save, and while comparing with another ROM.
+  - Typing in a cell, the Value box or a combined table's typed-value box while the agent changes
+    another table: the value goes where it was typed, then the other table shows, with its heat map
+    also while a replay is paused.
 
 ## Later
 

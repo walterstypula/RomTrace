@@ -23,13 +23,18 @@ export function indexIn(table, part, col, row) {
 
 // The grid of a table's values, with graphs above and to the left when showGraphs is on.
 export function makeGrid(table, showGraphs) {
-  // What each marked value was in the file, and what the ROM being compared with has there.
-  const marks = { changed: new Map(), differs: new Map() };
+  // What each marked value was in the file, what the ROM being compared with has there, and who
+  // changed it last, if that wasn't the user.
+  const marks = { changed: new Map(), differs: new Map(), changedBy: new Map() };
   for (const value of table.changed) {
     marks.changed.set(valueKey(value.part, value.index), value.original);
   }
   for (const value of table.compare?.different ?? []) {
     marks.differs.set(valueKey(value.part, value.index), value.theirs);
+  }
+  // The other ROM's table has none, as it's only looked at.
+  for (const value of table.changedBy ?? []) {
+    marks.changedBy.set(valueKey(value.part, value.index), value.name);
   }
 
   const grid = document.createElement("table");
@@ -172,7 +177,7 @@ function makeCell(table, tag, part, col, row, text, colour, marks) {
   }
 
   // Shown when the mouse is over the value: for a combined table's cell, how its total is made
-  // first, then what it was and what the other ROM has.
+  // first, then what it was, who changed it and what the other ROM has.
   const index = indexIn(table, part, col, row);
   const notes = [];
   const key = valueKey(part, index);
@@ -180,6 +185,11 @@ function makeCell(table, tag, part, col, row, text, colour, marks) {
   if (original !== undefined) {
     cell.classList.add("changed");
     notes.push(`Was ${original}`);
+  }
+  const changedBy = marks.changedBy.get(key);
+  if (changedBy !== undefined) {
+    cell.classList.add("changed-by-other");
+    notes.push(`Changed by ${changedBy}`);
   }
   const theirs = marks.differs.get(key);
   if (theirs !== undefined) {

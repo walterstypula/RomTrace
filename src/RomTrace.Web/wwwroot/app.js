@@ -10,6 +10,7 @@
 //   { type: "replayError", title, text }  the same, about replaying or analysing a log.
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTabs.js, romTable.js and romTrace.js.
+//   { type: "agentState", ... }  whether an AI agent may work on the ROM; see agentSwitch.js.
 //   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
 //       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -30,6 +31,8 @@ import { setUpTabs, forgetPlaces } from "./romTabs.js";
 import { focusPickedTable, setUpTableSwitcher } from "./romTableSwitcher.js";
 import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBuilder } from "./romCombinedBuilder.js";
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
+import { drawWhenNotTyping, forgetWaiting, setUpWaitForTyping } from "./waitForTyping.js";
+import { renderAgentState, showAgentSwitchFor, agentLostTouch, setUpAgentSwitch } from "./agentSwitch.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
@@ -57,24 +60,24 @@ function receive(message) {
       stopWaitingForLog();
       break;
     case "romState":
-      renderRomState(message);
-      setCanPickFolders(message.canPickFiles);
+      // Straight away, as the line about the AI agent must always name the right file, even
+      // while the rest waits.
+      showAgentSwitchFor(message);
+      drawWhenNotTyping(message);
       break;
     case "romTable":
-      renderRomTable(message);
-      focusPickedTable(message.romNumber, message.name);
+    case "romTrace":
+    case "romKnocks":
+      drawWhenNotTyping(message);
+      break;
+    case "agentState":
+      renderAgentState(message);
       break;
     case "romCombinedCheck":
       showCombinedCheck(message);
       break;
     case "romCombinedDone":
       showCombinedDone(message);
-      break;
-    case "romKnocks":
-      showKnocks(message);
-      break;
-    case "romTrace":
-      showTrace(message);
       break;
     case "folderPicked":
       folderPicked(message);
@@ -85,6 +88,26 @@ function receive(message) {
       break;
     case "logAnalysis":
       showAnalysis(message);
+      break;
+  }
+}
+
+// Draws one of the messages that can wait until the user has finished typing.
+function drawRomMessage(message) {
+  switch (message.type) {
+    case "romState":
+      renderRomState(message);
+      setCanPickFolders(message.canPickFiles);
+      break;
+    case "romTable":
+      renderRomTable(message);
+      focusPickedTable(message.romNumber, message.name);
+      break;
+    case "romTrace":
+      showTrace(message);
+      break;
+    case "romKnocks":
+      showKnocks(message);
       break;
   }
 }
@@ -218,6 +241,8 @@ setUpRomButtons();
 setUpTabs();
 setUpTableSwitcher();
 setUpRomGrid();
+setUpWaitForTyping(drawRomMessage);
+setUpAgentSwitch();
 setUpCombinedBuilder();
 setUpTrace();
 setUpReplay();
@@ -228,4 +253,6 @@ connect(receive, () => {
   stopWaitingForLog();
   builderLostTouch();
   forgetPlaces();
+  forgetWaiting();
+  agentLostTouch();
 });

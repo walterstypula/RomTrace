@@ -233,10 +233,11 @@ ends in `.tmp` may be left in the folder: it can be deleted.
    so, and the status after each change says how many values ended up past a limit.
 
    Each number is drawn in a colour from blue (the table's lowest) to red (its highest), and
-   each axis the same way. Changed values are bold, with a mark in the corner; hover over one
-   to see what it was. Picked values are shown in plain text, on a coloured background. Each
-   axis has its name and units above it, or beside it for the one down the side. A 2D table is
-   one row, with its axis across the top.
+   each axis the same way. Changed values are bold, with a mark in the top right corner; hover
+   over one to see what it was. One an AI agent changed has two green stripes in the bottom right
+   corner too (see [The ROM open in RomTrace](#the-rom-open-in-romtrace)). Picked values are
+   shown in plain text, on a coloured background. Each axis has its name and units above it, or
+   beside it for the one down the side. A 2D table is one row, with its axis across the top.
    A switch (on or off, or a few choices) is a set of buttons.
 
    **Graphs**, in the **View** menu above the table, draws a line for each row above the
@@ -522,12 +523,20 @@ If you work on customers' cars, check that's allowed first.
 
 ### The ROM open in RomTrace
 
-The switch for this isn't on the page yet, so it can't be used for now.
+Normally the agent works on a copy of its own, and RomTrace doesn't show what it does. To let it
+work on the ROM open in RomTrace instead, and see each change at once:
 
-Normally the agent works on a copy of its own, and RomTrace doesn't show what it does. While
-RomTrace's switch for AI agents is on, it can work on the ROM open in RomTrace instead, and you see
-each change at once. Ask it to open "the ROM open in RomTrace": it uses `open_rom` with
-`openInRomTrace`. This needs no `--rom-folder`.
+1. Open the ROM, and in the side bar's **ROM** tab turn on **Let an AI agent work on this ROM**.
+   It's off for every ROM you open. While it's on, a line above the table says which ROM the agent
+   can change, with a **Turn off** button.
+2. Ask the agent to open "the ROM open in RomTrace": it uses `open_rom` with `openInRomTrace`. This
+   needs no `--rom-folder`.
+
+Each table the agent changes comes to the front, and the line under the table says so. The values it
+changed have two green stripes in the bottom right corner; hover over one and it says "Changed by the
+AI agent". The stripes stay after saving, until the ROM is closed or you change the value yourself.
+If you're typing a value when a change comes, the page only says what the agent changed, and shows it
+once you've finished. What you typed goes to the table you typed it for.
 
 **What the agent can do there:** list and read the tables, change them, list the changes (yours
 too), and save, if it was started with `--allow-save`. The same limits and checks hold as for a
@@ -539,7 +548,8 @@ there.
 your logs through RomTrace.
 
 - The switch goes off when you open another ROM, close or reload RomTrace's page (any of its tabs),
-  or close RomTrace. What the agent changed stays, and it's told why it can't go on.
+  or close RomTrace. What the agent changed stays, and it's told why it can't go on. The line above
+  the table tells you why too.
 - While the switch is on, the agent can't open another copy, even if RomTrace is busy or
   another agent has its ROM. It never works on a copy when you asked for the ROM in RomTrace:
   every answer says which of the two it is.
@@ -779,7 +789,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Replay` | Replays and analyzes logs: reads a CSV log, plays it like a video, and finds pulls and knocks in it. No UI code. Uses Core and Trace. |
 | `RomTrace.Replay.Tests` | Tests for the replay, with made-up logs. |
 | `RomTrace.RomEditor.Tests` | Tests for the ROM editor, with a made-up ROM and definitions.  |
-| `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace (not on the page yet), and both ends of the link it does that through: a named pipe, or a socket file on macOS and Linux, for this user only. It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
+| `RomTrace.AgentRom` | What an AI agent can do with an open ROM: read its tables, change them, list the changes and save a copy, with the checks each change must pass. Also the switch that lets an agent work on the ROM open in RomTrace, and both ends of the link it does that through: a named pipe, or a socket file on macOS and Linux, for this user only. It can't reach the car: it uses no cable project. No UI code. Uses Profiles and RomEditor. |
 | `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
 | `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
@@ -1017,7 +1027,8 @@ whatever RomTrace sends back:
   `romGridDrawing.js` drawing the grid, `romValueBoxes.js` the boxes for typing values,
   `romTypedValues.js` the boxes for a combined table's typed values, `romGraph.js` its graphs,
   `romCompare.js` for comparing with another ROM, and `romCombinedBuilder.js` for making and
-  changing combined tables),
+  changing combined tables). While the user is typing a value, `waitForTyping.js` holds back
+  somebody else's change to the ROM, and draws it once the typing ends,
 - a **romCombinedCheck** message answering the combined-table builder's check, for the page
   that asked (`romCombinedBuilder.js`),
 - a **romCombinedDone** message saying whether saving or removing a combined table worked, for
@@ -1030,8 +1041,8 @@ whatever RomTrace sends back:
 - a **folderPicked** message with the answer from the folder window (`settings.js`),
 - **replayState** messages for replaying logs (`replay.js`),
 - a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`),
-- an **agentState** message saying whether an AI agent may work on the open ROM, and if not, why
-  (the page doesn't use it yet).
+- an **agentState** message saying whether an AI agent may work on the open ROM, and why if it
+  stopped by itself (`agentSwitch.js`, with the switch and the line above the table).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
