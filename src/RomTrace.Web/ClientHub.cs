@@ -19,7 +19,8 @@ namespace RomTrace.Web;
 /// threads (rows come from the reader's thread).
 ///
 /// Commands whose type starts with "rom." are for the ROM editor, those starting "replay." are
-/// for the replay, and the rest are for the logger.
+/// for the replay, and the rest are for the logger. Other code can add a kind of its own with
+/// <see cref="AddCommands"/>.
 /// </remarks>
 public sealed class ClientHub
 {
@@ -40,6 +41,7 @@ public sealed class ClientHub
     private readonly ILogger<ClientHub> _logger;
     private readonly Lock _lock = new();
     private readonly List<Channel<string>> _outboxes = [];
+    private readonly Dictionary<string, Action<string>> _addedCommands = []; // by the start of their type; each is given the JSON
 
     public ClientHub(LoggerSession session, RomSession romSession, ReplaySession replaySession, IHostApplicationLifetime lifetime, ILogger<ClientHub> logger)
     {
@@ -52,6 +54,44 @@ public sealed class ClientHub
         _romSession.Send += SendRomMessageToPages;
         _replaySession.Send += SendReplayMessageToPages;
     }
+
+    /// <summary>
+    /// A page has connected, and is sent every message from now on. The action it gives sends a
+    /// message to that page only, for what it should know from the start.
+    /// </summary>
+    public event Action<Action<object>>? PageJoined;
+
+    /// <summary>
+    /// A page went away: closed, reloaded, or its connection lost. No more of its added commands
+    /// run after this. What it asked of the sessions may still be running.
+    /// </summary>
+    public event Action? PageClosed;
+
+    /// <summary>
+    /// Adds a kind of command, for types that start with <paramref name="prefix"/>. Call it
+    /// before any page connects.
+    /// </summary>
+    /// <param name="run">
+    /// Runs one command, on the page's own loop. No command that waits for the user or the car
+    /// holds it up, and it must be quick itself, as the page's next one waits for it.
+    /// </param>
+    public void AddCommands<T>(string prefix, Action<T> run) where T : class
+    {
+        _addedCommands.Add(prefix, json =>
+        {
+            T? command = JsonSerializer.Deserialize<T>(json, IncomingJson);
+            if (command is not null)
+            {
+                run(command);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Sends a message to every page. Never throws: what goes wrong is logged.
+    /// </summary>
+    /// <param name="message">has its type in a "Type" of its own, as the page reads it</param>
+    public void SendToEveryPage(object message) => SendToPagesSafely(message, message.GetType().Name);
 
     /// <summary>
     /// True for pages loaded from RomTrace itself (see <see cref="SiteAddress.Origins"/>).
@@ -95,25 +135,22 @@ public sealed class ClientHub
 
     private async Task RunAsync(WebSocket socket, CancellationTokenSource stop)
     {
-        // Join the broadcasts first, then ask the session to send its state to everyone. The
-        // session sends states in the order it makes them, so this page's first state can't be
-        // overtaken by an older one. (A few rows may arrive before it; the page skips those.)
-        // The ROM editor's and the replay's last states go to this page only: sent to every
-        // page, the ROM editor's would close a value half typed into a table in another tab.
         Channel<string> outbox = AddOutbox();
-        await _session.SendStateAsync();
-        _romSession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
-        _replaySession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
-
         Task sending = SendLoopAsync(socket, outbox.Reader, stop);
-        // The ROM and replay commands each run in a loop of their own (see below). Neither loop
-        // is waited for: each session catches every error in its own commands, so they can't fail.
+        // The sessions' commands each run in a loop of their own (see below), so this one is
+        // always free to read the next. Each session catches every error in its own commands, so
+        // the loops can't fail.
+        Channel<Command> loggerCommands = Channel.CreateUnbounded<Command>();
+        Task runningLoggerCommands = RunLoggerCommandsAsync(loggerCommands.Reader, stop.Token);
         Channel<RomCommand> romCommands = Channel.CreateUnbounded<RomCommand>();
         _ = RunRomCommandsAsync(romCommands.Reader);
         Channel<ReplayCommand> replayCommands = Channel.CreateUnbounded<ReplayCommand>();
         _ = RunReplayCommandsAsync(replayCommands.Reader);
+        // The page counts as connected now. So whatever goes wrong from here on, the end of this
+        // method must run, to forget the page and say it went away.
         try
         {
+            await SendFirstMessagesAsync(outbox);
             while (true)
             {
                 string? json = await ReceiveAsync(socket, stop.Token);
@@ -122,20 +159,30 @@ public sealed class ClientHub
                     break; // the page closed the socket
                 }
 
-                await RunCommandAsync(json, romCommands.Writer, replayCommands.Writer);
+                RunCommand(json, loggerCommands.Writer, romCommands.Writer, replayCommands.Writer);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
         {
-            // The page was closed or reloaded, or sending to it failed.
+            // The page was closed or reloaded, sending to it failed, or RomTrace is closing. So
+            // what it sent that hasn't begun mustn't reach the car any more.
+            stop.Cancel();
         }
         finally
         {
-            // Not waited for: an Open window left showing, or a long analysis, mustn't stop the
-            // page closing, or RomTrace quitting. Each loop ends once the command it's running finishes.
+            // First, as what follows can take a while.
+            RunSafely(() => PageClosed?.Invoke());
+            // These loops aren't waited for: an Open window left showing, or a long analysis,
+            // mustn't stop the page closing, or RomTrace quitting. Each ends once it has run the
+            // commands it was sent already.
             romCommands.Writer.TryComplete();
             replayCommands.Writer.TryComplete();
+            // This one is, so nothing is connected or logged after RomTrace has closed the car's
+            // connection. If the page closed normally, it runs what it was sent already. Otherwise
+            // it only finishes the command it's running.
+            loggerCommands.Writer.TryComplete();
             RemoveOutbox(outbox);
+            await runningLoggerCommands;
             await sending;
         }
 
@@ -153,11 +200,25 @@ public sealed class ClientHub
         }
     }
 
+    private async Task SendFirstMessagesAsync(Channel<string> outbox)
+    {
+        // The page gets the broadcasts already, so the session can send its state to everyone. It
+        // sends states in the order it makes them, so this page's first state can't be overtaken
+        // by an older one. (A few rows may arrive before it; the page skips those.)
+        // The ROM editor's and the replay's last states go to this page only: sent to every
+        // page, the ROM editor's would close a value half typed into a table in another tab.
+        await _session.SendStateAsync();
+        _romSession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
+        _replaySession.SendLastState(message => outbox.Writer.TryWrite(Serialize(message)));
+        RunSafely(() => PageJoined?.Invoke(message => outbox.Writer.TryWrite(Serialize(message))));
+    }
+
     /// <summary>
     /// Hands a command from a page to the session it's for. Anything that isn't a command our
     /// page sends is ignored.
     /// </summary>
-    private async Task RunCommandAsync(string json, ChannelWriter<RomCommand> romCommands, ChannelWriter<ReplayCommand> replayCommands)
+    private void RunCommand(string json, ChannelWriter<Command> loggerCommands, ChannelWriter<RomCommand> romCommands,
+        ChannelWriter<ReplayCommand> replayCommands)
     {
         try
         {
@@ -183,18 +244,53 @@ public sealed class ClientHub
                     replayCommands.TryWrite(replayCommand);
                 }
             }
+            else if (FindAddedCommand(type) is { } runAdded)
+            {
+                runAdded(json);
+            }
             else
             {
                 Command? command = JsonSerializer.Deserialize<Command>(json, IncomingJson);
                 if (command is not null)
                 {
-                    await _session.RunAsync(command);
+                    loggerCommands.TryWrite(command);
                 }
             }
         }
         catch (JsonException)
         {
             // Not something our page sends; ignore it.
+        }
+        catch (Exception ex)
+        {
+            // Only from a command other code added. The page can still send others.
+            _logger.LogError(ex, "A command from the page failed");
+        }
+    }
+
+    private Action<string>? FindAddedCommand(string type)
+    {
+        foreach ((string prefix, Action<string> run) in _addedCommands)
+        {
+            if (type.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return run;
+            }
+        }
+        return null;
+    }
+
+    // For telling other code about a page: a mistake there mustn't stop the page's connection,
+    // or its tidying up.
+    private void RunSafely(Action tell)
+    {
+        try
+        {
+            tell();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Something went wrong as a page connected or went away");
         }
     }
 
@@ -219,6 +315,25 @@ public sealed class ClientHub
         }
 
         return type.GetString();
+    }
+
+    /// <summary>
+    /// Runs one page's logger commands, one after another in the order they came. Once stopped, it
+    /// finishes the one it's running and drops the rest.
+    /// </summary>
+    /// <remarks>
+    /// A loop of its own, because connecting to the car can take a while.
+    /// </remarks>
+    private async Task RunLoggerCommandsAsync(ChannelReader<Command> loggerCommands, CancellationToken stop)
+    {
+        await foreach (Command command in loggerCommands.ReadAllAsync())
+        {
+            if (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            await _session.RunAsync(command);
+        }
     }
 
     /// <summary>

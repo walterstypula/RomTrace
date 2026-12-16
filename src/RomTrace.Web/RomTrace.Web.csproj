@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <!-- What an AI agent can do with the open ROM, while the user lets it. -->
+    <ProjectReference Include="..\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The macOS and Windows file windows. Each system's are in a project of their own. -->
     <ProjectReference Include="..\RomTrace.Dialogs.Mac\RomTrace.Dialogs.Mac.csproj" />
     <ProjectReference Include="..\RomTrace.Dialogs.Windows\RomTrace.Dialogs.Windows.csproj" />

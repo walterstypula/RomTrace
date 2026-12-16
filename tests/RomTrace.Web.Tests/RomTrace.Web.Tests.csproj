@@ -29,4 +29,10 @@
     <ProjectReference Include="..\..\src\RomTrace.Web\RomTrace.Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The ROM editor's made-up ROM, shared so there's only one of it. -->
+    <Compile Include="..\RomTrace.RomEditor.Tests\TestRom.cs" Link="Shared\TestRom.cs" />
+    <None Include="..\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json" Link="TestData\sample-rom-defs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

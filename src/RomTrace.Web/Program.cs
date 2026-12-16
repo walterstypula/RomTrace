@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Connections;
 #if LINUX_FILE_WINDOWS
 using RomTrace.Dialogs.Linux;
 #endif
+using RomTrace.AgentRom;
 using RomTrace.Cables.J2534;
 using RomTrace.Core;
 using RomTrace.Definitions.EcuFlash;
@@ -107,6 +108,12 @@ session.SettingsSaved += romSession.KnockSettingsChanged;
 // minutes), and the logger mustn't be held up by that. It never throws.
 session.SettingsSaved += () => _ = romSession.SettingsChangedAsync();
 
+// Lets an AI agent work on the open ROM, while the user's switch for that is on. Its program is
+// given the same settings folder, so it finds the same link.
+var agentAccess = new AgentAccess(romSession);
+string version = typeof(ClientHub).Assembly.GetName().Version?.ToString() ?? "";
+var agentLink = new AgentLink(agentAccess, AgentLinkName.For(AppSettings.ConfigFolder), version, loggerFactory);
+
 // wwwroot and appsettings.json are found next to RomTrace itself, so it can be started from any folder.
 WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -132,6 +139,7 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
+_ = new AgentOnPages(agentAccess, app.Services.GetRequiredService<ClientHub>()); // before any page can connect
 
 try
 {
@@ -157,6 +165,7 @@ if (!args.Contains("--no-browser"))
 }
 
 await app.WaitForShutdownAsync();
+await agentLink.CloseAsync();
 session.Dispose(); // closes the log file and disconnects everything
 Log.Information("RomTrace stopped");
 Log.CloseAndFlush(); // makes sure the last lines reach the file
