@@ -863,7 +863,8 @@ public sealed partial class RomSession
         // Said again on saving: it may be the wrong ROM for this definition, and this is the
         // file that would be flashed.
         _status += _opened?.SizeWarning;
-        _logger.LogInformation("Saved {Path}. {Checksums}", path, report.Text);
+        // Not the folder, as it can have a customer's name in it.
+        _logger.LogInformation("Saved {Name}. {Checksums}", name, report.Text);
         return new SavedRom(path, report);
     }
 

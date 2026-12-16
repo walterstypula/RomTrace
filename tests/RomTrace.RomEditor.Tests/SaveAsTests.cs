@@ -67,6 +67,21 @@ public sealed class SaveAsTests : IDisposable
     }
 
     [Fact]
+    public async Task TheLog_HasTheSavedFilesName_ButNotItsFolder()
+    {
+        var log = new LogLines();
+        var session = new RomSession(() => _testRom.DefinitionFolder, TestRom.DefinitionFormats, loggerFactory: log);
+        await session.RunAsync(new RomCommand("rom.open", File: _testRom.Write()));
+        log.Lines.Clear();
+
+        string path = Path.Combine(_testRom.Folder, "tuned.bin");
+        await session.SaveOpenRomAsync(session.OpenRomNumber, TimeSpan.FromSeconds(5), _ => new RomSave(path, "Saved it"));
+
+        Assert.Contains(log.Lines, line => line.Contains("Saved tuned.bin"));
+        Assert.DoesNotContain(log.Lines, line => line.Contains(_testRom.Folder));
+    }
+
+    [Fact]
     public void Saving_FixesEveryChecksumTable()
     {
         // The second table's one range has a byte that isn't 0, and its stored number is still 0,
