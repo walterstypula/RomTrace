@@ -18,6 +18,11 @@ public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, i
     FoundDefinition Found, IReadOnlyList<string> TablesLeftOut)
 {
     /// <summary>
+    /// Whether it's the ROM open in RomTrace itself, not a copy of the agent's own.
+    /// </summary>
+    public bool IsOpenInRomTrace { get; init; }
+
+    /// <summary>
     /// Whether the file isn't the one that was opened or last saved any more: it's been written
     /// again, or is gone.
     /// </summary>

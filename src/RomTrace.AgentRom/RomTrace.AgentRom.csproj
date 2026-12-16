@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The tests send the link lines no real agent would. -->
+    <InternalsVisibleTo Include="RomTrace.AgentRom.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!--
       Never the web server, the live session or a cable project: this does what an AI agent asks,
       and it must have no way to reach a car.

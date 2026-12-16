@@ -56,6 +56,20 @@ public sealed class ToolArguments(JsonElement arguments)
     }
 
     /// <summary>
+    /// True or false; false if it isn't given.
+    /// </summary>
+    public bool YesOrNo(string name)
+    {
+        JsonElement? value = Find(name);
+        return value?.ValueKind switch
+        {
+            null or JsonValueKind.False => false,
+            JsonValueKind.True => true,
+            _ => throw new ToolException($"\"{name}\" must be true or false."),
+        };
+    }
+
+    /// <summary>
     /// A list of text, or null if it isn't given.
     /// </summary>
     public List<string>? TextList(string name)

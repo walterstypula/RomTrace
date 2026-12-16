@@ -24,9 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The ROM editor's made-up ROM and file windows, shared so there's only one of each. -->
+    <!-- The ROM editor's made-up ROM, file windows and log, shared so there's only one of each. -->
     <Compile Include="..\RomTrace.RomEditor.Tests\TestRom.cs" Link="Shared\TestRom.cs" />
     <Compile Include="..\RomTrace.RomEditor.Tests\FakeFileDialogs.cs" Link="Shared\FakeFileDialogs.cs" />
+    <Compile Include="..\RomTrace.RomEditor.Tests\LogLines.cs" Link="Shared\LogLines.cs" />
     <None Include="..\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json" Link="TestData\sample-rom-defs.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

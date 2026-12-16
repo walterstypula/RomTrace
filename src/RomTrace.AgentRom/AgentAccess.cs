@@ -215,7 +215,7 @@ public sealed class AgentAccess
         {
             throw new ToolException($"The ROM wasn't saved. It's still open, with its changes. {ex.Message}", ex);
         }
-        return RomSaver.Finish(plan!, saved.Checksums, isUsersRom: true);
+        return RomSaver.Finish(plan!, saved.Checksums);
     }
 
     private static PlannedSave PlanSave(RomDraft draft, ToolArguments arguments)
@@ -232,6 +232,28 @@ public sealed class AgentAccess
     }
 
     /// <summary>
+    /// Why the agent can no longer work with this number, in a sentence or two for it. Null while it can.
+    /// </summary>
+    /// <param name="switchNumber">the <see cref="SwitchNumber"/> from when the agent began with this ROM</param>
+    public string? WhyEnded(int switchNumber)
+    {
+        lock (_lock)
+        {
+            return FindWhyEnded(switchNumber);
+        }
+    }
+
+    // Only while holding _lock.
+    private string? FindWhyEnded(int switchNumber)
+    {
+        if (!_allowed)
+        {
+            return $"{_whyOff} To go on, ask the user to turn on \"Let an AI agent work on this ROM\" in RomTrace's ROM tab.";
+        }
+        return switchNumber == _switchNumber ? null : TurnedOffMeanwhile;
+    }
+
+    /// <summary>
     /// The ROM the agent may work on. Throws if the switch is off, or has been since the agent
     /// was given this number.
     /// </summary>
@@ -239,13 +261,10 @@ public sealed class AgentAccess
     {
         lock (_lock)
         {
-            if (!_allowed)
+            string? whyEnded = FindWhyEnded(switchNumber);
+            if (whyEnded is not null)
             {
-                throw new ToolException($"{_whyOff} Nothing was changed. Only the user can let an agent work there, with the switch in RomTrace.");
-            }
-            if (switchNumber != _switchNumber)
-            {
-                throw new ToolException($"{TurnedOffMeanwhile} Nothing was changed.");
+                throw new ToolException($"{whyEnded} Nothing was changed.");
             }
             return _romNumber;
         }
@@ -264,5 +283,8 @@ public sealed class AgentAccess
     }
 
     private static RomDraft DraftOf(RomToEdit rom) =>
-        new(RomId, rom.Path, rom.LastWrittenUtc, rom.FileSize, rom.Rom, rom.Checksums, rom.Found, rom.TablesLeftOut);
+        new(RomId, rom.Path, rom.LastWrittenUtc, rom.FileSize, rom.Rom, rom.Checksums, rom.Found, rom.TablesLeftOut)
+        {
+            IsOpenInRomTrace = true,
+        };
 }

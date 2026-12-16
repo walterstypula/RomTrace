@@ -9,12 +9,17 @@ namespace RomTrace.AgentRom;
 /// </summary>
 public static class RomAnswer
 {
+    // Said every time, so the agent never takes a copy for the ROM the user is looking at.
+    private const string InRomTrace = "the ROM open in RomTrace";
+    private const string ACopy = "a copy of the file, not the ROM open in RomTrace";
+
     // In every answer about a ROM, so that with several open nothing gets mixed up.
     public static JsonObject AboutRom(RomDraft draft)
     {
         return new JsonObject
         {
             ["romId"] = draft.Id,
+            ["where"] = draft.IsOpenInRomTrace ? InRomTrace : ACopy,
             ["path"] = draft.Path,
             ["idInRom"] = draft.Found.RomId.InternalIdString,
         };

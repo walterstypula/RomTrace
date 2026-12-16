@@ -31,7 +31,7 @@ public static class RomSaver
         PlannedSave plan = Plan(draft, arguments, checkPath);
         ChecksumReport report = WriteRom(draft, plan.RomPath);
         close(draft);
-        return Finish(plan, report, isUsersRom: false);
+        return Finish(plan, report);
     }
 
     /// <summary>
@@ -54,8 +54,7 @@ public static class RomSaver
     /// Writes the list of changes beside the ROM just saved, and gives the agent's answer.
     /// </summary>
     /// <param name="report">the new ROM's checksums</param>
-    /// <param name="isUsersRom">whether it's the ROM the user has open, which stays open; the agent's own copy has been closed</param>
-    public static JsonObject Finish(PlannedSave plan, ChecksumReport report, bool isUsersRom)
+    public static JsonObject Finish(PlannedSave plan, ChecksumReport report)
     {
         bool areFixed = report.Status == ChecksumStatus.Good;
         string checksums = areFixed ? report.Text : $"{report.Text} {NotFixed}";
@@ -68,9 +67,13 @@ public static class RomSaver
         {
             answer["warnings"] = Answer.TextArray(plan.Warnings);
         }
-        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.SwitchesChanged, plan.RomPath, checksums, plan.Warnings, isUsersRom);
+        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.SwitchesChanged, plan.RomPath, checksums, plan.Warnings, plan.Draft.IsOpenInRomTrace);
         WriteChangeList(answer, plan.ListPath, list, TableChanger.DescribeChanges(plan.Changes, plan.SwitchesChanged));
-        if (!isUsersRom)
+        if (plan.Draft.IsOpenInRomTrace)
+        {
+            answer["note"] = "The new file is now the ROM open in RomTrace, and undo starts again from there.";
+        }
+        else
         {
             answer["closed"] = true;
         }
