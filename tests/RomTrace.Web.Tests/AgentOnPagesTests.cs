@@ -172,8 +172,9 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TurnedOnByThePage_AnAgentsChangeReachesThePage()
+    public async Task TurnedOnByOnePage_AnAgentsChangeReachesEveryPage()
     {
+        using WebSocket other = await ConnectAsync();
         using WebSocket socket = await ConnectWithTheSwitchOnAsync();
 
         using AgentLinkClient agent = ConnectAgent();
@@ -187,6 +188,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
         }));
 
         Assert.Equal("1.0", (await ReceiveAsync(socket, "romTable")).GetProperty("cells")[0].GetString());
+        Assert.Equal("1.0", (await ReceiveAsync(other, "romTable")).GetProperty("cells")[0].GetString());
     }
 
     [Fact]

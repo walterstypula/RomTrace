@@ -35,11 +35,11 @@ One row for each entry below, what's next first. Change the row whenever an entr
 
 | Item | Status | Date | What's left |
 |------|--------|------|-------------|
-| [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | In progress | | One test missing: two pages open, both get the agent's change |
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Logger commands stuck after an error while building the state](#logger-commands-stuck-after-an-error-while-building-the-state) | Later | | A small fix, with a test |
+| [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
+| [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
 | [Let an AI agent read logs and edit ROMs (MCP)](#let-an-ai-agent-read-logs-and-edit-roms-mcp) | Done | 2026-12-13 | Try it with a real agent app (Claude Desktop or Claude Code), and on Linux and Mac |
 | [Open more than 12 tables](#open-more-than-12-tables) | Done | 2026-12-13 | Try it in the real app |
@@ -65,229 +65,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 
 ## In progress
 
-### See an AI agent's changes live in the ROM tab
-
-**The problem.** The AI agent (`RomTrace.Mcp`) works on its own in-memory copy of a ROM, so a
-tuner can't watch it work: they only read its change list afterwards. They want to see the agent's
-changes happen in the browser, in the ROM they already have open. Underneath: the agent proposes
-and the tuner decides, so everything it does must be visible, marked as its own, and undoable.
-
-**Who it's for.** Both: someone tuning their own car with an agent beside them, and a shop,
-where it must be certain the agent is working on the ROM the tuner means, never another
-customer's.
-
-**What it does.**
-- If RomTrace is running and the user has switched it on, the agent's ROM tools work on the ROM
-  open in the page. Otherwise `RomTrace.Mcp` works as it does today, on its own copy.
-- A table the agent changes opens in a tab (or its open tab is used), and the cells it changed
-  light up, marked as the agent's, apart from the user's own changed-cell marks.
-- The agent's changes go into the ROM's one history: the user undoes and redoes them like their
-  own, and can change cells in between. The agent reads the ROM as it is, user changes included.
-- A switch on the ROM page, "Let an AI agent work on this ROM", off by default, never remembered
-  between runs or ROMs, with a clear sign while it's on.
-- The agent gets ROM tables and nothing more of RomTrace: not the car, connecting, logging,
-  settings or files. Saving through the agent still needs `--allow-save`; the user can always
-  save from the page. Every present limit holds: the definition's limits always on, switches and
-  checksum tables refused, shared bytes checked, 500 cells a change.
-
-**Done means.**
-- With RomTrace running, a ROM open and the switch on, an agent's `change_table` shows in the
-  page within a second or so: the table's tab is opened or brought forward, the changed cells
-  are marked as the agent's, and the status says the agent changed it, naming the table.
-- The agent's answer says which ROM it worked on ("the ROM open in RomTrace", with its name) and
-  that it's the page's. A tester can tell it from a private copy.
-- Ctrl+Z / **Undo** takes back the agent's last change, and the status names the table; redo
-  brings it back. A change by the user between two agent changes is undone in its turn.
-- After the user changes a cell, `read_table` shows the user's value. The user's changed-cell
-  mark and the agent's mark can be told apart, and a cell both changed shows the last one's.
-- The agent and user changing the same cell: the later change wins, both are in the history, and
-  nothing is lost or half-applied. An agent's change that the page's ROM has since made
-  impossible (the table closed from the list, or the ROM replaced) is refused whole, with the
-  reason.
-- Switch off, or no ROM open: the agent's tools say plainly that RomTrace's ROM isn't available
-  and why. It does not fall back to a copy of its own, and a ROM it was working on in the page
-  doesn't carry over to a copy.
-- Switch turned off midway: the agent's next call is refused with that reason; changes already
-  made stay in the page's ROM and its history.
-- A different ROM opened in the page, or the ROM closed, midway: the agent's next call is
-  refused, saying the ROM it was working on is gone. It never lands on the new one without being
-  told and asked again (a new session with the switch on).
-- RomTrace closed or not running: the agent works on its own copy, as today, and every answer
-  says it is a copy and not RomTrace's. If RomTrace closes midway through, the next call is
-  refused with that reason, and doesn't carry on in a copy.
-- The switch is off after every restart, every new ROM opened, and every page reload.
-- Saving: with `--allow-save`, the agent's `save_rom` on the page's ROM works as **Save as...**
-  does, with the same checksum rules and a new file; without it, refused as today. The page's
-  **Save as...** works at all times, switch on or off.
-- The agent has no way to reach logging, the car, settings, other ROMs' files or anything else
-  RomTrace does; a tester checks that no other message is accepted from the agent's link.
-- The agent's link is local only (nothing on the network), and works only while the switch is on.
-- A reload or dropped connection of the page: the switch is off again, and the agent is refused
-  until it's turned on.
-- Several pages on one RomTrace see the agent's changes as they see the user's.
-- The README says in plain words how to turn it on, what the agent can and can't do there, and
-  that what the agent reads still goes to the AI company.
-
-**Left out.** More than one ROM at once; the agent opening a ROM, a compare ROM or definitions
-in the page; combined tables; remembering the switch or the agent's marks after a restart; a
-setting to leave it on; saying which agent it is; the agent undoing or redoing; asking the user
-to approve each change before it lands.
-
-**Questions.** The user asked not to be asked, so each below is decided by the lead (the simplest
-safe choice).
-1. *Which ROM does the agent get?* **Decided by the lead:** only the one open in the page, once
-   the switch is on, and it can't open another. Nothing opens by itself.
-2. *Does the agent's mark stay?* **Decided by the lead:** the marks stay until the ROM is closed
-   or replaced (so the tuner can still see what it did), and clear on **Undo** of that cell like
-   any change. A "Clear the agent's marks" button is left out.
-3. *Same cell, both changing?* **Decided by the lead:** the later change wins, as two users in
-   one ROM; both are in the history.
-4. *If the agent can't reach RomTrace?* **Decided by the lead:** work on its own copy, and every
-   answer says so, unless it was already on RomTrace's ROM, then it's refused (never silently
-   moved either way).
-5. *Does the switch affect the agent's save?* **Decided by the lead:** no; `--allow-save` stays
-   the only way for the agent to save.
-6. *Is the agent asked to confirm each change?* **Decided by the lead:** no; it lands at once,
-   marked, and the user undoes it. A confirmation step is left out for now.
-
-**Design.** The log tools (`list_logs`, `analyze_log`, `read_log`, also on the log being recorded
-now) stay as they are. `RomTrace.Mcp` still reads the log files itself, and they never go through
-the link below. So the agent can look in the logs and change the page's ROM in one session.
-
-*Changed from the text above, decided by the lead:*
-- **The agent chooses out loud.** The link is only there while the switch is on, so
-  `RomTrace.Mcp` can't tell "switch off" from "RomTrace isn't running". Guessing would mean
-  silently working on a copy. So `open_rom` takes either `path` (a copy, as today) or
-  `openInRomTrace: true`. If that one isn't available, it's refused with what it could be: RomTrace
-  isn't running, no ROM is open, the switch is off, or another agent has it. It never opens a copy
-  instead.
-- **Any page going away turns the switch off**, also the second of two. Keeping track of which
-  page turned it on isn't worth it.
-- **Two changes in one cell:** the last one decides its mark, also after undo and redo.
-
-*The link.* A named pipe from .NET itself (`System.IO.Pipes`), with `PipeOptions.CurrentUserOnly`
-at both ends and one connection at a time. Not a second localhost address: any web page and any
-user on the PC can call one of those, so it would need a token and origin checks, next to the
-server that reaches the car. A web page can't open a pipe, and another user is refused.
-- Windows: the name is `RomTrace.Agent.` and a hash of the `.romtrace` folder's path, as names are
-  shared by everyone on the PC. macOS and Linux: the file `agent.sock` in `.romtrace`, given as a
-  full path, so it doesn't depend on the temp folder each program was given.
-- It exists only while the switch is on. First the app tries to connect to it: if something
-  answers, another RomTrace has it, and the switch stays off and says so.
-- **What it can't stop:** another program run by the same user could use it while the switch is
-  on. It would reach that ROM's tables, never the car, and only save a new file beside the ROM.
-  `--allow-save` is checked in `RomTrace.Mcp`, so it doesn't hold such a program back. The README
-  says this.
-
-*One set of rules.* A new project, `RomTrace.AgentRom`, which uses only `RomTrace.RomEditor` and
-`RomTrace.Profiles`:
-- From `RomTrace.Mcp`, unchanged: the checks and answers of `list_tables`, `read_table`,
-  `change_table`, `list_changes` and `save_rom`, with what they use (`RomDraft`, `TablePart`,
-  `SharedValues`, `ChangeList`, `CellRange`, `ToolArguments`, `Answer`, `ToolException`, the rules
-  for a new file's name). Each works on the `RomDraft` it's given: a copy, or the page's ROM.
-- New: the two ends of the link, `AgentLink` (the app's) and `AgentLinkClient` (the agent's).
-
-`RomTrace.Mcp` keeps the MCP protocol, the tools' descriptions, its options, allowed folders, log
-tools and list of copies. It and `RomTrace.Web` each use the new project, never each other. The
-ROM editor doesn't know it, or that there is an agent.
-
-*What goes over the link.* One JSON object a line, at most 1 MB:
-```
-app:    { "link": 1, "version": "...", "rom": { "name", "path", "idInRom" } }   first line
-agent:  { "tool": "change_table", "arguments": { ... } }
-app:    { "answer": { ... } }   or   { "refused": "why, in a sentence" }
-app:    { "closed": "why" }     last line, when the switch goes off
-```
-Only those five tools are accepted. Anything else is refused by name. `link` goes up whenever
-these messages, or a tool's arguments or answer, change. If it isn't the agent's own number, the
-agent refuses to go on and says to use both programs from the same release.
-
-*Which ROM.* The connection is the ROM's identity. `RomTrace.Mcp` gives the page's ROM a `rom-N` of
-its own, never used again, which works only as long as that connection. The switch going off,
-another ROM, or RomTrace closing ends it. The next call is refused with the `closed` reason, or
-"RomTrace closed". The agent has to call `open_rom` again.
-- Every ROM answer says where: "the ROM open in RomTrace" or "a copy of the file, not the ROM open
-  in RomTrace".
-- `list_roms` also says if a ROM is available in RomTrace, and which. Opening another ROM by path
-  is refused while one is (question 1). Copies opened before that stay, and say they're copies.
-- `close_rom` only ends the connection. The page's ROM, its changes and the switch stay.
-- `save_rom` is **Save as...**: a new file in that ROM's own folder, which is then the ROM open in
-  the page, and undo starts again from there. The answer says so, and that the user's own changes
-  are in it. `.changes.txt` says which changes were the agent's. `--rom-folder` isn't needed for
-  this ROM, as the switch is the user's permission for it, and for it only.
-
-*ROM editor* (`RomSession`, `RomImage`). It knows nothing about an agent
-(see [the design rules](DESIGN-RULES.md)). It gets one general way for other code to
-edit the open ROM:
-- A method that takes the ROM number expected, a name for who makes the changes (any text, or none),
-  how long to wait for the lock, and the work to do. Inside the lock it checks the number and runs
-  the whole work. So a change is checked against the ROM as it is then, and lands whole, as one undo
-  step, or not at all. After a change it opens the table or brings it forward, sends the state, and
-  shows the status the work gave. Work that changed nothing sends nothing.
-- If the lock isn't free in time, it's refused and nothing happens later. An open file window holds
-  the lock for minutes.
-- An undo step, and the bytes it changed, carry the name. Undo and redo work it out again; a save
-  empties the steps but keeps the names. `romTable` gets `changedBy` (`[{ part, index, name }]`),
-  apart from `changed`. `romState` gets `changesByOthers`, a count that goes up with each change or save
-  by other code, so the page knows when a change wasn't its own.
-- Other code can tell when the open ROM is replaced or closed.
-
-*The switch* is in `RomTrace.AgentRom`, with everything else about the agent: the page's command
-`agent.allow` `{ romNumber, on }` and the message `agentState`, the 5-second wait ("RomTrace is busy,
-nothing was changed"), `ignoreLimits: false` whatever Settings says, and the status "The AI agent
-changed <table>." Each time it's turned on it gets a new number, checked before each tool runs. It's
-off for every new ROM. Turning it off doesn't wait for the lock: a change already running finishes,
-the next is refused.
-
-*Web.* `Program.cs` starts and stops `AgentLink` when the switch changes, and stops it on shutdown.
-If it can't start, the switch goes back off, and the status says why. `ClientHub` turns it off when
-a page's connection ends, after that page's last ROM command, so a late one can't leave it on.
-
-*Threads.* The link has one background task of its own, which runs one request at a time. It shares
-only the ROM session's lock, so the ECU reader, the page's messages and a replay never wait for
-it. `RomTrace.Mcp` stays on one thread: it waits up to 1 second to connect and 30 for an answer.
-After that it drops the connection and says it isn't known if the change was made, so look in the
-page.
-
-*Page.* The switch, with a clear sign while it's on. The agent's cells get their own mark, not by
-colour alone, and their hover text says "Changed by the AI agent". Drawing a table closes a value
-being typed. So when the agent changes something while the user is typing a value, the page keeps the
-newest `romState`, `romTable`, `romTrace` and `romKnocks`, says "The AI agent changed <table>" and
-draws them once the typing ends. What was typed still goes to the table it was typed for. It doesn't
-wait if it's another ROM.
-
-*Steps,* each its own commit with its tests and README text. Back end first:
-1. Make `RomTrace.AgentRom` and move the shared code. Nothing the agent sees changes: today's tests
-   pass with only their namespaces changed. A test that `RomTrace.Mcp` and `RomTrace.AgentRom`
-   reach neither `RomTrace.Web`, `RomTrace.Session` nor a cable project, also through others.
-2. The ROM editor's general way in, and the switch in `RomTrace.AgentRom`. Tests: the ROM editor doesn't
-   use `RomTrace.AgentRom`; undo and redo with the user's and the agent's changes mixed, and
-   the marks each time; marks after a save; limits kept with the ignore setting on; an old switch
-   number; a new ROM; a busy lock refused with nothing changed later; reading sends nothing.
-3. The link, both ends. Tests, with a made-up name and a temporary folder: the same answers from a
-   copy and the page's ROM for all five tools; `rom.open`, `connect` and the like refused; another
-   `link` number; a line that's too long; a second agent; the switch off, or the app gone, midway;
-   a leftover `agent.sock` after a crash; a second RomTrace.
-4. `RomTrace.Web` joins it. Tests: a page going away turns it off, also with a late
-   `agent.allow`; a link that can't start turns it off with the reason; a clean shutdown.
-5. `RomTrace.Mcp` uses it: `open_rom`, `list_roms`, `close_rom`, `save_rom`, its instructions to the
-   agent, where each answer is from. Tests: never a copy instead; an old `rom-N` refused; save
-   refused without `--allow-save`; the log tools the same with and without the link.
-
-Then the page, with steps to try it by hand, as it has no tests:
-6. The switch, its sign and the agent's marks.
-7. Waiting while the user types.
-
-*Risks.*
-- A leftover `agent.sock`, and its longest path (about 104 characters), must be tried on a real Mac
-  and Linux. If the path is too long, the switch stays off and says why.
-- On Windows, RomTrace run as administrator and the agent's app not (or the other way round) may be
-  refused. The README says to run both the same way.
-- While the link is there, the agent can't open a copy by path either, so it can't fall back to one
-  without the user knowing. On macOS and Linux a third agent trying at the same moment might.
-- On Windows the pipe refuses sign-ins over the network. Only a second PC can show that, as this PC's
-  own name counts as a local sign-in.
-- Another program of the same user can act as the page, and so turn the switch on. The README says so.
+Nothing now.
 
 ## Planned
 
@@ -371,12 +149,56 @@ the page, but not in RomTrace itself with the simulator or a car.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### Logger commands stuck after an error while building the state
+### A cable driver that hangs stops every logger command
 
-In `LoggerSession.RunAsync`, if building the state fails in the `finally`, the gate is never released
-and every later logger command waits forever. Found by reading the code, never seen happening.
+Stopping reading waits for the reader with no time limit, and later logger commands wait for that. So
+if a cable's driver never answers, they all wait until RomTrace is restarted. That includes Quit.
+Connecting waits for the driver in the same way. Found by reading the code, never seen. It needs a
+design: the connection can't safely be closed while its driver is still busy.
 
 ## Done
+
+### See an AI agent's changes live in the ROM tab
+
+Done 2026-12-16. Checked against "Done means", the README and the tests. The page was tried in Edge
+with made-up messages. Not yet tried with a real agent app, or on Linux or Mac (see "Try the
+finished pages in the real app").
+
+**The problem.** The AI agent worked on its own copy of a ROM, so a tuner couldn't watch it work,
+only read its list of changes afterwards. The agent proposes and the tuner decides, so everything it
+does must be visible, marked as its own, and easy to undo. A shop must also be certain it's working on
+the ROM they mean.
+
+**What it does.** With the switch "Let an AI agent work on this ROM" on, the agent's ROM tools work on
+the ROM open in the page. The table it changes comes to the front with its cells marked, and its
+changes are undone like the user's own. The switch is off for every new ROM, page load and start. The
+agent reaches that ROM's tables and nothing else of RomTrace, and still saves only with `--allow-save`.
+
+**Design.**
+- *The link* is a named pipe (a socket file on macOS and Linux), there only while the switch is on,
+  for the same user and one agent at a time. Not a localhost address, which any web page could call.
+  It takes only the requests it knows. `link` goes up whenever its messages change.
+- *The agent chooses out loud*: a copy by path, or the ROM open in RomTrace. If it can't have that one
+  it's told why, and never gets a copy instead. When the link ends, so does its hold on that ROM.
+- *One set of rules*: `RomTrace.AgentRom` holds the checks, answers, switch and link, for a copy and
+  for the page's ROM. The ROM editor doesn't know there's an agent
+  (see [the design rules](DESIGN-RULES.md)): it has one general way for other code to edit the open ROM.
+- *The last change to a cell decides its mark*, also after undo and redo.
+- *Any page going away turns the switch off*, also when another page stays open.
+- *While the user types*, a change that would close what's being typed is shown once they've finished.
+
+**Risks.**
+- Another program run by the same user can act as the page and turn the switch on. `--allow-save` is
+  checked only in the agent's own program, so it doesn't hold such a program back. The README says so.
+- A program that connects and then says nothing keeps other agents out until the switch is turned off.
+- On macOS and Linux, a leftover `agent.sock` and its longest path (about 104 characters) are still to
+  be tried. If the path is too long, the switch stays off and says why.
+- If the agent changes one byte of a value the user changed, through a table that shares it, the
+  whole value is marked as the agent's.
+
+**Left out.** More than one ROM at once; the agent opening a ROM or definitions in the page; combined
+tables; remembering the switch or the marks; naming which agent it is; the agent undoing or redoing;
+asking the user to approve each change.
 
 ### Let the agent see a log by table cell (MCP)
 
