@@ -492,14 +492,13 @@ public sealed partial class RomSession
         _romNumber++;
         _romPath = path;
         _lastWrittenUtc = loaded.LastWrittenUtc;
-        _opened = new OpenedRom(found.RomId.XmlId ?? "", RomFiles.Car(found.RomId), found.File, found.Format, found.Chain,
-            RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize), loaded.FileSize, found, resolved.LeftOut);
+        _opened = new OpenedRom(found, loaded.FileSize, RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize), resolved.LeftOut);
         ChecksumReport checksums = _rom.CheckChecksums();
         _checksums = checksums;
         _openTables.Clear();
         UseRecipes(recipes);
 
-        _logger.LogInformation("Opened {File}: {XmlId} from {Definition} ({Format}), {Count} tables, ECU kind {Kind}", file, _opened.XmlId, found.File, found.Format, resolved.Tables.Count, _rom.EcuKind);
+        _logger.LogInformation("Opened {File}: {XmlId} from {Definition} ({Format}), {Count} tables, ECU kind {Kind}", file, found.RomId.XmlId ?? "", found.File, found.Format, resolved.Tables.Count, _rom.EcuKind);
         foreach (string problem in resolved.LeftOut)
         {
             _logger.LogInformation("Left out of {File}: {Problem}", file, problem);
@@ -511,7 +510,7 @@ public sealed partial class RomSession
             _logger.LogInformation("The definition's min and max are ignored for this ROM, as the settings say");
         }
 
-        _status = $"Opened {file}: {_opened.Car}, {resolved.Tables.Count} tables.";
+        _status = $"Opened {file}: {RomFiles.Car(found.RomId)}, {resolved.Tables.Count} tables.";
         // Straight after the opening sentence, so it's read before anything else.
         ChecksumSentences aboutChecksums = _rom.SayOnOpening(checksums);
         _status += aboutChecksums.First;
@@ -896,12 +895,12 @@ public sealed partial class RomSession
             ?? throw new InvalidOperationException("This RomTrace can't save definitions as JSON.");
 
         // Saved again, it would only be a second copy of a file that's there already.
-        if (opened.DefinitionFormat == JsonFormatName)
+        if (opened.Found.Format == JsonFormatName)
         {
             throw new InvalidOperationException("This ROM's definition is already RomTrace JSON.");
         }
 
-        string xmlId = opened.XmlId.Trim();
+        string xmlId = (opened.Found.RomId.XmlId ?? "").Trim();
         if (!IsSafeFileName(xmlId))
         {
             throw new InvalidOperationException(
@@ -917,7 +916,7 @@ public sealed partial class RomSession
             return;
         }
 
-        FoldedDefinition folded = TableResolver.Fold(opened.Chain);
+        FoldedDefinition folded = TableResolver.Fold(opened.Found.Chain);
         string fileName = xmlId + ".json";
         string path = Path.Combine(folder, fileName);
         if (!SafeFile.WriteNewText(path, write(folded.Rom)))
@@ -928,7 +927,7 @@ public sealed partial class RomSession
 
         // Only file names go in the log: a full path holds the user's name.
         _logger.LogInformation("Saved the definition of {XmlId} from {Definition} ({Format}) as {File}",
-            xmlId, Path.GetFileName(opened.DefinitionFile), opened.DefinitionFormat, fileName);
+            xmlId, Path.GetFileName(opened.Found.File), opened.Found.Format, fileName);
         foreach (string problem in folded.LeftOut)
         {
             _logger.LogInformation("Left out of {File}: {Problem}", fileName, problem);
@@ -1168,8 +1167,9 @@ public sealed partial class RomSession
         OpenRomInfo? info = null;
         if (_rom is not null && _opened is not null)
         {
-            info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), _opened.XmlId, _opened.Car,
-                _opened.DefinitionFile, _checksums?.Text ?? "", _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), _opened.DefinitionFormat,
+            FoundDefinition found = _opened.Found;
+            info = new OpenRomInfo(_rom.FileName, OpenRomPath(), RomFiles.SuggestedSavePath(OpenRomPath()), found.RomId.XmlId ?? "", RomFiles.Car(found.RomId),
+                found.File, _checksums?.Text ?? "", _rom.HasUnsavedChanges, EcuKinds.Name(_rom.EcuKind), found.Format,
                 LimitsIgnored());
             foreach (TableDefinition table in _rom.Tables)
             {
@@ -1391,8 +1391,7 @@ public sealed partial class RomSession
     /// </summary>
     // SizeWarning: a sentence saying the file isn't the size its definition says, or "".
     // TablesLeftOut: the definition's tables that couldn't be used, each as "Name: why".
-    private sealed record OpenedRom(string XmlId, string Car, string DefinitionFile, string DefinitionFormat,
-        IReadOnlyList<DefinitionRom> Chain, string SizeWarning, int FileSize, FoundDefinition Found, IReadOnlyList<string> TablesLeftOut);
+    private sealed record OpenedRom(FoundDefinition Found, int FileSize, string SizeWarning, IReadOnlyList<string> TablesLeftOut);
 
     /// <summary>
     /// A ROM file just read, with what its definition says about it.
