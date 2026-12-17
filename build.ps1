@@ -138,6 +138,9 @@ function New-SystemPackage {
     foreach ($document in @('README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
         Copy-Item (Join-Path $repo $document) $folder
     }
+    # Version 3 of the GPL. A package as a whole is under it, because of Serilog's licence,
+    # and whoever gets the package must get a copy.
+    Copy-Item (Join-Path $repo 'packaging/LICENSE-GPL-3.0.txt') $folder
     # .NET's own list of code from others. A package carries its own copy of .NET, so it
     # must carry these too. They're for the .NET version named in THIRD-PARTY-NOTICES.txt.
     foreach ($document in @('THIRD-PARTY-NOTICES-dotnet.txt', 'THIRD-PARTY-NOTICES-aspnetcore.txt')) {

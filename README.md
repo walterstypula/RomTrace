@@ -1145,7 +1145,8 @@ The release packages also carry code from others (.NET, Serilog, and on Linux
 Tmds.DBus.Protocol), each under its own licence: see
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Serilog's licence, Apache 2.0, works
 with version 3 of the GPL but not version 2, so a release package as a whole is under
-version 3 or later.
+version 3 or later. Each package carries that version's text too: `LICENSE-GPL-3.0.txt`,
+kept in `packaging`.
 
 .NET's own notices are in `packaging`, for the .NET version the packages carry (10.0.12).
 When the .NET SDK is updated, replace them with the new version's, from the

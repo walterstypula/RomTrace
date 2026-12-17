@@ -7,7 +7,7 @@ RomTrace itself is under the GNU General Public License, version 2 or (at your o
 later version: see LICENSE. The release packages also carry the code below, which belongs to
 others and comes under their own licences. Serilog's licence, Apache 2.0, works with
 version 3 of the GPL but not version 2, so a release package as a whole is under version 3
-or later.
+or later: see LICENSE-GPL-3.0.txt, next to this file in the packages.
 
 Contents:
   1. .NET and ASP.NET Core (MIT)
