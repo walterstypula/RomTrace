@@ -1,4 +1,6 @@
 using RomTrace.AgentRom;
+using RomTrace.Profiles;
+using RomTrace.RomEditor;
 
 namespace RomTrace.Mcp;
 
@@ -53,7 +55,7 @@ public sealed class AllowedFolders
 
         string insideFolder = path[WithSeparator(folder).Length..];
         ThrowIfNotPlain(insideFolder);
-        if (!IsRomName(path))
+        if (!RomFiles.IsRomName(path))
         {
             throw new ToolException("Only .bin and .hex files can be opened.");
         }
@@ -94,7 +96,7 @@ public sealed class AllowedFolders
                 {
                     foldersToLookIn.Push(item.FullName);
                 }
-                else if (item is FileInfo file && IsRomName(file.Name))
+                else if (item is FileInfo file && RomFiles.IsRomName(file.Name))
                 {
                     found[file.FullName] = file;
                 }
@@ -159,7 +161,7 @@ public sealed class AllowedFolders
             {
                 // After a colon comes a stream hidden in the file, which no folder list shows.
                 // Windows takes off a dot or space at the end, and opens a device for its name.
-                isPlain = isPlain && !part.Contains(':') && !part.EndsWith('.') && !part.EndsWith(' ') && !NewFileName.IsDeviceName(part);
+                isPlain = isPlain && !part.Contains(':') && !part.EndsWith('.') && !part.EndsWith(' ') && !WindowsNames.IsDeviceName(part);
             }
             if (!isPlain)
             {
@@ -204,12 +206,6 @@ public sealed class AllowedFolders
 
     private static bool IsLink(FileSystemInfo item) =>
         item.Attributes.HasFlag(FileAttributes.ReparsePoint) && item.LinkTarget is not null;
-
-    private static bool IsRomName(string path)
-    {
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        return extension is ".bin" or ".hex";
-    }
 
     private static IEnumerable<FileSystemInfo> ItemsIn(string folder)
     {

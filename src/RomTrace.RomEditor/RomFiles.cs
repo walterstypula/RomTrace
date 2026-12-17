@@ -13,6 +13,15 @@ public static class RomFiles
     public const long MaxRomFileLength = 8 * 1024 * 1024;
 
     /// <summary>
+    /// Whether this is the name or path of a ROM file, by its ending.
+    /// </summary>
+    public static bool IsRomName(string path)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        return extension is ".bin" or ".hex";
+    }
+
+    /// <summary>
     /// The bytes of a ROM file, after checking it's there and not too big to be a ROM.
     /// </summary>
     public static byte[] Read(string path)
@@ -61,8 +70,7 @@ public static class RomFiles
             throw new ArgumentException("Type a name for the new file.");
         }
 
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (extension is not (".bin" or ".hex"))
+        if (!IsRomName(path))
         {
             path += ".bin";
         }

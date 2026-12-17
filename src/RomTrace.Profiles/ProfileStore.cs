@@ -24,18 +24,6 @@ public sealed class ProfileStore(string folder)
         WriteIndented = true, // easy to read and edit by hand
     };
 
-    // Windows reserves these as device names, so they can't be file names there (whatever the
-    // extension). Refused everywhere, so a profile can be copied to any computer. Windows also
-    // counts COM and LPT followed by a superscript ¹, ² or ³.
-    private static readonly string[] ReservedNames =
-    [
-        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
-        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "COM¹", "COM²", "COM³",
-        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-        "LPT¹", "LPT²", "LPT³",
-    ];
-
     private string LastUsedPath => Path.Combine(folder, "last-used.txt");
 
     /// <summary>
@@ -198,12 +186,10 @@ public sealed class ProfileStore(string folder)
             return "A profile name can't start or end with a space, or have any of these in it: . \\ / : * ? \" < > |";
         }
 
-        foreach (string reserved in ReservedNames)
+        // Refused on every computer, so a profile can be copied to a Windows one.
+        if (WindowsNames.IsDeviceName(name))
         {
-            if (string.Equals(name, reserved, StringComparison.OrdinalIgnoreCase))
-            {
-                return $"\"{name}\" can't be used as a name: Windows keeps it for itself.";
-            }
+            return $"\"{name}\" can't be used as a name: Windows keeps it for itself.";
         }
 
         return null;

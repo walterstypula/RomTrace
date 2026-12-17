@@ -968,16 +968,6 @@ public sealed partial class RomSession
     // on some systems in a way that's hard to explain.
     private const int LongestId = 100;
 
-    // Names Windows keeps for devices, even with ".json" after them. Writing to one would write
-    // nowhere, but look as if it had worked. Only these need listing: the character check
-    // already refuses the others, which use characters other than plain letters and digits.
-    private static readonly string[] DeviceNames =
-    [
-        "CON", "PRN", "AUX", "NUL",
-        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    ];
-
     /// <summary>
     /// Whether a ROM's ID can be a file name as it is, on every system: only letters, digits, -
     /// and _, so it can't name another folder or a file the system treats specially, and not
@@ -996,14 +986,8 @@ public sealed partial class RomSession
                 return false;
             }
         }
-        foreach (string device in DeviceNames)
-        {
-            if (string.Equals(id, device, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-        return true;
+        // Writing to a device would write nowhere, but look as if it had worked.
+        return !WindowsNames.IsDeviceName(id);
     }
 
     /// <summary>
