@@ -42,13 +42,6 @@ public sealed class RomSaveTool
             throw new ToolException("Saving is turned off. Only the user can turn it on, by adding --allow-save to the options RomTrace.Mcp is started with, in the agent app's MCP settings.");
         }
 
-        var arguments = new ToolArguments(given);
-        string romId = arguments.RequiredText("romId");
-        if (_inRomTrace.HasGiven(romId))
-        {
-            return _inRomTrace.Call(romId, "save_rom", given);
-        }
-        RomDraft draft = _drafts.Get(romId);
-        return RomSaver.Save(draft, arguments, _folders.Check, _drafts.Remove);
+        return _inRomTrace.Run("save_rom", given, (draft, arguments) => RomSaver.Save(draft, arguments, _folders.Check, _drafts.Remove));
     }
 }

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
@@ -32,42 +31,18 @@ public sealed class RomChangeTools
                 new ToolArgument("amount", "number", "The number to set, add or multiply by. To set or add, it's in the units read_table gives.", Required: true),
                 SharedArguments.Range,
             ],
-            ReadOnly: false, Destructive: false, ChangeTable),
+            ReadOnly: false, Destructive: false, given => _inRomTrace.Run("change_table", given, TableChanger.ChangeTable)),
 
         new McpTool("list_changes",
             $"Lists every change made to an open ROM since it was opened or last saved, the user's own too if it's the one open in RomTrace, table by table, with the old and new values, {TableChanger.ChangesAtOnce} at a time. One that's past its table's min or max has a warning. Show them to the user before saving.",
             [SharedArguments.RomId, SharedArguments.From],
-            ReadOnly: true, Destructive: false, ListChanges),
+            ReadOnly: true, Destructive: false, given => _inRomTrace.Run("list_changes", given, TableChanger.ListChanges)),
 
         new McpTool("close_rom",
             "Closes an open ROM and throws its changes away. They can't be got back. The file isn't touched. For the ROM open in RomTrace it only lets go of it: it stays open there, with its changes.",
             [SharedArguments.RomId],
             ReadOnly: false, Destructive: true, arguments => CloseRom(new ToolArguments(arguments))),
     ];
-
-    private JsonObject ChangeTable(JsonElement given)
-    {
-        var arguments = new ToolArguments(given);
-        string romId = arguments.RequiredText("romId");
-        if (_inRomTrace.HasGiven(romId))
-        {
-            return _inRomTrace.Call(romId, "change_table", given);
-        }
-        RomDraft draft = _drafts.Get(romId);
-        return TableChanger.ChangeTable(draft, arguments);
-    }
-
-    private JsonObject ListChanges(JsonElement given)
-    {
-        var arguments = new ToolArguments(given);
-        string romId = arguments.RequiredText("romId");
-        if (_inRomTrace.HasGiven(romId))
-        {
-            return _inRomTrace.Call(romId, "list_changes", given);
-        }
-        RomDraft draft = _drafts.Get(romId);
-        return TableChanger.ListChanges(draft, arguments);
-    }
 
     private JsonObject CloseRom(ToolArguments arguments)
     {

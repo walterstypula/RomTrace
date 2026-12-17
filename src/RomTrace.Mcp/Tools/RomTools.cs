@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
@@ -61,7 +60,7 @@ public sealed class RomTools
                 new ToolArgument("search", "string", "Only the tables with this in their name, ignoring capitals."),
                 SharedArguments.From,
             ],
-            ReadOnly: true, Destructive: false, ListTables),
+            ReadOnly: true, Destructive: false, given => _inRomTrace.Run("list_tables", given, TableReader.ListTables)),
 
         new McpTool("read_table",
             $"Reads a table of an open ROM: its axes, units, the min and max its definition allows, and its values, row by row, with any changes made. Cells count from 1 at the top left: x goes across and y goes down. A table of more than {TableReader.MostCells} cells needs a range.",
@@ -70,7 +69,7 @@ public sealed class RomTools
                 SharedArguments.Table,
                 SharedArguments.Range,
             ],
-            ReadOnly: true, Destructive: false, ReadTable),
+            ReadOnly: true, Destructive: false, given => _inRomTrace.Run("read_table", given, TableReader.ReadTable)),
     ];
 
     private JsonObject ListRoms(ToolArguments arguments)
@@ -261,30 +260,6 @@ public sealed class RomTools
 
     private static string ChangedOnDisk(RomDraft draft) =>
         $"The file has changed on disk since it was opened, or is gone. {draft.Id} is still the file as it was then, with the changes made here. To read the file as it is now, close {draft.Id} with close_rom, which throws those changes away, and open it again.";
-
-    private JsonObject ListTables(JsonElement given)
-    {
-        var arguments = new ToolArguments(given);
-        string romId = arguments.RequiredText("romId");
-        if (_inRomTrace.HasGiven(romId))
-        {
-            return _inRomTrace.Call(romId, "list_tables", given);
-        }
-        RomDraft draft = _drafts.Get(romId);
-        return TableReader.ListTables(draft, arguments);
-    }
-
-    private JsonObject ReadTable(JsonElement given)
-    {
-        var arguments = new ToolArguments(given);
-        string romId = arguments.RequiredText("romId");
-        if (_inRomTrace.HasGiven(romId))
-        {
-            return _inRomTrace.Call(romId, "read_table", given);
-        }
-        RomDraft draft = _drafts.Get(romId);
-        return TableReader.ReadTable(draft, arguments);
-    }
 
     private static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
 }

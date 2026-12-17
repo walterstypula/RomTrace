@@ -42,6 +42,22 @@ public sealed class RomInRomTrace(string linkName, RomDrafts drafts, LinkWaits? 
     public bool HasGiven(string romId) => _whyEnded.ContainsKey(romId) || (_connection is not null && romId == _romId);
 
     /// <summary>
+    /// Runs a tool on the ROM the romId in its arguments is for: in RomTrace, if it's the one
+    /// open there, or else here, on the agent's copy.
+    /// </summary>
+    /// <param name="given">the tool's arguments, as the agent gave them</param>
+    public JsonObject Run(string tool, JsonElement given, Func<RomDraft, ToolArguments, JsonObject> runOnCopy)
+    {
+        var arguments = new ToolArguments(given);
+        string romId = arguments.RequiredText("romId");
+        if (HasGiven(romId))
+        {
+            return Call(romId, tool, given);
+        }
+        return runOnCopy(drafts.Get(romId), arguments);
+    }
+
+    /// <summary>
     /// Has RomTrace run the tool. Throws if the connection this romId was for has ended.
     /// </summary>
     /// <param name="given">the tool's arguments, as the agent gave them</param>
