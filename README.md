@@ -1133,6 +1133,12 @@ written; no code is copied from EcuFlash. No EcuFlash definitions or data are in
 ship with RomTrace: the tests use made-up XML written inline in
 `tests\RomTrace.Definitions.Tests\EcuFlashDefinitionFormatTests.cs`.
 
+## Trademarks
+
+RomTrace is an independent project. It isn't affiliated with or endorsed by Subaru
+Corporation, RomRaider, EcuFlash or Tactrix. Their names are used only to say what RomTrace
+works with, and any trademarks belong to their owners.
+
 ## Licence
 
 Copyright (C) 2026 Waclaw Stypula.
