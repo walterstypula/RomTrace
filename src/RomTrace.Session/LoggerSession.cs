@@ -186,7 +186,7 @@ public sealed class LoggerSession : IDisposable
         }
         finally
         {
-            SendState();
+            SendStateOrError();
             _gate.Release();
         }
     }
@@ -872,7 +872,7 @@ public sealed class LoggerSession : IDisposable
         }
         finally
         {
-            SendState();
+            SendStateOrError();
             _gate.Release();
         }
     }
@@ -958,7 +958,7 @@ public sealed class LoggerSession : IDisposable
             }
 
             SendError("Logging stopped", $"Couldn't write to {failedPath}.\n\n{error.Message}\n\nLive values carry on.", error);
-            SendState();
+            SendStateOrError();
         }
         finally
         {
@@ -1686,6 +1686,22 @@ public sealed class LoggerSession : IDisposable
     }
 
     private void SendState() => Post(BuildState());
+
+    /// <summary>
+    /// Sends the state, or says why it couldn't be made. For the end of a piece of work, where an
+    /// exception would stop the page's later commands from running, or be lost.
+    /// </summary>
+    private void SendStateOrError()
+    {
+        try
+        {
+            SendState();
+        }
+        catch (Exception ex)
+        {
+            SendError("Couldn't show the new state", ex.Message, ex);
+        }
+    }
 
     /// <summary>
     /// Shows an error on the page, and writes it to the application log. Pass the exception

@@ -48,6 +48,31 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task AStateThatCantBeMade_IsSaid_AndTheNextCommandStillRuns()
+    {
+        var finder = new BrokenAtFirstCables();
+        using var session = new LoggerSession(SettingsPath, cableFinders: [finder]);
+        session.Send += _messages.Enqueue;
+        await session.RunAsync(new Command("refreshCables"));
+        Assert.Contains(_messages, m => m is ErrorMessage);
+
+        finder.Cables = [];
+        await session.RunAsync(new Command("refreshCables")).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(LastState().Busy);
+    }
+
+    /// <summary>
+    /// Finds a cable that isn't there at all, as a finder with a mistake in it could.
+    /// </summary>
+    private sealed class BrokenAtFirstCables : ICableFinder
+    {
+        public IReadOnlyList<Cable> Cables { get; set; } = [null!];
+
+        public IReadOnlyList<Cable> FindCables() => Cables;
+    }
+
+    [Fact]
     public async Task Connect_ToTheSimulator_ListsItsParameters()
     {
         using LoggerSession session = CreateSession();
