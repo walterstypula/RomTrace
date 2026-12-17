@@ -143,12 +143,12 @@ public static class ChangeList
     /// <param name="savedPath">the new ROM</param>
     /// <param name="checksums">what was done about its checksums</param>
     /// <param name="warnings">what else the user must know</param>
-    /// <param name="isUsersRom">whether it's the ROM the user has open, so some of the changes can be their own</param>
     public static string ToText(RomDraft draft, IReadOnlyList<ChangedValue> changes, IReadOnlyList<string> switchesChanged,
-        string savedPath, string checksums, IReadOnlyList<string> warnings, bool isUsersRom)
+        string savedPath, string checksums, IReadOnlyList<string> warnings)
     {
         var text = new StringBuilder();
-        text.AppendLine(isUsersRom
+        // In the ROM the user has open, some of the changes can be their own.
+        text.AppendLine(draft.IsOpenInRomTrace
             ? "Changes made to the ROM open in RomTrace, saved by an AI agent. Those the agent made last say so; the others are the user's."
             : "Changes an AI agent made to a ROM, saved by RomTrace.Mcp.");
         text.AppendLine(DontFlashYet);

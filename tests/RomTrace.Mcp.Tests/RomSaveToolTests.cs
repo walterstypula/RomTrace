@@ -95,6 +95,7 @@ public sealed class RomSaveToolTests : IDisposable
         Assert.Equal(2, answer.GetProperty("changesInRom").GetInt32());
         Assert.Contains("don't flash", answer.GetProperty("important").GetString());
         string[] lines = File.ReadAllLines(InRoms("a-changed.changes.txt"));
+        Assert.Equal("Changes an AI agent made to a ROM, saved by RomTrace.Mcp.", lines[0]);
         Assert.Contains(ChangeList.DontFlashYet, lines);
         Assert.Contains("New ROM:    a-changed.bin", lines);
         Assert.Contains("Made from:  a.bin", lines);

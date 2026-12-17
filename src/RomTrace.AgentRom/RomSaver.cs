@@ -67,7 +67,7 @@ public static class RomSaver
         {
             answer["warnings"] = Answer.TextArray(plan.Warnings);
         }
-        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.SwitchesChanged, plan.RomPath, checksums, plan.Warnings, plan.Draft.IsOpenInRomTrace);
+        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.SwitchesChanged, plan.RomPath, checksums, plan.Warnings);
         WriteChangeList(answer, plan.ListPath, list, TableChanger.DescribeChanges(plan.Changes, plan.SwitchesChanged));
         if (plan.Draft.IsOpenInRomTrace)
         {

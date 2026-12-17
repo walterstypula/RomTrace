@@ -369,7 +369,7 @@ public sealed class AgentAccessTests : IDisposable
         string list = File.ReadAllText(PathOf("stage 1.changes.txt"));
         Assert.Contains("x 1, y 1: 0 -> 1, by the AI agent" + Environment.NewLine, list);
         Assert.Contains("x 2, y 1: 5 -> 6" + Environment.NewLine, list);
-        Assert.Contains("ROM open in RomTrace", list);
+        Assert.StartsWith("Changes made to the ROM open in RomTrace, saved by an AI agent.", list);
 
         Assert.Equal(number, _access.SwitchNumber); // the same ROM, so it's still on
         await AgentSetsAsync(number, x: 1, value: 2);
