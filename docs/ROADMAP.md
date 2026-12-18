@@ -339,8 +339,9 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
 2. *Which ECU first, and is there an open patch to learn from?* Answered: one 32-bit ECU the
    user owns, nothing else until that works. Nothing is copied from RomRaider, SubaruDefs or
    another project; an open patch could be used only after the auditor checks its licence.
-3. *Can you test a patched ROM on a car you can recover?* A spare ECU, or a sure way to flash
-   back. Recommendation: don't try it on a car you rely on until it has run on a recoverable one.
+3. *Can you test a patched ROM on a car you can recover?* Partly answered: the user has another car
+   to drive, so this one can be off the road for a while. Still to settle before the first flash: a
+   sure way to flash the old ROM back if the car won't start, tried beforehand.
 4. *Is the processor check worth building?* Taken as yes, as its own step after step 3, unless
    the user says otherwise. It's a fair amount of work, but it's the best check before anything is
    flashed.
