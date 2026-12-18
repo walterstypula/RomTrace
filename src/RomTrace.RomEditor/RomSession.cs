@@ -334,6 +334,7 @@ public sealed partial class RomSession
             {
                 _busy = false;
                 SendState();
+                SayRomMayHaveChanged();
             }
             finally
             {

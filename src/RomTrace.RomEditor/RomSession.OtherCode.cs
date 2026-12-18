@@ -25,6 +25,20 @@ public sealed partial class RomSession
     public event Action<int>? RomOpened;
 
     /// <summary>
+    /// Raised with the open ROM and its number at the end of every command, and of every edit or
+    /// save by other code, whether or not it changed anything: after opening, changing, undoing,
+    /// redoing and saving, and after a change that failed and was put back. It isn't raised while
+    /// no ROM is open.
+    /// </summary>
+    /// <remarks>
+    /// It's raised while the session is still busy, so nothing can change the ROM until every
+    /// handler is done. A handler may only read the ROM, must be quick, and mustn't keep it or
+    /// wait for this session: that would wait for ever. If one throws, it's written to the log,
+    /// and the handlers after it aren't told that time.
+    /// </remarks>
+    public event Action<int, RomImage>? RomMayHaveChanged;
+
+    /// <summary>
     /// Runs other code's work on the open ROM, whole, between the user's commands. A change is
     /// then shown as any other: its table comes to the front, and the new state is sent. Work that
     /// changes nothing sends nothing.
@@ -46,7 +60,7 @@ public sealed partial class RomSession
         }
         finally
         {
-            _gate.Release();
+            SayRomMayHaveChangedAndRelease();
         }
     }
 
@@ -76,7 +90,7 @@ public sealed partial class RomSession
         }
         finally
         {
-            _gate.Release();
+            SayRomMayHaveChangedAndRelease();
         }
     }
 
@@ -144,6 +158,38 @@ public sealed partial class RomSession
         }
         _status = status ?? _status;
         SendState();
+    }
+
+    private void SayRomMayHaveChangedAndRelease()
+    {
+        // Released in its own finally: if the gate were never released, every command after this
+        // one would wait for ever.
+        try
+        {
+            SayRomMayHaveChanged();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // Only while holding _gate: see the event.
+    private void SayRomMayHaveChanged()
+    {
+        if (_rom is null)
+        {
+            return;
+        }
+
+        try
+        {
+            RomMayHaveChanged?.Invoke(_romNumber, _rom);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Couldn't tell the rest of RomTrace that the ROM may have changed");
+        }
     }
 
     // Not while holding _gate: see the event.
