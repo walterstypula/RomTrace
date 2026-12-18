@@ -440,6 +440,50 @@ and so on. It never saves over a file it can't read: it says why and leaves it a
 
 Opening another ROM or quitting asks first if there are changes that aren't saved.
 
+### Live tuning
+
+Live tuning is for changing a table while the engine runs. It's only partly built: for now RomTrace
+**reads** the car's tables and compares them with the open ROM's. **Nothing is written to the car.**
+
+It needs a patched ROM, flashed to the car and open in RomTrace. The patch makes the ECU use copies
+of some tables in its RAM. RomTrace can't make that patch yet, so for now this can only be tried with
+the Simulator (below). The **ROM** tab in the side bar says whether the open ROM has a patch.
+
+With a patched ROM open and its car connected, RomTrace reads each table the patch covers. The line
+above the table says how it compares:
+
+- **In step**: the same in the car and in the ROM.
+- **Differs**: not the same, with how many cells. The table also gets a **≠ car** mark in the list and
+  on its tab.
+- **Not checked**: not read yet, or the car gave no good answer. The line says which.
+- **Only in the ROM**: the patch doesn't cover this table.
+
+A combined table shows how its base table compares.
+
+When a table differs, **Start from the car** copies the car's values into the open ROM, as one step to
+undo. Sending the ROM's table to the car comes later. Switching the car off puts its tables back to
+what was flashed.
+
+Each table is read once, then kept. It's read again after a lost connection, or when you click
+**Read again**. RomTrace can miss a very quick restart of the ECU. And once every table has been read,
+with no ECU values ticked, it asks the ECU nothing, so it doesn't notice a restart, an unplugged cable
+or another car at all. So disconnect and connect again after switching the car off and on, and
+disconnect before moving the cable to another car.
+
+Tables are read in small pieces between the rows of live values. Each piece leaves a gap of up to
+about 1.2 seconds in the rows, and in the log file. While a log file is being written, only the table
+on screen is read.
+
+To try it without a car:
+
+1. Make a practice ROM and its definition with the PracticeRom tool
+   ([Tools/PracticeRom/README.md](Tools/PracticeRom/README.md)). Never flash it to a car.
+2. Put the definition in your ECU definitions folder, and open the ROM.
+3. Then connect to one of the **Simulator** drives (see [Running it](#running-it)). Open the ROM first:
+   the Simulator is filled from the open ROM when it connects. After opening another ROM,
+   disconnect and connect again.
+4. Open `Practice Timing` and wait for **In step**. Change a cell, and it soon says **Differs**.
+
 
 ## Analyzing logs
 
@@ -799,13 +843,15 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
 | `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, see one on a ROM table, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, LiveTuning, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
-| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch on the page. 32-bit on Windows, like RomTrace.Web. |
+| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch and live tuning on the page. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PatchRecord` | Reads, writes and checks what a patch for live tuning leaves behind: its record in the ROM, and its marker in the ECU's RAM. Uses nothing else. |
 | `RomTrace.PatchRecord.Tests` | Tests for it, with made-up bytes. |
+| `RomTrace.LiveTuning` | Reads the copies of its tables that a patched ECU keeps in RAM, says which differ from the open ROM, and copies the car's values into the ROM when the user asks. It never writes to the car. Uses Core, PatchRecord and RomEditor. |
+| `RomTrace.LiveTuning.Tests` | Tests for it, with a made-up patched ROM, and a pretend ECU or the simulator. |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](src/J2534/README.md). |
@@ -1055,11 +1101,14 @@ whatever RomTrace sends back:
 - **replayState** messages for replaying logs (`replay.js`),
 - a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`),
 - an **agentState** message saying whether an AI agent may work on the open ROM, and why if it
-  stopped by itself (`agentSwitch.js`, with the switch and the line above the table).
+  stopped by itself (`agentSwitch.js`, with the switch and the line above the table),
+- a **liveState** message saying how the open ROM's tables compare with a patched car's (`romLive.js`,
+  with `romCarMark.js` for the mark on a table that differs).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
 `agent.allow` goes to `AgentAccess`, through `AgentOnPages`, without waiting for any other command.
+Those starting with `live.` go to `LiveTuner` or `StartFromCar`, through `LiveOnPages`.
 `ClientHub` passes messages between them and every open page, so two tabs show the same thing.
 `Program.cs` joins the three: live rows and replayed rows both go to `RomSession`.
 

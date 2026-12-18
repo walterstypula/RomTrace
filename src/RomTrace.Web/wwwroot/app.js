@@ -11,6 +11,7 @@
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTabs.js, romTable.js and romTrace.js.
 //   { type: "agentState", ... }  whether an AI agent may work on the ROM; see agentSwitch.js.
+//   { type: "liveState", ... }  how the ROM's tables compare with a patched car's; see romLive.js.
 //   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
 //       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -33,6 +34,7 @@ import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBui
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { drawWhenNotTyping, forgetWaiting, setUpWaitForTyping } from "./waitForTyping.js";
 import { renderAgentState, showAgentSwitchFor, agentLostTouch, setUpAgentSwitch } from "./agentSwitch.js";
+import { renderLiveState, showLiveTuningFor, liveLostTouch } from "./romLive.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
@@ -73,6 +75,9 @@ function receive(message) {
     case "agentState":
       renderAgentState(message);
       break;
+    case "liveState":
+      renderLiveState(message);
+      break;
     case "romCombinedCheck":
       showCombinedCheck(message);
       break;
@@ -97,6 +102,7 @@ function drawRomMessage(message) {
   switch (message.type) {
     case "romState":
       renderRomState(message);
+      showLiveTuningFor(message);
       setCanPickFolders(message.canPickFiles);
       break;
     case "romTable":
@@ -255,4 +261,5 @@ connect(receive, () => {
   forgetPlaces();
   forgetWaiting();
   agentLostTouch();
+  liveLostTouch();
 });

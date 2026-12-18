@@ -8,13 +8,14 @@
 
 import { $ } from "./dom.js";
 import { send } from "./connection.js";
+import { makeCarMark } from "./romCarMark.js";
 
 let romNumber = null;       // the ROM the tabs are for
 let openTables = [];        // the open tables' names, in the order of their tabs
 let frontTable = null;      // the name of the one in front, or null
 let lastInFront = [];       // the open tables that have been in front, the one in front now last
 let modifiedTables = new Set(); // the names of the tables with unsaved changes
-let tabs = [];              // one per open table: { name, box, tabButton, closeButton }
+let tabs = [];              // one per open table: { name, box, tabButton, carMark, closeButton }
 let widthsHeld = false;     // whether the tabs keep their widths while the mouse closes them
 let widthsTimer = 0;        // the wait before the tabs are resized after a close
 
@@ -176,7 +177,9 @@ function makeTab(name, number) {
   tabButton.type = "button";
   tabButton.id = `openTableTab${number}`;
   tabButton.className = "open-table-name";
-  tabButton.textContent = name;
+  // Before the name, as the end of a long name is cut off.
+  const carMark = makeCarMark("Differs from the car");
+  tabButton.append(carMark, name);
   tabButton.setAttribute("role", "tab");
   tabButton.setAttribute("aria-controls", "grids");
   tabButton.onclick = () => bringForward(name);
@@ -203,7 +206,7 @@ function makeTab(name, number) {
     event.preventDefault();
     closeTabWithMouse(name, event);
   });
-  return { name, box, tabButton, closeButton };
+  return { name, box, tabButton, carMark, closeButton };
 }
 
 // Marks the tab in front, and the tables with unsaved changes as they are in the list.
@@ -222,6 +225,13 @@ function markTabs(tables) {
   }
   setTabStop(focusedTab() ?? tabOf(frontTable));
   labelTable();
+}
+
+// Marks the tabs of the tables that differ from the car's copies, given their names.
+export function markTabsDifferFromCar(names) {
+  for (const tab of tabs) {
+    tab.carMark.hidden = !names.has(tab.name);
+  }
 }
 
 // The table is what the tab in front shows, and is named after it.

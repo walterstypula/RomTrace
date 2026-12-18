@@ -899,6 +899,8 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 }
 
 #romInfo { margin: 6px 0 8px; font-size: 12px; overflow-wrap: anywhere; } /* a long path wraps */
+#liveAbout { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
+#liveAbout:empty { display: none; }
 
 /* A long list scrolls by itself, so the search box above it stays in reach. */
 #romTables {
@@ -1085,6 +1087,27 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 .typed-value { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .typed-value input { width: 5em; }
 .shown-at, .follow-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Live tuning: how the open table compares with the car's copy. The text wraps, and the buttons go
+   under it when it's narrow. */
+.live-line { flex: none; margin-bottom: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.live-line p { margin: 0 0 4px; }
+.live-table { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#liveText { flex: 0 1 auto; min-width: 0; }
+.live-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+#liveNote { flex-basis: 100%; }
+#liveNote:empty { display: none; }
+/* Differs from the car: the word beside the table's state, and the mark in the list and on tabs. */
+.badge.car-differs, .car-mark { border-color: transparent; background: var(--notice-bg); color: var(--notice-text); }
+.car-mark {
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+}
+#romTables summary .car-mark { margin: 0 0 0 6px; }
 
 /* The one row of tools above the table, in groups with a line between them. */
 .table-toolbar { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -1468,6 +1491,9 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   #romSidebar { width: auto; }
   /* Two rows of tabs, not four, to leave the table its room. */
   #openTableTabs { --narrowest-tab: 110px; max-height: 72px; }
+  /* The live tuning line can fill the pane by itself, so then the pane scrolls and the grid keeps its room. */
+  #romTablePane:has(> .live-line:not([hidden])) { overflow-y: auto; }
+  #romTablePane:has(> .live-line:not([hidden])) > #grids { flex: none; height: 220px; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
   .analyze-side { overflow-y: auto; }

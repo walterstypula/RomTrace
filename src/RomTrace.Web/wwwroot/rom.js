@@ -21,12 +21,13 @@ import { clearRomTable, setRomTableBusy } from "./romTable.js";
 import { renderTabs } from "./romTabs.js";
 import { setCompareRom } from "./romCompare.js";
 import { showSideTab } from "./sideTabs.js";
+import { makeCarMark } from "./romCarMark.js";
 import { openNewCombined, openCombinedToChange, builderSeesRomState } from "./romCombinedBuilder.js";
 
 let romState = null;             // the last romState message
 let tablesSignature = null;      // which tables are in the list, so it's only rebuilt when they change (null: nothing drawn yet)
-let tableItems = [];             // one per table in the list: { key, name, unavailable, recipe, recipeKind, modified, differs, button, group }
-let categoryGroups = [];         // one per category: { category, details, summary, items, alwaysShown, newButton }
+let tableItems = [];             // one per table in the list: { key, name, unavailable, recipe, recipeKind, modified, differs, button, carMark, group }
+let categoryGroups = [];         // one per category: { category, details, summary, carMark, items, alwaysShown, newButton }
 let combinedListedFor = null;    // the romNumber the Combined category was last made for, or null
 
 // The category combined tables are listed in, at the top of the list.
@@ -186,6 +187,17 @@ function renderTableList(tables, openTable, romOpen) {
   applyTableFilter(); // "Modified only" and "Different only" depend on the marks, which may have changed
 }
 
+// Marks the tables that differ from the car's copies, given their names, and the categories with one.
+export function markListDiffersFromCar(names) {
+  for (const item of tableItems) {
+    // One that can't be worked out can have the same name as one of the ROM's own tables.
+    item.carMark.hidden = item.unavailable !== null || !names.has(item.name);
+  }
+  for (const group of categoryGroups) {
+    group.carMark.hidden = group.items.every(item => item.carMark.hidden);
+  }
+}
+
 // Names a table in the list. A combined table that can't be worked out can have the same name
 // as one of the ROM's own tables, so whether it's combined is part of it.
 function tableKey(table) {
@@ -257,10 +269,11 @@ function makeCategoryGroup(category, tables) {
   const details = document.createElement("details");
   const summary = document.createElement("summary");
   // After the name, the marks that show when a table in it has unsaved changes, or differs.
-  summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"));
+  const carMark = makeCarMark("Has tables that differ from the car");
+  summary.append(category, makeMark("changed-mark"), makeMark("differs-mark"), carMark);
   details.append(summary);
 
-  const group = { category, details, summary, items: [], alwaysShown: false, newButton: null };
+  const group = { category, details, summary, carMark, items: [], alwaysShown: false, newButton: null };
   for (const table of tables) {
     const item = makeTableItem(table, group);
     details.append(item.button);
@@ -315,8 +328,10 @@ function makeTableItem(table, group) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "table-item";
-  button.textContent = table.name;
-  const item = { key: tableKey(table), name: table.name, unavailable: null, recipe: null, recipeKind: null, modified: false, differs: false, button, group };
+  // Before the name, as the end of a long name is cut off.
+  const carMark = makeCarMark("Differs from the car");
+  button.append(carMark, table.name);
+  const item = { key: tableKey(table), name: table.name, unavailable: null, recipe: null, recipeKind: null, modified: false, differs: false, button, carMark, group };
 
   if (isUnavailable(table)) {
     // Faded, with a small mark, so it isn't taken for a table the other ROM hasn't got.

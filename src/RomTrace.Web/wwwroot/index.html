@@ -135,6 +135,8 @@
         <div id="romPart" class="side-part" role="tabpanel" hidden>
           <span id="romBadge" class="badge">No ROM open</span>
           <p id="romInfo" class="muted"></p>
+          <!-- Whether the ROM has the patch live tuning needs. -->
+          <p id="liveAbout" class="muted"></p>
           <div class="toolbar">
             <button id="romOpen" type="button">Open ROM...</button>
             <span class="spacer"></span>
@@ -282,6 +284,18 @@
       <p id="followNote" class="follow-note" hidden></p>
       <!-- While comparing: when the two ROMs are for different kinds of ECU, and what the other ROM's combined table is made from. -->
       <p id="compareLine" class="compare-line" hidden></p>
+
+      <!-- For a ROM patched for live tuning: how the open table compares with the car's copy, and what
+           can be done about it. The page makes the buttons. -->
+      <div id="liveLine" class="live-line" hidden>
+        <p id="liveProblem" role="status" hidden></p>
+        <div id="liveTable" class="live-table" role="group" aria-label="Live tuning">
+          <span id="liveWord" class="badge" role="status"></span>
+          <span id="liveText"></span>
+          <span id="liveButtons" class="live-buttons"></span>
+          <span id="liveNote" class="muted"></span>
+        </div>
+      </div>
 
       <div id="grids">
         <div id="romGrid" tabindex="-1" aria-label="Table values"></div>
