@@ -134,4 +134,40 @@ public class SimulatedEcuConnectionTests
 
         Assert.InRange(ecu.ReadAddresses([0x110])[0], 32, 96);
     }
+
+    [Fact]
+    public void BytesPutInMemory_AreReadBack_InTheOrderAsked_AndOtherAddressesStayAsTheyWere()
+    {
+        var ecu = new SimulatedEcuConnection(() => 27);
+        ecu.Describe([EngineSpeed]);
+        byte[] before = ecu.ReadAddresses([0x1FF, 0x203, 0x100, 0x101]);
+
+        ecu.PutInMemory(0x200, [0x00, 0xFF, 0x07]);
+
+        Assert.Equal([0x07, 0x00, 0xFF], ecu.ReadAddresses([0x202, 0x200, 0x201]));
+        Assert.Equal(before, ecu.ReadAddresses([0x1FF, 0x203, 0x100, 0x101])); // the ones either side, and engine speed
+    }
+
+    [Fact]
+    public void BytesPutInMemoryAgain_ReplaceTheOldOnes_AndTheRestStay()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0);
+        ecu.PutInMemory(0x200, [1, 2, 3]);
+
+        ecu.PutInMemory(0x201, [9]);
+
+        Assert.Equal([1, 9, 3], ecu.ReadAddresses([0x200, 0x201, 0x202]));
+    }
+
+    [Fact]
+    public void BytesPutInMemory_AreReadByFastPollingToo_AndComeBeforeADescribedParameter()
+    {
+        var ecu = new SimulatedEcuConnection(() => 27);
+        ecu.Describe([EngineSpeed]);
+        ecu.PutInMemory(EngineSpeed.Address, [0x12, 0x34]);
+
+        ecu.StartFastPolling([0x100, 0x101]);
+
+        Assert.Equal([0x12, 0x34], ecu.ReadNextFastPoll());
+    }
 }

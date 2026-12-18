@@ -10,6 +10,9 @@ namespace RomTrace.Core;
 /// Once it's told which parameter is at which address (<see cref="Describe"/>), the values it
 /// knows, like engine speed, boost and coolant temperature, follow a pretend drive. Every other
 /// address gives a slow wave, so its number still moves on screen.
+///
+/// It can be given memory too (<see cref="PutInMemory"/>): those addresses give back the bytes
+/// put there.
 /// </remarks>
 public sealed class SimulatedEcuConnection : IEcuConnection
 {
@@ -21,6 +24,11 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     // Replaced as a whole by Describe, before reading starts, so the reading thread never sees
     // it half filled.
     private Dictionary<int, Parameter> _parameterAt = [];
+
+    // The bytes put in memory, by address. Filled on one thread while another may be reading, so
+    // it's only used under its lock.
+    private readonly Dictionary<int, byte> _memory = [];
+    private readonly object _memoryLock = new();
 
     /// <param name="drive">the pretend drive to follow; the one around town if none is given</param>
     public SimulatedEcuConnection(SimulatedDrive? drive = null)
@@ -78,6 +86,23 @@ public sealed class SimulatedEcuConnection : IEcuConnection
             }
         }
         _parameterAt = parameterAt;
+    }
+
+    /// <summary>
+    /// Puts bytes in the pretend ECU's memory, the first at <paramref name="address"/> and the
+    /// rest after it. From then on those addresses give these bytes, even where a parameter was
+    /// described. Putting bytes there again replaces them. It can be called at any time, from any
+    /// thread: one read gets all of the new bytes it asks for, or none.
+    /// </summary>
+    public void PutInMemory(int address, IReadOnlyList<byte> bytes)
+    {
+        lock (_memoryLock)
+        {
+            for (int i = 0; i < bytes.Count; i++)
+            {
+                _memory[address + i] = bytes[i];
+            }
+        }
     }
 
     public byte[] ReadAddresses(IReadOnlyList<int> addresses)
@@ -142,7 +167,23 @@ public sealed class SimulatedEcuConnection : IEcuConnection
             }
         }
 
+        UseBytesInMemory(addresses, values);
         return values;
+    }
+
+    // Replaces the value of each address that has a byte in memory with that byte.
+    private void UseBytesInMemory(IReadOnlyList<int> addresses, byte[] values)
+    {
+        lock (_memoryLock)
+        {
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (_memory.TryGetValue(addresses[i], out byte inMemory))
+                {
+                    values[i] = inMemory;
+                }
+            }
+        }
     }
 
     // Whether the parameter's formula can be worked out from a raw number alone. One that uses
