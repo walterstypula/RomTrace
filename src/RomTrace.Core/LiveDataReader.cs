@@ -24,6 +24,9 @@ namespace RomTrace.Core;
 /// Values from external devices (<see cref="DeviceParameter"/>) are just each device's
 /// latest reading, picked up as the row is made.
 ///
+/// Other work that needs the ECU gets a short turn on the connection between two rows, on the
+/// reader's own thread, so there's never a second thread using the connection.
+///
 /// This class doesn't save anything. Whoever receives the rows decides whether to write
 /// them to a file, so logging can be switched on and off without stopping the reads.
 /// </remarks>
@@ -35,6 +38,10 @@ public static class LiveDataReader
     // With only device values ticked there's no ECU request to set the pace, so make about 20 rows a second.
     private static readonly TimeSpan DeviceOnlyRowInterval = TimeSpan.FromMilliseconds(50);
 
+    // Each turn for other work leaves a gap in the rows, so there's at least this long between
+    // one turn's end and the next one's start.
+    private static readonly TimeSpan ShortestTimeBetweenTurns = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Reads until <paramref name="cancellationToken"/> is cancelled. The returned task
     /// fails if the ECU stops answering.
@@ -45,16 +52,23 @@ public static class LiveDataReader
     /// times faster. With more addresses than fit in one request, it reads the normal way anyway.
     /// </param>
     /// <param name="logger">Where bad answers from the ECU are noted. Without one, they aren't.</param>
+    /// <param name="work">
+    /// Other work that needs the ECU, given a turn between rows. Null for none. It gets no turns
+    /// when none of the parameters come from the ECU, as then the connection isn't used here.
+    /// </param>
+    /// <param name="clock">What the time between turns is measured with; the computer's clock unless a test gives its own.</param>
     public static Task RunAsync(
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
         bool fastPolling,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IEcuWork? work = null,
+        TimeProvider? clock = null)
     {
         ILogger loggerOrNothing = logger ?? NullLogger.Instance;
-        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken, loggerOrNothing));
+        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken, loggerOrNothing, work, clock ?? TimeProvider.System));
     }
 
     // Everything in here runs on a background thread, so it only reads and reports. Nothing in
@@ -65,7 +79,9 @@ public static class LiveDataReader
         bool fastPolling,
         IProgress<LogRow> progress,
         CancellationToken cancellationToken,
-        ILogger logger)
+        ILogger logger,
+        IEcuWork? work,
+        TimeProvider clock)
     {
         // Every ECU address we need, without duplicates. (Coolant Temperature in F and in C read the same byte.)
         int[] addresses = parameters.OfType<Parameter>().SelectMany(p => p.Addresses).Distinct().ToArray();
@@ -79,6 +95,12 @@ public static class LiveDataReader
         if (fastPolling && addresses.Length > SsmPacket.MaxAddressesPerRequest)
         {
             logger.LogInformation("{Count} addresses don't fit in one request, so fast polling is off this time", addresses.Length);
+        }
+
+        WorkTurns? workTurns = null;
+        if (ecuReads is not null && work is not null)
+        {
+            workTurns = new WorkTurns(ecu!, work, ecuReads, clock, logger);
         }
 
         var stopwatch = Stopwatch.StartNew();
@@ -128,6 +150,12 @@ public static class LiveDataReader
                 }
 
                 progress.Report(new LogRow(DateTime.Now, stopwatch.Elapsed, MakeValues(parameters, byteAtAddress)));
+
+                // Not once it's been told to stop: whoever is waiting for that shouldn't wait for a turn too.
+                if (workTurns is not null && !cancellationToken.IsCancellationRequested)
+                {
+                    workTurns.DoOneIfDue();
+                }
             }
         }
         finally
@@ -204,6 +232,37 @@ public static class LiveDataReader
                 // The cable has gone, most likely. The next request clears the line anyway, so carry on.
                 logger.LogWarning("Couldn't stop fast polling: {Message}", ex.Message);
             }
+        }
+    }
+
+    /// <summary>
+    /// Gives other work its turns between rows, far enough apart to leave most of the time for the rows.
+    /// </summary>
+    private sealed class WorkTurns(IEcuConnection ecu, IEcuWork work, EcuReads ecuReads, TimeProvider clock, ILogger logger)
+    {
+        private long? _lastTurnEnded; // a timestamp from the clock; null before the first turn
+
+        public void DoOneIfDue()
+        {
+            bool tooSoon = _lastTurnEnded is not null && clock.GetElapsedTime(_lastTurnEnded.Value) < ShortestTimeBetweenTurns;
+            if (tooSoon || !work.HasWork)
+            {
+                return;
+            }
+
+            // While fast polling, the ECU is sending all the time, and would talk over the turn's
+            // answer. The next row starts it again.
+            ecuReads.StopFastPollingIfStarted();
+
+            Exception? badAnswer = EcuWorkRunner.DoOneTurn(ecu, work, logger);
+            if (badAnswer is not null)
+            {
+                // Not counted as a bad answer of the rows' own: if the ECU has gone, the next
+                // rows fail too. Give any stray bytes time to arrive, so the next request can
+                // throw them away.
+                Thread.Sleep(100);
+            }
+            _lastTurnEnded = clock.GetTimestamp();
         }
     }
 }

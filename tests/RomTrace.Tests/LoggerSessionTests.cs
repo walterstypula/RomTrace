@@ -988,6 +988,27 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task AValueThatCantBeWorkedOut_LeavesOtherWorkGettingItsTurns()
+    {
+        var ecu = new EcuThatCanStopAnswering { Failure = new FormatException("Unexpected '(' in \"((x\".") };
+        var gotATurn = new TaskCompletionSource();
+        // Nothing to do until the reader has stopped, so the turn can't be one the reader gave.
+        var work = new TestEcuWork { Wanted = false, Turn = _ => gotATurn.TrySetResult() };
+        using var session = new LoggerSession(SettingsPath, ecuWork: work);
+        session.Send += _messages.Enqueue;
+        session.OpenSimulator = _ => ecu;
+        await StartReadingAsync(session);
+        await WaitForRowsAsync(3);
+
+        ecu.Answering = false;
+        await WaitForAsync<StateMessage>(state => state.Status.StartsWith("Stopped reading, as a value"));
+        work.Wanted = true;
+
+        await gotATurn.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.NotNull(LastState().Ecu);
+    }
+
+    [Fact]
     public async Task AClosedPort_CountsAsTheEcuStoppingAnswering()
     {
         // A USB cable pulled out can show as the port being closed, not as a timeout.

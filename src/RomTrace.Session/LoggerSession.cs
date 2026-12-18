@@ -23,6 +23,11 @@ namespace RomTrace.Session;
 /// Threading: commands run one at a time (_gate), so the fields they use need no other lock.
 /// The exception is the log file: the reader's thread writes rows to it while commands switch
 /// logging on and off, so _csvLogging has a lock of its own inside it.
+///
+/// Only one thread ever uses the ECU connection. While ECU values are read, that's the reader's,
+/// which gives any other work its turns between rows. While none are, a thread of its own gives
+/// them (_turns). That one is stopped, and waited for, before ECU values start being read and
+/// before the connection is closed.
 /// </remarks>
 public sealed class LoggerSession : IDisposable
 {
@@ -50,6 +55,9 @@ public sealed class LoggerSession : IDisposable
     private CancellationTokenSource? _stopReading;  // null unless reading live values
     private Task _reader = Task.CompletedTask;     // LiveDataReader.RunAsync, while reading
     private bool _readingWithFastPolling;           // the Fast polling setting the reader is using
+    private readonly IEcuWork? _ecuWork;            // other work that needs the ECU, or null
+    private CancellationTokenSource? _stopTurns;    // null unless the work gets its turns from a thread of its own
+    private Task _turns = Task.CompletedTask;       // that thread
     private List<ILogParameter> _shownParameters = [];
     private int _rowCount;
 
@@ -66,16 +74,22 @@ public sealed class LoggerSession : IDisposable
     /// <param name="cableFinders">
     /// The kinds of cable to offer besides serial ports and the simulator. Without any, there are only those.
     /// </param>
+    /// <param name="ecuWork">
+    /// Other work that needs the ECU, given short turns on the connection whenever one is open.
+    /// Without it, the connection is only used for live values.
+    /// </param>
     public LoggerSession(
         string settingsPath,
         ILoggerFactory? loggerFactory = null,
-        IReadOnlyList<ICableFinder>? cableFinders = null)
+        IReadOnlyList<ICableFinder>? cableFinders = null,
+        IEcuWork? ecuWork = null)
     {
         _settingsPath = settingsPath;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = _loggerFactory.CreateLogger<LoggerSession>();
         _cableFinders = cableFinders ?? [];
         _csvLogging = new CsvLogging(_logger);
+        _ecuWork = ecuWork;
 
         try
         {
@@ -140,6 +154,13 @@ public sealed class LoggerSession : IDisposable
     public event Action? SettingsSaved;
 
     /// <summary>
+    /// Raised each time the simulator has been connected, before any value is read from it or any
+    /// other work gets a turn on it. Never for a real cable. Handlers must be quick: connecting
+    /// waits for them. If one throws, it's logged and connecting carries on.
+    /// </summary>
+    public event Action<SimulatedEcuConnection>? SimulatorConnected;
+
+    /// <summary>
     /// The settings in use now, for other parts of RomTrace to read, from any thread. Saving
     /// settings swaps in a whole new object, so the folders read from it are all old or all new,
     /// never a mix. (The one exception: refreshing the cable list reads showSimulator and
@@ -202,26 +223,23 @@ public sealed class LoggerSession : IDisposable
         // gets connected after it's all been disconnected below.
         bool haveGate = _gate.Wait(TimeSpan.FromSeconds(10));
 
-        // Stop the reader and wait for it. It never needs the gate, so this can't get stuck on it.
+        // Stop the reader and the other work's turns, and wait for them. They never need the gate,
+        // so this can't get stuck on it.
         _stopReading?.Cancel();
-        bool readerStopped = true;
-        try
-        {
-            readerStopped = _reader.Wait(TimeSpan.FromSeconds(5));
-        }
-        catch (AggregateException)
-        {
-            // The reader went wrong, so it has stopped. Everything below still has to run.
-        }
+        _stopTurns?.Cancel();
+        bool readerStopped = WaitUntilStopped(_reader);
+        bool turnsStopped = WaitUntilStopped(_turns);
 
         _stopReading?.Dispose();
         _stopReading = null; // so StopWhenTheReaderFailsAsync, if it's waiting, leaves it alone
+        _stopTurns?.Dispose();
+        _stopTurns = null; // the same, for DisconnectWhenTheTurnsFailAsync
 
         StopLogFile();
-        // A reader that didn't stop is stuck inside the cable's driver. Closing the connection
+        // A thread that didn't stop is stuck inside the cable's driver. Closing the connection
         // would unload the driver under it and crash RomTrace, so leave it: RomTrace is closing
         // anyway, and the system closes everything when it does.
-        if (readerStopped)
+        if (readerStopped && turnsStopped)
         {
             DisconnectEcu();
             DisconnectDevices();
@@ -237,9 +255,29 @@ public sealed class LoggerSession : IDisposable
     }
 
     /// <summary>
+    /// Waits for a thread that's been told to stop. Returns false if it still hadn't after 5 seconds.
+    /// </summary>
+    private static bool WaitUntilStopped(Task thread)
+    {
+        try
+        {
+            return thread.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            return true; // it went wrong, so it has stopped
+        }
+    }
+
+    /// <summary>
     /// For tests: the log file's handling. They swap how a log file is made for one that fails.
     /// </summary>
     internal CsvLogging CsvLogging => _csvLogging;
+
+    /// <summary>
+    /// For tests: the other work's own thread. They wait for it to fail.
+    /// </summary>
+    internal Task Turns => _turns;
 
     /// <summary>
     /// For tests: what a Simulator cable connects to, given that cable's drive. They swap it for one
@@ -336,6 +374,7 @@ public sealed class LoggerSession : IDisposable
             savedNote = await StopReadingAsync();
         }
 
+        await StopTurnsAsync();
         DisconnectEcu();
         string? readingNote = await UpdateReadingAsync(); // the devices' values may still be ticked
         _status = WithNote(WithNote("Disconnected.", savedNote), readingNote);
@@ -462,6 +501,7 @@ public sealed class LoggerSession : IDisposable
             savedNote = await StopReadingAsync();
         }
 
+        await StopTurnsAsync();
         DisconnectEcu();
         _busy = true;
         _status = $"Connecting to {cable.Name}...";
@@ -491,6 +531,10 @@ public sealed class LoggerSession : IDisposable
             UntickWhatThisEcuDoesNotHave();
             tableNote = TickTableValues();
             connected = true;
+            if (ecu is SimulatedEcuConnection connectedSimulator)
+            {
+                SaySimulatorConnected(connectedSimulator);
+            }
         }
         catch (Exception ex)
         {
@@ -514,6 +558,19 @@ public sealed class LoggerSession : IDisposable
         }
 
         _status = WithNote(WithNote(message, savedNote), readingNote);
+    }
+
+    private void SaySimulatorConnected(SimulatedEcuConnection simulator)
+    {
+        try
+        {
+            SimulatorConnected?.Invoke(simulator);
+        }
+        catch (Exception ex)
+        {
+            // The handler's own problem. The simulator is connected all the same.
+            _logger.LogError(ex, "Couldn't tell the rest of RomTrace that the simulator was connected");
+        }
     }
 
     /// <summary>
@@ -625,8 +682,12 @@ public sealed class LoggerSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// Closes the ECU connection, if there is one. Nothing may be using it any more.
+    /// </summary>
     private void DisconnectEcu()
     {
+        bool wasConnected = _ecu is not null;
         if (_ecu is not null)
         {
             try
@@ -646,6 +707,23 @@ public sealed class LoggerSession : IDisposable
         _ecu = null;
         _ecuDescription = null;
         _ecuParameters = [];
+        if (wasConnected)
+        {
+            TellTheWorkItsDisconnected();
+        }
+    }
+
+    private void TellTheWorkItsDisconnected()
+    {
+        try
+        {
+            _ecuWork?.Disconnected();
+        }
+        catch (Exception ex)
+        {
+            // Its own problem. Whatever is closing the connection still has to finish.
+            _logger.LogWarning(ex, "The work that shares the ECU connection failed when it was closed");
+        }
     }
 
     private void DisconnectDevices()
@@ -690,6 +768,30 @@ public sealed class LoggerSession : IDisposable
     /// with this on the end.
     /// </returns>
     private async Task<string?> UpdateReadingAsync()
+    {
+        // The connection was lost during a turn, and DisconnectWhenTheTurnsFailAsync is waiting for
+        // the gate to close it, then calls this again. Reading would only try it again.
+        if (_stopTurns is not null && _turns.IsFaulted)
+        {
+            return null;
+        }
+
+        // The reader takes over the turns when it reads from the ECU. They have to stop before it
+        // starts, as only one thread may use the connection.
+        if (TickedParameters().Any(parameter => parameter is Parameter))
+        {
+            await StopTurnsAsync();
+        }
+
+        string? note = await UpdateReaderAsync();
+        StartTurnsIfNeeded();
+        return note;
+    }
+
+    /// <summary>
+    /// The part of UpdateReadingAsync that's about the reader. Only it calls this.
+    /// </summary>
+    private async Task<string?> UpdateReaderAsync()
     {
         List<ILogParameter> wanted = TickedParameters();
         // Fast polling is how the ECU is asked for values, so a change of it only matters when
@@ -759,7 +861,7 @@ public sealed class LoggerSession : IDisposable
         _logger.LogInformation("Started reading {Count} parameters (fast polling {FastPolling})", parameters.Count, _readingWithFastPolling ? "on" : "off");
 
         ILogger readerLogger = _loggerFactory.CreateLogger(typeof(LiveDataReader));
-        _reader = LiveDataReader.RunAsync(_ecu, parameters, _readingWithFastPolling, new RowReporter(this), stopReading.Token, readerLogger); // reads on the thread pool
+        _reader = LiveDataReader.RunAsync(_ecu, parameters, _readingWithFastPolling, new RowReporter(this), stopReading.Token, readerLogger, _ecuWork); // reads on the thread pool
         _ = StopWhenTheReaderFailsAsync(_reader, stopReading);
         return loggingNote;
     }
@@ -844,6 +946,8 @@ public sealed class LoggerSession : IDisposable
                     string message = "Stopped reading, as a value couldn't be worked out. The connections are still open. " +
                         "Reading starts again with the next change, and stops the same way until that value is unticked.";
                     _status = WithNote(message, savedNote);
+                    // The reader gave the other work its turns until now.
+                    StartTurnsIfNeeded();
                 }
                 else
                 {
@@ -869,6 +973,94 @@ public sealed class LoggerSession : IDisposable
             // Nothing awaits this method, so an exception here would be lost, and the page would
             // still say it's reading. Tell the user instead, like RunAsync does for commands.
             SendError("Couldn't tidy up after reading stopped", ex.Message, ex);
+        }
+        finally
+        {
+            SendStateOrError();
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Starts giving the other work its turns, if there is any, an ECU is connected, and the reader
+    /// isn't the one using the connection.
+    /// </summary>
+    private void StartTurnsIfNeeded()
+    {
+        if (_ecuWork is null || _ecu is null || _stopTurns is not null || IsReadingFromTheEcu())
+        {
+            return;
+        }
+
+        var stopTurns = new CancellationTokenSource();
+        _stopTurns = stopTurns;
+        _turns = EcuWorkRunner.RunAsync(_ecu, _ecuWork, stopTurns.Token, _loggerFactory.CreateLogger(typeof(EcuWorkRunner)));
+        _ = DisconnectWhenTheTurnsFailAsync(_turns, stopTurns);
+    }
+
+    /// <summary>
+    /// Stops the other work's own thread, if it's running, and waits for it to finish. Called
+    /// while holding _gate, which is safe, as that thread never waits for the gate.
+    /// </summary>
+    private async Task StopTurnsAsync()
+    {
+        if (_stopTurns is null)
+        {
+            return;
+        }
+
+        _stopTurns.Cancel();
+        try
+        {
+            await _turns;
+        }
+        catch (Exception ex)
+        {
+            // The connection was lost just before this. Whoever stops the turns is about to close
+            // it, or to read from it, which finds out too.
+            _logger.LogWarning(ex, "The last request to the ECU had failed");
+        }
+
+        _stopTurns.Dispose();
+        _stopTurns = null;
+    }
+
+    /// <summary>
+    /// The other work's own thread only stops by itself when the connection is lost. Then this
+    /// closes it, as when the reader finds that out. Devices aren't touched: their values, and
+    /// the log file those go to, carry on.
+    /// </summary>
+    private async Task DisconnectWhenTheTurnsFailAsync(Task turns, CancellationTokenSource run)
+    {
+        Exception failure;
+        try
+        {
+            await turns;
+            return; // it was stopped on purpose
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            // While this waited for the gate, a command may have stopped these turns already.
+            if (_stopTurns == run)
+            {
+                _stopTurns.Dispose();
+                _stopTurns = null;
+                DisconnectEcu();
+                SendError("Disconnected from the ECU", failure.Message, failure);
+                string? readingNote = await UpdateReadingAsync();
+                _status = WithNote("Disconnected from the ECU, as it stopped answering. Connect again to carry on.", readingNote);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Nothing awaits this method, so an exception here would be lost.
+            SendError("Couldn't tidy up after the ECU was lost", ex.Message, ex);
         }
         finally
         {
