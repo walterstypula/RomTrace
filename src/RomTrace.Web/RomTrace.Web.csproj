@@ -3,6 +3,8 @@
   <ItemGroup>
     <!-- What an AI agent can do with the open ROM, while the user lets it. -->
     <ProjectReference Include="..\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
+    <!-- Comparing the open ROM's tables with the copies a patched ECU has. -->
+    <ProjectReference Include="..\RomTrace.LiveTuning\RomTrace.LiveTuning.csproj" />
   </ItemGroup>
 
   <ItemGroup>

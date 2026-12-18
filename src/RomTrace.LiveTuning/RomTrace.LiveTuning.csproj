@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RomTrace.LiveTuning.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Never the web server, the live session or a cable project: it only gets the connection it's
+      handed for a turn, so it works the same with any cable.
+    -->
+    <ProjectReference Include="..\RomTrace.Core\RomTrace.Core.csproj" />
+    <ProjectReference Include="..\RomTrace.PatchRecord\RomTrace.PatchRecord.csproj" />
+    <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+  </ItemGroup>
+
+</Project>

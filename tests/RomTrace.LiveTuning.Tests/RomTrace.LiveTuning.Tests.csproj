@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.LiveTuning\RomTrace.LiveTuning.csproj" />
+    <!-- For the test that runs the whole session, and to check that neither uses live tuning. -->
+    <ProjectReference Include="..\..\src\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.Session\RomTrace.Session.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The made-up logger.json, shared so there's only one of it. -->
+    <None Include="..\RomTrace.Tests\TestData\sample-logger.json" Link="TestData\sample-logger.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

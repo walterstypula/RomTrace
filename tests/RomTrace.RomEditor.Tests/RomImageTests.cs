@@ -17,6 +17,9 @@ public sealed class RomImageTests : IDisposable
     private double Cell(int index) => _rom.ReadValue(_timing.Cells!, index);
 
     [Fact]
+    public void ItsLength_IsTheFilesSize() => Assert.Equal(1024, _rom.Length);
+
+    [Fact]
     public void ANewlyOpenedRom_HasNothingChanged()
     {
         Assert.False(_rom.HasUnsavedChanges);

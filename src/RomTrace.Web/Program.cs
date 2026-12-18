@@ -12,6 +12,7 @@ using RomTrace.Definitions.Json;
 using RomTrace.Definitions.RomRaider;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Dialogs.Windows;
+using RomTrace.LiveTuning;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
@@ -55,7 +56,10 @@ Log.Information("RomTrace starting");
 using var loggerFactory = new SerilogLoggerFactory(Log.Logger);
 // The kinds of cable offered besides serial ports and the simulator.
 List<ICableFinder> cableFinders = [new J2534CableFinder()];
-var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory, cableFinders);
+// Compares the open ROM's tables with the copies a patched ECU has, reading those between the
+// rows of live values.
+var liveTuner = new LiveTuner();
+var session = new LoggerSession(AppSettings.SettingsPath, loggerFactory, cableFinders, liveTuner);
 
 // The ROM tab. It uses the definition folder in the logger's settings, as it is at the time,
 // so a change in the Settings window counts straight away. The user's own combined tables, if
@@ -139,7 +143,9 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
-_ = new AgentOnPages(agentAccess, app.Services.GetRequiredService<ClientHub>()); // before any page can connect
+// Both before any page can connect, so before a ROM can be opened: the second only hears of ROMs from then on.
+_ = new AgentOnPages(agentAccess, app.Services.GetRequiredService<ClientHub>());
+_ = new LiveOnPages(liveTuner, session, romSession, app.Services.GetRequiredService<ClientHub>());
 
 try
 {

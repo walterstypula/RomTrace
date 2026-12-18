@@ -33,6 +33,9 @@
     <!-- The ROM editor's made-up ROM, shared so there's only one of it. -->
     <Compile Include="..\RomTrace.RomEditor.Tests\TestRom.cs" Link="Shared\TestRom.cs" />
     <None Include="..\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json" Link="TestData\sample-rom-defs.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Live tuning's made-up patched ROM, and the made-up logger.json. -->
+    <Compile Include="..\RomTrace.LiveTuning.Tests\PatchedRom.cs" Link="Shared\PatchedRom.cs" />
+    <None Include="..\RomTrace.Tests\TestData\sample-logger.json" Link="TestData\sample-logger.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

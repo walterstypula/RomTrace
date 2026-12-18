@@ -164,6 +164,11 @@ public abstract class RomImage
     }
 
     /// <summary>
+    /// How many bytes the ROM has.
+    /// </summary>
+    public int Length => _current.Length;
+
+    /// <summary>
     /// A copy of the bytes now, from <paramref name="address"/>.
     /// </summary>
     public byte[] ReadBytes(int address, int count) => _current.AsSpan(address, count).ToArray();
