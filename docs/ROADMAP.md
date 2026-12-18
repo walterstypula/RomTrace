@@ -38,7 +38,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | Planned | | Building the record and marker, then step 1 |
+| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Step 1 is being built; then steps 2 and 3 |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -227,19 +227,24 @@ Web, a cable project or LiveTuning; PatchRecord uses no RomTrace project.
 - Last: the first 8 bytes of the SHA-256 of everything before.
 
 RomTrace looks for the text at every multiple of 4. The length must fit the counts and the ROM,
-and the SHA-256 must be right. Each table must be inside the ROM and the patch's RAM, after the
-marker, on a multiple of 4, and not overlap another, filling zeros included. Each changed pointer
-must hold what the record says it holds now. Otherwise the record is "damaged"; two
-records are refused too. The text, version, length and SHA-256 keep their places in every version,
-so a newer version can be told from damage. A table is matched to the definition's by its cells'
-address and length, never its name.
+and the SHA-256 must be right. Also:
+- The patch's RAM starts at 0xFF000000 or higher, as only 3 address bytes go over SSM.
+- Each table is inside the ROM, and its copy inside the patch's RAM, after the marker, on a multiple
+  of 4. No two tables overlap, in the ROM or in RAM (filling zeros included). If the ECU reaches the
+  same cells two ways, it's one table with two changed pointers.
+- Each changed pointer holds what the record says it holds now, and overlaps no table or other
+  pointer.
+- The filled ROM space holds the whole record, and no table's cells or changed pointer.
+
+Otherwise the record is "damaged"; two records are refused too. The text, version, length and SHA-256
+keep their places in every version, so a newer version can be told from damage. A table is matched to
+the definition's by its cells' address and length, never its name.
 
 *The marker* is the first 16 bytes of the patch's RAM: version (2), ROM ID (5), a zero, patch
 number (4), session number (4). The start-up routine writes it last. Two patches of the same ROM
 have different patch numbers, so the marker ties the car to the ROM as patched. The session number
-is zero at key-on. In step 2 RomTrace writes a random one, so any other
-number later means the ECU restarted or it's another car: writing stops and the tables are read
-again.
+is zero at key-on. In step 2 RomTrace writes a random one, so any other number
+later means the ECU restarted or it's another car: writing stops and the tables are read again.
 
 *The ROM editor's way in* (`RomSession.OtherCode.cs`, `RomImage.cs`). It never mentions a car.
 - `event Action<int, RomImage> RomMayHaveChanged` (step 1): raised inside `_gate` at the end of
