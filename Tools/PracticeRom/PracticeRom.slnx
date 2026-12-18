@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PracticeRom.Tests/PracticeRom.Tests.csproj" />
+  <Project Path="PracticeRom/PracticeRom.csproj" />
+</Solution>
