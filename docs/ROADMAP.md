@@ -38,7 +38,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Step 1 is being built; then steps 2 and 3 |
+| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Step 1 (read only) built 2026-12-18, not yet tried on a car or in the real app. Steps 2 and 3 not started |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -66,10 +66,6 @@ One row for each entry below, what's next first. Change the row whenever an entr
 
 ## In progress
 
-Nothing now.
-
-## Planned
-
 ### Live tuning: one table, kept the same in the ROM and on the car
 
 **The problem.** A tuner wants to change a table while the engine runs and feel or log the
@@ -79,6 +75,17 @@ live tuning needs a patch in the ROM: it makes the ECU read chosen tables from a
 RomTrace then writes that copy over SSM. RomTrace makes the patch itself. Underneath, the need is
 a short loop that can be trusted: the table on screen and the table in the car must always be
 the same, and RomTrace must never think they differ because of a bad read.
+
+**Where it is (2026-12-18).** Step 1 (read only) is built: order-of-work items 1 to 7 are done,
+with tests, QA, an audit and two reviews. Steps 2 and 3 are not started. The entry stays In
+progress until all three are done.
+- *Not checked:* anything on a real car or ECU. A real patched ECU can't exist until step 3
+  makes a patch, so step 1 has only met the Simulator and made-up ROMs.
+- *Not checked:* the finished page in the real app with the Simulator. It was tried in a browser
+  with pretend messages. To do under "Try the finished pages in the real app".
+- *Known limits to deal with in step 2:* a quick restart between two pieces of one table isn't
+  noticed until the session number is used; with every table read and no ECU values ticked, a
+  restart or another car isn't noticed at all. The README says both.
 
 This is the first feature that writes to the car, and a wrong write goes straight into a running
 engine. A shop must be certain which customer's car and ROM it is writing to, and never leave one
@@ -115,8 +122,11 @@ customer's values in another's car. Home tuners want the quick loop with the lap
 - If a table *differs*, RomTrace says so, with how many cells, and asks which to start from.
   In step 1 only "start from the car" is offered: it copies the car's values into the open table
   as one undo step. The message says that switching the car off puts its tables back to
-  what was flashed. RomTrace reads again after any failed answer, but in step 1 it can't see a
-  very quick restart, and the README says so.
+  what was flashed. RomTrace reads again after any failed answer, but in step 1 it can miss a
+  very quick restart. Once every table has been read, with no ECU values ticked, it asks the ECU
+  nothing, so it doesn't notice a restart, an unplugged cable or another car at all. The README
+  says so, and says to disconnect before moving the cable to another car, and to disconnect and
+  connect again after switching the car off and on.
 - A table the patch doesn't cover says it's ROM-only. A ROM without the patch says live tuning
   needs it.
 - A reply that fails its checksum is read once more after a short pause. A timeout, or failing
@@ -312,14 +322,14 @@ refuses every fifth block, and one that stops answering after the tenth. Before 
 patched ROM, so `Tools/PracticeRom` writes a made-up one with its definition.
 
 *Order of work.* Each is a commit, with tests that show:
-1. `PatchRecord`: what's written reads back; damaged, cut-off, doubled or newer ones are refused.
-2. `Tools/PracticeRom`: its ROM opens with its definition, and its record is found.
-3. Step 1. `RomMayHaveChanged`: raised for each kind of change, and for a failed edit put back.
-4. `IEcuWork`: rows and log file carry on, with and without fast polling; nothing ticked, or
+1. (Done) `PatchRecord`: what's written reads back; damaged, cut-off, doubled or newer ones are refused.
+2. (Done) `Tools/PracticeRom`: its ROM opens with its definition, and its record is found.
+3. (Done) Step 1. `RomMayHaveChanged`: raised for each kind of change, and for a failed edit put back.
+4. (Done) `IEcuWork`: rows and log file carry on, with and without fast polling; nothing ticked, or
    only other devices' values, works too.
-5. The Simulator's memory.
-6. `LiveTuner` reading: the states, a bad reply never a difference, another car's marker, order.
-7. Start from the car, as one undo step, and `LiveOnPages`; then the page and README.
+5. (Done) The Simulator's memory.
+6. (Done) `LiveTuner` reading: the states, a bad reply never a difference, another car's marker, order.
+7. (Done) Start from the car, as one undo step, and `LiveOnPages`; then the page and README.
 8. Step 2. `WriteBlock` on each connection: the exact bytes sent, and bad answers.
 9. `CheckChange`: a "no" leaves the ROM, undo and redo as they were.
 10. `LiveTuner` writing: only the last value sent, limits, axes, nothing outside the patch's RAM, a
@@ -358,6 +368,8 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
 7. *Is a half-written value a risk to the engine?* To find out from the ROM before step 2 is used on
    a car: which tables are read by code that can interrupt a write. If it's a risk for some, the
    patch prevents it or those tables aren't written live.
+
+## Planned
 
 ### Finish checking saving against real ROMs
 
