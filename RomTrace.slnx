@@ -32,6 +32,7 @@
     <Project Path="tests/RomTrace.LiveTuning.Tests/RomTrace.LiveTuning.Tests.csproj" />
     <Project Path="tests/RomTrace.Mcp.Tests/RomTrace.Mcp.Tests.csproj" />
     <Project Path="tests/RomTrace.PatchMaker.Sh.Tests/RomTrace.PatchMaker.Sh.Tests.csproj" />
+    <Project Path="tests/RomTrace.PatchMaker.Tests/RomTrace.PatchMaker.Tests.csproj" />
     <Project Path="tests/RomTrace.PatchRecord.Tests/RomTrace.PatchRecord.Tests.csproj" />
     <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
     <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
