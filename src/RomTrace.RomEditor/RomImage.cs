@@ -38,7 +38,7 @@ public abstract class RomImage
     // One change made. WhatChanged is what it changed, in words, or null if it wasn't said.
     // ChangedBy is who made it, or null for the user. NamesBefore has, for each edit, its bytes'
     // names in _changedBy from before it, for Undo.
-    private sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged, string? ChangedBy, IReadOnlyList<string?[]> NamesBefore);
+    internal sealed record UndoStep(IReadOnlyList<ByteEdit> Edits, string? WhatChanged, string? ChangedBy, IReadOnlyList<string?[]> NamesBefore);
 
     /// <param name="ecuKind">what kind of ECU the ROM is for, from its definition</param>
     protected RomImage(string fileName, byte[] bytes, IReadOnlyList<TableDefinition> tables, EcuKind ecuKind)
@@ -94,6 +94,18 @@ public abstract class RomImage
     /// Who makes the changes from now on, to mark the values changed with; null for the user.
     /// </summary>
     internal string? WhoIsChanging { get; set; }
+
+    /// <summary>
+    /// Asked before a change, an undo or a redo touches anything: gets the edits as they'd be made
+    /// and who makes them (null for the user), and gives the reason they may not be, or null if
+    /// they may. Null when nobody needs asking. A copy of this ROM never asks.
+    /// </summary>
+    internal Func<IReadOnlyList<ByteEdit>, string?, string?>? CheckChange { get; set; }
+
+    /// <summary>
+    /// The steps that can be redone now, the next one first, for <see cref="TakeBackTo"/>.
+    /// </summary>
+    internal IReadOnlyList<UndoStep> RedoSteps => _redo.ToArray();
 
     /// <summary>
     /// True if anything differs from the file as opened or last saved.
@@ -240,12 +252,14 @@ public abstract class RomImage
     /// what the user would say they changed, like the table's name. Kept with the step, so
     /// undoing or redoing it can say what it changed. Null if there's no name for it.
     /// </param>
+    /// <exception cref="RomEditRefusedException">the change isn't allowed, so nothing was changed</exception>
     public void Apply(IReadOnlyList<ByteEdit> edits, string? whatChanged)
     {
         if (edits.Count == 0)
         {
             return;
         }
+        ThrowIfNotAllowed(edits);
 
         var namesBefore = new List<string?[]>();
         foreach (ByteEdit edit in edits)
@@ -261,13 +275,16 @@ public abstract class RomImage
     /// Undoes the last step. Nothing happens if there's nothing to undo.
     /// </summary>
     /// <returns>What the step had changed, or null if there was nothing to undo or no name was kept.</returns>
+    /// <exception cref="RomEditRefusedException">undoing it isn't allowed, so nothing was changed</exception>
     public string? Undo()
     {
-        if (!_undo.TryPop(out UndoStep? step))
+        if (!_undo.TryPeek(out UndoStep? step))
         {
             return null;
         }
+        ThrowIfNotAllowed(EditsToUndo(step));
 
+        _undo.Pop();
         PutBack(step);
         _redo.Push(step);
         return step.WhatChanged;
@@ -275,14 +292,44 @@ public abstract class RomImage
 
     /// <summary>
     /// Undoes the last steps until only this many are left, for a change that failed after all.
-    /// They can't be redone.
+    /// Nobody is asked whether it's allowed: a failed change must never stay half made.
     /// </summary>
-    internal void TakeBackTo(int steps)
+    /// <param name="redoSteps">what could be redone before the change, which can be redone again</param>
+    internal void TakeBackTo(int steps, IReadOnlyList<UndoStep> redoSteps)
     {
         while (_undo.Count > steps)
         {
             PutBack(_undo.Pop());
         }
+
+        _redo.Clear();
+        // The last one first, so the next one to redo ends up on top.
+        for (int i = redoSteps.Count - 1; i >= 0; i--)
+        {
+            _redo.Push(redoSteps[i]);
+        }
+    }
+
+    private void ThrowIfNotAllowed(IReadOnlyList<ByteEdit> edits)
+    {
+        string? reason = CheckChange?.Invoke(edits, WhoIsChanging);
+        if (reason is not null)
+        {
+            throw new RomEditRefusedException(reason);
+        }
+    }
+
+    // The edits that undo a step, in the order they're made: the last one first, and each from
+    // what it left to what was there before it.
+    private static List<ByteEdit> EditsToUndo(UndoStep step)
+    {
+        var edits = new List<ByteEdit>();
+        for (int i = step.Edits.Count - 1; i >= 0; i--)
+        {
+            ByteEdit edit = step.Edits[i];
+            edits.Add(new ByteEdit(edit.Address, Before: edit.After, After: edit.Before));
+        }
+        return edits;
     }
 
     private string?[] NamesAt(int address, int count)
@@ -335,13 +382,16 @@ public abstract class RomImage
     /// Makes the last step undone again. Nothing happens if there's nothing to redo.
     /// </summary>
     /// <returns>What the step changed, or null if there was nothing to redo or no name was kept.</returns>
+    /// <exception cref="RomEditRefusedException">redoing it isn't allowed, so nothing was changed</exception>
     public string? Redo()
     {
-        if (!_redo.TryPop(out UndoStep? step))
+        if (!_redo.TryPeek(out UndoStep? step))
         {
             return null;
         }
+        ThrowIfNotAllowed(step.Edits);
 
+        _redo.Pop();
         foreach (ByteEdit edit in step.Edits)
         {
             Make(edit, step.ChangedBy);

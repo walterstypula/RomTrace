@@ -39,6 +39,20 @@ public sealed partial class RomSession
     public event Action<int, RomImage>? RomMayHaveChanged;
 
     /// <summary>
+    /// Asked before the open ROM is changed, and before an undo or a redo, whichever ROM is open
+    /// and whoever makes the change. It gets the edits as they'd be made (for an undo, from what's
+    /// there now to what was there before) and who makes them, null for the user. It returns null
+    /// if they may be made. Otherwise it returns why not, in a sentence for the user, and nothing
+    /// is changed. Null, the default, allows everything.
+    /// </summary>
+    /// <remarks>
+    /// It's called while the session is busy, on the thread making the change, so it must be quick
+    /// and mustn't wait for this session: that would wait for ever. It isn't asked when a change
+    /// that failed is put back, nor about the ROM being compared with.
+    /// </remarks>
+    public Func<IReadOnlyList<ByteEdit>, string?, string?>? CheckChange { get; set; }
+
+    /// <summary>
     /// Runs other code's work on the open ROM, whole, between the user's commands. A change is
     /// then shown as any other: its table comes to the front, and the new state is sent. Work that
     /// changes nothing sends nothing.
@@ -50,7 +64,10 @@ public sealed partial class RomSession
     /// Reads or changes the ROM. If it throws, whatever it had changed is taken back. It mustn't
     /// save the ROM: <see cref="SaveOpenRomAsync"/> does that.
     /// </param>
-    /// <exception cref="RomEditRefusedException">the work wasn't run, and won't be</exception>
+    /// <exception cref="RomEditRefusedException">
+    /// the work wasn't run, and won't be, or <see cref="CheckChange"/> refused one of its changes,
+    /// so all of them were taken back
+    /// </exception>
     public async Task<T> EditOpenRomAsync<T>(int romNumber, string? changedBy, TimeSpan longestWait, Func<RomToEdit, RomEdit<T>> work)
     {
         await WaitForOpenRomAsync(romNumber, longestWait);
@@ -114,6 +131,7 @@ public sealed partial class RomSession
     private T Edit<T>(RomImage rom, string? changedBy, Func<RomToEdit, RomEdit<T>> work)
     {
         int stepsBefore = rom.UndoSteps;
+        IReadOnlyList<RomImage.UndoStep> redoStepsBefore = rom.RedoSteps;
         rom.WhoIsChanging = changedBy;
         RomEdit<T> edit;
         try
@@ -122,11 +140,11 @@ public sealed partial class RomSession
         }
         catch (Exception)
         {
-            // Whoever asked is told it failed, so nothing it did may stay.
+            // Whoever asked is told it failed, so nothing it did may stay. The ROM is then just as
+            // it was, with the same to undo and redo, so there's nothing new to send.
             if (rom.UndoSteps > stepsBefore)
             {
-                rom.TakeBackTo(stepsBefore);
-                SendState(); // what could be redone before is gone
+                rom.TakeBackTo(stepsBefore, redoStepsBefore);
             }
             throw;
         }

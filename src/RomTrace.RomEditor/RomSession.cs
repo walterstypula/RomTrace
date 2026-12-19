@@ -489,6 +489,8 @@ public sealed partial class RomSession
         // be left with the new ROM.
         WorkedOutRecipes recipes = WorkOutRecipes(loaded.Rom);
 
+        // Looked up again for each change, so it doesn't matter which came first: this ROM or the check.
+        loaded.Rom.CheckChange = (edits, changedBy) => CheckChange?.Invoke(edits, changedBy);
         _rom = loaded.Rom;
         _romNumber++;
         _romPath = path;
