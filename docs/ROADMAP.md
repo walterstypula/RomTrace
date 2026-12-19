@@ -38,7 +38,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, step 3 (making the patch) built 2026-12-19. Checked only with made-up ROMs, the Simulator, the machine code on a pretend processor, and one trial on one real 32-bit ROM (patch made, then taken out, giving back the identical file; not flashed). Nothing has run on a real ECU. Left: the steps by hand, the processor check, and the list under "Before a first real flash" |
+| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, steps 3 (making the patch) and 4 (the processor check) built 2026-12-19. Checked only with made-up ROMs, the Simulator, the machine code on a pretend processor, and one trial on one real 32-bit ROM (patch made, then taken out, giving back the identical file; not flashed). Nothing has run on a real ECU. Left: the steps by hand, and the list under "Before a first real flash" |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -76,10 +76,9 @@ RomTrace then writes that copy over SSM. RomTrace makes the patch itself. Undern
 a short loop that can be trusted: the table on screen and the table in the car must always be
 the same, and RomTrace must never think they differ because of a bad read.
 
-**Where it is (2026-12-19).** Steps 1 (read only), 2 (writing, with read-back) and 3 (making the
-patch) are built: order-of-work items 1 to 18 are done, with tests, QA, an audit and reviews. The
-entry stays In progress until the user has tried it by hand and agrees, and the processor check
-(question 4) is decided.
+**Where it is (2026-12-19).** All four steps are built: 1 (read only), 2 (writing, with
+read-back), 3 (making the patch) and 4 (the processor check, question 4), with tests, audits and
+reviews. The entry stays In progress until the user has tried it all by hand and agrees.
 - *Step 3, what was checked:* tests with made-up ROMs; the patch's machine code run on a pretend
   processor; and one trial on one real 32-bit ROM, where the patch was made and then taken out,
   giving back the identical file. That ROM was not flashed.
@@ -88,6 +87,12 @@ entry stays In progress until the user has tried it by hand and agrees, and the 
   from a patch data file the user supplies (question 6). So the list of safe tables, and that
   fuel cuts, limits and knock detection are left out, is only as good as that file. The README
   says to check this by hand.
+- *Step 4, what was checked:* on the same real ROM, the check accepts a correct patch, with all 20
+  tables and with 1, in under half a second. Each copied description was compared with its original
+  too: only the address of the values differs. Then the patch was broken one bit at a time: every
+  accepted break was in bytes the two functions don't read, or gave the same result.
+- *Step 4, what it can't see:* wrong copied descriptions or pointers to them, as only the engine's own
+  program reads those. Nor timing, real interrupts, or every path through the ECU's functions.
 - *Not checked:* anything on a real car or ECU. No patch RomTrace made has been run by a real ECU
   or flashed. The steps to try by hand (README, "Check by hand" and "Trying it without a car") have
   not been done by the user.
@@ -207,6 +212,12 @@ customer's values in another's car. Home tuners want the quick loop with the lap
   until reflashed, and that it isn't proven until tried on a car.
 - It saves a new file with the checksums fixed, never over the original.
 
+*Step 4: the processor check.* (Built 2026-12-19; see "Where it is".)
+- Before a patch goes in the open ROM, RomTrace runs the start-up and block write functions of the
+  ROM without and with it, on a pretend processor. If the patched ones don't do what they should, or
+  can't be run, it makes nothing and says why.
+- The ROM can still be edited meanwhile. The window says that it's checking.
+
 **What the ROM showed.** The first ECU is one 32-bit ECU the user owns. Its ROM was read, and
 nothing has been tried on a car yet:
 - The ECU finds each of the 20 tables checked through one description of it, and one 4-byte
@@ -239,8 +250,9 @@ like `AgentOnPages`.
 | `RomTrace.LiveTuning` | step 1 | Core, RomEditor, PatchRecord | `LiveTuner`: the car's copies, the states, what to read and write next |
 | `RomTrace.PatchMaker` | step 3 | RomEditor, PatchRecord | Makes a list of `ByteEdit`s; has the interface for a processor |
 | `RomTrace.PatchMaker.Sh` | step 3 | PatchMaker | The 32-bit processor's start-up routine and table descriptions |
+| `RomTrace.PatchMaker.ShRunner` | step 4 | PatchMaker | Runs the 32-bit processor's code, to check a patch |
 
-Tests check the compiled references: RomEditor, Core, Session and AgentRom use none of these four;
+Tests check the compiled references: RomEditor, Core, Session and AgentRom use none of these five;
 LiveTuning never uses Session, Web, a cable project or PatchMaker; PatchMaker never uses Session,
 Web, a cable project or LiveTuning; PatchRecord uses no RomTrace project.
 
@@ -427,6 +439,45 @@ flashed; Core never hears of a patch. Step 2 adds two choices to the Cable list:
 refuses every fifth block, and one that stops answering after the tenth. Before step 3 there's no
 patched ROM, so `Tools/PracticeRom` writes a made-up one with its definition.
 
+*The processor check* (step 4). No new message, setting or file format.
+- *Projects.* `PatchMaker` gets `IRomRunner`, and a `PatchRunCheck` that does the comparing and knows no
+  processor. The new `RomTrace.PatchMaker.ShRunner` uses only PatchMaker and runs SH-2E code. It and
+  `PatchMaker.Sh` never use each other (a test checks), so a mistake in one isn't repeated in the other.
+  Web gives `RomPatcher` both lists. With no runner for the processor, the patch is refused.
+- *`IRomRunner`:* `Processor` (its name), `RamStart`, `RamLength` and `Run(rom, function, ram, seed,
+  mostSteps)`. The seed sets the registers a function is given. The result: `Problem` (null if it came back
+  properly, with the stack and the registers a function must keep as they were), `UsedCallersStack`, `Ram`,
+  `Answer` (null if left as it was), `InterruptLevel` at the end, `OtherRegisters` (GBR and VBR, compared
+  too), and `Writes` in order (address, size, value, interrupts held off or not). Writes to the stack
+  aren't in it.
+- *The runner* is the tests' `PretendSh2e`, moved there and given the other SH-2 integer instructions, so
+  there's only one. An unknown instruction, unaligned read, write to ROM or address with nothing there
+  ends the run with a `Problem`. The stack is in made-up memory of its own. A chip register reads back
+  what was last written, 0 before that.
+- *The DMA unit* does only the one transfer seen: low 16 control bits 0x0129, 4 bytes at a time from one
+  place to RAM going up. Any other ends the run. Its layout isn't confirmed by a manual, so a code
+  comment says so, and no check depends on how much it cleared.
+- *Start-up,* once for each ROM, from the same junk RAM. Both come back, at the same interrupt level. RAM
+  is the same outside the patch's own, and so are the writes to chip registers. Each table in RAM equals
+  the ROM's, the marker is right, and all of it is written after the last write to a table.
+- *Block write,* in pairs from the same RAM and registers. Where the original comes back, the patched one
+  must too, with the same RAM, chip register writes, interrupt level and answer (if the original gave
+  one), and every RAM write with interrupts held off (a mask of at least 14). Where the original goes
+  wrong, that RAM is skipped. Some fills are all random; in others most bytes are 0 to 15.
+- *Enough runs.* A pair is useful if the original came back and wrote to RAM. Stop at 500 useful pairs, or
+  4,000 in all; fewer than 50 useful is refused. Try these numbers on the real ROM first. Seeds are fixed,
+  so a result repeats. The patched run gets twice the steps, as the patch adds some.
+- *Threads.* 4,000 pairs took about 3 seconds, too long to hold the open ROM. So `MakeAsync` makes and
+  checks the patch from its copy, then takes the ROM and applies it only if the bytes are still the
+  same. Otherwise it's refused: "The ROM was changed while the patch was being checked. Try again."
+- *Made-up ROMs.* The practice ROM and `MadeUpRom` have only the first bytes of a block write function.
+  Both get a short whole one that writes to RAM outside the free RAM. A practice ROM made before this
+  is refused: the README says to make it again.
+- *The caller's stack.* The patch puts 8 bytes on the stack before the rest of the block write function
+  runs. A function that reads or writes its caller's stack would go wrong, so it's refused.
+- *What it can't show:* timing, real interrupts, the engine's own use of the tables, or a wrong data file
+  that fits the ROM. The checks by hand stay.
+
 *Order of work.* Each is a commit, with tests that show:
 1. (Done) `PatchRecord`: what's written reads back; damaged, cut-off, doubled or newer ones are refused.
 2. (Done) `Tools/PracticeRom`: its ROM opens with its definition, and its record is found.
@@ -452,9 +503,18 @@ patched ROM, so `Tools/PracticeRom` writes a made-up one with its definition.
 17. (Done) The page.
 18. (Done) `Tools/PracticeRom` also writes a data file, and puts what it needs in the ROM, so a patch can
     be taken out and made again with the Simulator.
+19. (Done) Step 4. `PatchMaker.ShRunner`: each instruction against results worked out by hand, every reason to end
+    a run, and the DMA transfer. The tests that ran `PretendSh2e` use it.
+20. (Done) The made-up ROMs' whole block write function, in `MadeUpRom` and `Tools/PracticeRom`.
+21. (Done) `PatchRunCheck`, in `RomPatcher.Make`. An `IPatchProcessor` that breaks one thing at a time is refused
+    each time, with the right message: marker first, a byte not copied, the ECU's function not called, a
+    write outside the patch's RAM, a register not kept, interrupts not held off or not put back, the
+    answer lost. A fake runner shows too few useful runs, and an original that can't be run.
+22. (Done) `MakeAsync` checking outside the open ROM: an edit isn't held up, and one made meanwhile refuses the
+    patch and is kept. Then the window's waiting text and the README.
 
-The auditor has checked step 3. Still before any flash: the processor check (question 4) and the
-list under "Before a first real flash".
+The auditor has checked steps 3 and 4. Still before any flash: the list under "Before a first real
+flash".
 
 **Before a first real flash.** None of this is done:
 - A copy of the ROM the car has now, kept safe.
@@ -462,9 +522,9 @@ list under "Before a first real flash".
 - The free RAM logged on the unpatched car, in all kinds of driving, to see it stays unused.
 - The checks by hand in the README.
 
-**Follow-up: the AI agent's change list.** The list of changes written when an AI agent saves the
-open ROM covers only tables and switches. It doesn't mention a patch made or taken out in that
-ROM, so a tuner reading it wouldn't see one. It should say so.
+**Follow-up: the AI agent's change list.** (Done.) The list of changes written when an AI agent saves
+the open ROM now also says how many bytes changed outside the tables and switches, so a patch made or
+taken out shows there.
 
 **Order.** The record and marker are designed first, since every step uses them. Then steps 1
 and 2 are built and tried on the Simulator, and step 3 last, most slowly. Steps 1 and 2 can only
@@ -472,8 +532,6 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
 
 **Left out.**
 - Flashing the ROM to the car (question 1).
-- A pretend version of the ECU's processor that runs the start-up routine to check it before
-  saving (question 4).
 - Extra patch features, such as switching between maps.
 - Anything new for following the car or the heat map. They work on the open table as now.
 - Changing which tables are live without flashing again.
@@ -489,7 +547,7 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
    sure way to flash the old ROM back if the car won't start, tried beforehand.
 4. *Is the processor check worth building?* Taken as yes, as its own step after step 3, unless
    the user says otherwise. It's a fair amount of work, but it's the best check before anything is
-   flashed.
+   flashed. Built as step 4.
 5. *May an AI agent's changes reach the car?* Taken as no: agents can't change a live table while
    writing is on, and the README goes on promising they can't reach the car.
 6. *Where does what's known about the first ECU live (step 3)?* Settled: it's real data, so never in
