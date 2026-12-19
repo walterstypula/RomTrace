@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RomTrace.PatchMaker.Sh.Tests" />
+    <InternalsVisibleTo Include="RomTrace.PatchMaker.ShRunner.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Never the project that makes the machine code for this processor: what's here checks that
+      code, so a mistake in one mustn't be able to hide in the other.
+    -->
+    <ProjectReference Include="..\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
+  </ItemGroup>
+
+</Project>
