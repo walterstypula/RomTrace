@@ -108,9 +108,40 @@ public static class ChangeList
     }
 
     /// <summary>
-    /// Each changed switch in words, like "Sample Switch: switch changed, now off".
+    /// How many bytes outside every table and switch differ from the ROM as it was opened or last saved.
+    /// No table shows those, so they're only counted.
     /// </summary>
-    public static List<string> DescribeSwitchesChanged(RomImage rom)
+    public static int BytesChangedElsewhere(RomImage rom)
+    {
+        var isInATable = new bool[rom.Length];
+        foreach (TableDefinition table in rom.Tables)
+        {
+            foreach (TablePart part in TablePart.Of(table))
+            {
+                isInATable.AsSpan(part.Values.Address, part.Values.ByteCount).Fill(true);
+            }
+            if (table.Kind == TableKind.Switch)
+            {
+                isInATable.AsSpan(table.SwitchAddress, table.SwitchSize).Fill(true);
+            }
+        }
+
+        int changed = 0;
+        for (int address = 0; address < rom.Length; address++)
+        {
+            if (!isInATable[address] && rom.IsChanged(address, 1))
+            {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// What changed that isn't a table's value, a sentence each, like "Sample Switch: switch changed, now
+    /// off". All the bytes changed outside every table and switch are one sentence.
+    /// </summary>
+    public static List<string> DescribeOtherChanges(RomImage rom)
     {
         var texts = new List<string>();
         foreach (TableDefinition table in SwitchesChanged(rom))
@@ -118,6 +149,12 @@ public static class ChangeList
             // Another table in some of the same bytes can leave a switch in no state at all.
             string state = rom.SwitchState(table) ?? "in none of the states its definition gives";
             texts.Add($"{table.Name}: switch changed, now {state}");
+        }
+        int elsewhere = BytesChangedElsewhere(rom);
+        if (elsewhere > 0)
+        {
+            string bytes = elsewhere == 1 ? "1 byte" : $"{elsewhere} bytes";
+            texts.Add($"Outside the tables and switches: {bytes} changed");
         }
         return texts;
     }
@@ -139,11 +176,11 @@ public static class ChangeList
     /// on with the ROM, and a folder's name can be a customer's.
     /// </summary>
     /// <param name="changes">the changed values, found before the ROM was saved</param>
-    /// <param name="switchesChanged">the changed switches in words, found then too</param>
+    /// <param name="otherChanges">what else changed in words, found then too</param>
     /// <param name="savedPath">the new ROM</param>
     /// <param name="checksums">what was done about its checksums</param>
     /// <param name="warnings">what else the user must know</param>
-    public static string ToText(RomDraft draft, IReadOnlyList<ChangedValue> changes, IReadOnlyList<string> switchesChanged,
+    public static string ToText(RomDraft draft, IReadOnlyList<ChangedValue> changes, IReadOnlyList<string> otherChanges,
         string savedPath, string checksums, IReadOnlyList<string> warnings)
     {
         var text = new StringBuilder();
@@ -168,7 +205,7 @@ public static class ChangeList
         text.AppendLine("axis or cells, and a change to those is listed under each of them.");
 
         AddChanges(text, changes);
-        AddSwitches(text, switchesChanged);
+        AddOtherChanges(text, otherChanges);
         return text.ToString();
     }
 
@@ -189,14 +226,14 @@ public static class ChangeList
         }
     }
 
-    private static void AddSwitches(StringBuilder text, IReadOnlyList<string> switchesChanged)
+    private static void AddOtherChanges(StringBuilder text, IReadOnlyList<string> otherChanges)
     {
-        if (switchesChanged.Count == 0)
+        if (otherChanges.Count == 0)
         {
             return;
         }
         text.AppendLine();
-        foreach (string change in switchesChanged)
+        foreach (string change in otherChanges)
         {
             text.AppendLine(OneLine(change));
         }

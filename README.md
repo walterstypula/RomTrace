@@ -695,7 +695,9 @@ talks to RomTrace only through this program.
   checksum table in the same bytes, or turn a value into something that isn't a number.
 - Save a changed ROM, only if you start it with `--allow-save`. It's always a new file beside the
   original, with the checksums fixed as **Save as...** does, and a text file listing every
-  change (`<name>.changes.txt`). A ROM whose checksums were wrong when it was opened isn't saved.
+  change (`<name>.changes.txt`). Bytes changed outside the tables and switches are only counted
+  there, and together count as one change. A ROM whose checksums were wrong when it was opened
+  isn't saved.
 
 Agent apps can't take very long answers, so the agent gets big tables, logs and lists of changes
 a part at a time.

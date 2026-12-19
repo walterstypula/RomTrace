@@ -11,9 +11,9 @@ namespace RomTrace.AgentRom;
 /// <param name="RomPath">the new ROM's full path</param>
 /// <param name="ListPath">the full path of the list of changes beside it</param>
 /// <param name="Changes">the values that differ</param>
-/// <param name="SwitchesChanged">the switches that differ, each in words</param>
-/// <param name="ChangesInRom">how many values and switches differ, each counted once</param>
-public sealed record PlannedSave(RomDraft Draft, string RomPath, string ListPath, List<ChangedValue> Changes, List<string> SwitchesChanged,
+/// <param name="OtherChanges">what else differs, each in words</param>
+/// <param name="ChangesInRom">how many values and switches differ, each counted once, and one more if anything else does</param>
+public sealed record PlannedSave(RomDraft Draft, string RomPath, string ListPath, List<ChangedValue> Changes, List<string> OtherChanges,
     int ChangesInRom, List<string> Warnings);
 
 /// <summary>
@@ -46,7 +46,7 @@ public static class RomSaver
         ThrowIfTaken(romPath);
         ThrowIfTaken(listPath);
 
-        return new PlannedSave(draft, romPath, listPath, ChangeList.Of(draft.Rom), ChangeList.DescribeSwitchesChanged(draft.Rom),
+        return new PlannedSave(draft, romPath, listPath, ChangeList.Of(draft.Rom), ChangeList.DescribeOtherChanges(draft.Rom),
             draft.CountChanges(), Warnings(draft));
     }
 
@@ -67,8 +67,8 @@ public static class RomSaver
         {
             answer["warnings"] = Answer.TextArray(plan.Warnings);
         }
-        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.SwitchesChanged, plan.RomPath, checksums, plan.Warnings);
-        WriteChangeList(answer, plan.ListPath, list, TableChanger.DescribeChanges(plan.Changes, plan.SwitchesChanged));
+        string list = ChangeList.ToText(plan.Draft, plan.Changes, plan.OtherChanges, plan.RomPath, checksums, plan.Warnings);
+        WriteChangeList(answer, plan.ListPath, list, TableChanger.DescribeChanges(plan.Changes, plan.OtherChanges));
         if (plan.Draft.IsOpenInRomTrace)
         {
             answer["note"] = "The new file is now the ROM open in RomTrace, and undo starts again from there.";

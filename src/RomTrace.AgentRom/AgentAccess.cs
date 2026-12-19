@@ -225,8 +225,8 @@ public sealed class AgentAccess
         // It always goes in the ROM's own folder, which the user chose by opening it and letting
         // the agent work on it, so there's no list of folders to check it against.
         PlannedSave plan = RomSaver.Plan(draft, arguments, checkPath: path => path);
-        // The agent can't change a switch, so a changed one is always the user's.
-        if (plan.SwitchesChanged.Count > 0 || plan.Changes.Any(change => change.ChangedBy is null))
+        // The agent can only change tables' values, so anything else that changed is the user's doing.
+        if (plan.OtherChanges.Count > 0 || plan.Changes.Any(change => change.ChangedBy is null))
         {
             plan.Warnings.Add("Some of the changes are the user's own, not the agent's.");
         }

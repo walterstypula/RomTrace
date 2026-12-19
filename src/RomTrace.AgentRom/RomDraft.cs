@@ -41,7 +41,7 @@ public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, i
     /// <summary>
     /// How many of the ROM's values and switches differ from the ROM as opened or last saved. Where
     /// tables with values of different sizes overlap, or a switch and a table do, one change can be
-    /// counted more than once.
+    /// counted more than once. All that changed outside the tables and switches counts as one.
     /// </summary>
     public int CountChanges()
     {
@@ -64,6 +64,8 @@ public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, i
         {
             changed.Add(table.SwitchAddress);
         }
-        return changed.Count;
+        // How many of those bytes belong together isn't known, so they count as one change.
+        int elsewhere = ChangeList.BytesChangedElsewhere(Rom) > 0 ? 1 : 0;
+        return changed.Count + elsewhere;
     }
 }

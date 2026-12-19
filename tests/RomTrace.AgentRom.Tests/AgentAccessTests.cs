@@ -424,6 +424,31 @@ public sealed class AgentAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task AChangeOutsideTheTables_IsListedAndCountedOnce_AndCanBeSavedOnItsOwn()
+    {
+        const string BytesChanged = "Outside the tables and switches: 2 bytes changed";
+        int number = await OpenRomForAgentAsync();
+        await _session.EditOpenRomAsync(LastState.RomNumber, changedBy: null, LongWait, open =>
+        {
+            // The last two bytes, which no table or switch uses.
+            int address = open.Rom.Length - 2;
+            byte[] before = open.Rom.ReadBytes(address, 2);
+            byte[] after = before.Select(value => (byte)(value ^ 0xFF)).ToArray();
+            open.Rom.Apply([new ByteEdit(address, before, after)], "live tuning patch");
+            return new RomEdit<bool>(true, Status: "Changed.");
+        });
+
+        JsonObject changes = await AgentListsChangesAsync(number);
+        JsonObject answer = await AgentSavesAsync(number, "saved.bin");
+
+        Assert.Equal(1, (int)changes["changesInRom"]!);
+        Assert.Equal(BytesChanged, (string?)Assert.Single(changes["changes"]!.AsArray()));
+        Assert.Equal(1, (int)answer["changesInRom"]!);
+        Assert.Equal(UsersOwnWarning, (string?)Assert.Single(answer["warnings"]!.AsArray()));
+        Assert.Contains(BytesChanged, File.ReadAllLines(PathOf("saved.changes.txt")));
+    }
+
+    [Fact]
     public async Task AChangedSwitch_InNoneOfItsStates_IsSaidToBe()
     {
         // Sample Row's first two cells are now the switch's two bytes.

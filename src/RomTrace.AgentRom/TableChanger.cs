@@ -212,23 +212,23 @@ public static class TableChanger
 
         JsonObject answer = RomAnswer.AboutRom(draft);
         answer["changesInRom"] = draft.CountChanges();
-        answer["note"] = "Tables can share an axis or cells. A change to those is listed under each of them. changesInRom counts it once, or more than once where the tables store values of different sizes.";
-        List<JsonNode?> changes = DescribeChanges(ChangeList.Of(draft.Rom), ChangeList.DescribeSwitchesChanged(draft.Rom));
+        answer["note"] = "Tables can share an axis or cells. A change to those is listed under each of them. changesInRom counts it once, or more than once where the tables store values of different sizes. All the bytes changed outside the tables and switches are listed as one change.";
+        List<JsonNode?> changes = DescribeChanges(ChangeList.Of(draft.Rom), ChangeList.DescribeOtherChanges(draft.Rom));
         Answer.AddPage(answer, "changes", changes, from, ChangesAtOnce, change => change);
         return answer;
     }
 
     /// <summary>
-    /// Every change, for an answer: the values first, then the switches, which are a sentence each.
+    /// Every change, for an answer: the values first, then what else changed, a sentence each.
     /// </summary>
-    internal static List<JsonNode?> DescribeChanges(List<ChangedValue> values, List<string> switchesChanged)
+    internal static List<JsonNode?> DescribeChanges(List<ChangedValue> values, List<string> otherChanges)
     {
         var changes = new List<JsonNode?>();
         foreach (ChangedValue value in values)
         {
             changes.Add(DescribeChange(value));
         }
-        foreach (string change in switchesChanged)
+        foreach (string change in otherChanges)
         {
             changes.Add(JsonValue.Create(change));
         }
