@@ -1,3 +1,4 @@
+using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
 namespace RomTrace.LiveTuning;
@@ -28,6 +29,27 @@ internal static class LiveRules
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Why these edits may not be made while changes go to the car: the patch in the open ROM has
+    /// to stay the one the car has. Undoing or redoing making a patch is refused this way too.
+    /// </summary>
+    public static string? WhyNotChangePatch(RomPatch? patch, IReadOnlyList<ByteEdit> edits)
+    {
+        if (patch is null)
+        {
+            return null;
+        }
+
+        bool isTouched = TableAxes.Touches(edits, (int)patch.RomSpace.Start, (int)patch.RomSpace.Length);
+        foreach (ChangedPointer pointer in patch.Pointers)
+        {
+            isTouched = isTouched || TableAxes.Touches(edits, (int)pointer.Address, 4);
+        }
+        return isTouched
+            ? "The patch in this ROM can't be changed while changes go to the car. Stop sending changes to the car first."
+            : null;
     }
 
     /// <summary>

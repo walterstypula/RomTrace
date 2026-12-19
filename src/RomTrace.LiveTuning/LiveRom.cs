@@ -43,7 +43,7 @@ internal sealed class LiveRom
     public IReadOnlyList<LiveTable> Tables { get; }
 
     /// <summary>
-    /// What's in the memory of a car flashed with it, as it was opened. Never changed.
+    /// What's in the memory of a car flashed with it, as it was when this was made. Never changed.
     /// </summary>
     public IReadOnlyList<MemoryBytes> MemoryAtKeyOn { get; }
 
@@ -56,6 +56,20 @@ internal sealed class LiveRom
         }
         List<LiveTable> tables = TablesCoveredBy(found.Patch, rom, clock);
         return new LiveRom(number, found, tables, EcuMemory.AtKeyOn(found.Patch, rom, tables));
+    }
+
+    /// <summary>
+    /// Whether the patch in the ROM is still the one found when this was made. A patch can be put
+    /// in the open ROM, taken out, or changed, also by undo and redo.
+    /// </summary>
+    public bool HasSamePatchAs(RomImage rom)
+    {
+        FoundPatchRecord now = PatchRecordFinder.Find(rom.ReadBytes(0, rom.Length));
+        return now.Status == Found?.Status
+            && now.Address == Found.Address
+            && now.Problem == Found.Problem
+            && now.Patch?.RomId == Patch?.RomId
+            && now.Patch?.PatchNumber == Patch?.PatchNumber;
     }
 
     /// <exception cref="InvalidOperationException">the command isn't about this ROM; the message is for the user</exception>

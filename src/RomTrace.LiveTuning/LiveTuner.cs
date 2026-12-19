@@ -98,25 +98,35 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
-            if (romNumber == _rom.Number)
+            if (romNumber != _rom.Number)
+            {
+                StartAgain(romNumber, rom, "Writing was turned off, as another ROM was opened.");
+            }
+            else if (!_rom.HasSamePatchAs(rom))
+            {
+                StartAgain(romNumber, rom, "Writing was turned off, as the patch in the open ROM was changed.");
+            }
+            else
             {
                 foreach (LiveTable table in _rom.Tables)
                 {
                     table.LookAtRom(rom);
                 }
             }
-            else
-            {
-                _writing.ClearText(); // why it was turned off before was about the old ROM
-                StopWriting("Writing was turned off, as another ROM was opened.");
-                _rom = LiveRom.Look(romNumber, rom, _clock);
-                _timesForgotten++; // the old ROM's tables are gone, with what was read for them
-                _marker.Forget();
-            }
             _changeOnItsWay = false;
             JoinTables();
         }
         Changed?.Invoke();
+    }
+
+    // Forgets everything about the ROM and the patch there was, and looks at what's open now.
+    private void StartAgain(int romNumber, RomImage rom, string whyWritingStops)
+    {
+        _writing.ClearText(); // why it was turned off before was about the old ROM or patch
+        StopWriting(whyWritingStops);
+        _rom = LiveRom.Look(romNumber, rom, _clock);
+        _timesForgotten++; // the old tables are gone, with what was read for them
+        _marker.Forget();
     }
 
     /// <summary>
@@ -130,7 +140,7 @@ public sealed class LiveTuner : IEcuWork
         {
             if (_writing.IsOn)
             {
-                return LiveRules.WhyNotChange(_rom.Tables, edits, changedBy);
+                return LiveRules.WhyNotChangePatch(_rom.Patch, edits) ?? LiveRules.WhyNotChange(_rom.Tables, edits, changedBy);
             }
             _changeOnItsWay = true;
             return null;
