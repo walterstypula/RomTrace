@@ -1,5 +1,6 @@
-// The mark on a table that differs from the car's copy. It's a sign and not just a colour, and
-// doesn't look like the dots for unsaved changes and for differing from another ROM.
+// The mark on a table that differs from the car's copy, also while a change is on its way. It's a
+// sign and not just a colour, and doesn't look like the dots for unsaved changes and for differing
+// from another ROM.
 
 // Makes one, hidden until the table is found to differ. meaning is what it says to the mouse and
 // to a screen reader.

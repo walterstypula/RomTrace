@@ -11,7 +11,8 @@
 //   { type: "romState", ... }, { type: "romTable", ... } and { type: "romTrace", ... }  the ROM
 //       tab; see rom.js, romTabs.js, romTable.js and romTrace.js.
 //   { type: "agentState", ... }  whether an AI agent may work on the ROM; see agentSwitch.js.
-//   { type: "liveState", ... }  how the ROM's tables compare with a patched car's; see romLive.js.
+//   { type: "liveState", ... }  how the ROM's tables compare with a patched car's, and whether
+//       changes go to it; see romLive.js and romLiveWriting.js.
 //   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
 //       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -34,7 +35,7 @@ import { showCombinedCheck, showCombinedDone, builderLostTouch, setUpCombinedBui
 import { showTrace, showKnocks, setUpTrace } from "./romTrace.js";
 import { drawWhenNotTyping, forgetWaiting, setUpWaitForTyping } from "./waitForTyping.js";
 import { renderAgentState, showAgentSwitchFor, agentLostTouch, setUpAgentSwitch } from "./agentSwitch.js";
-import { renderLiveState, showLiveTuningFor, liveLostTouch } from "./romLive.js";
+import { renderLiveState, showLiveTuningFor, liveLostTouch, setUpLiveTuning } from "./romLive.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
@@ -249,6 +250,7 @@ setUpTableSwitcher();
 setUpRomGrid();
 setUpWaitForTyping(drawRomMessage);
 setUpAgentSwitch();
+setUpLiveTuning();
 setUpCombinedBuilder();
 setUpTrace();
 setUpReplay();

@@ -162,9 +162,19 @@ function makeTabs() {
   }
 }
 
-// For when the last tab is closed, which would otherwise drop the keyboard's place to the start of
-// the page. It goes to the side bar, to open the next table from: to the tab picked there, or if
-// the side bar is folded away, to the button that brings it back.
+// For when a button the keyboard was on is taken away.
+export function focusFrontTab() {
+  const front = tabOf(frontTable);
+  if (front === null) {
+    focusSideBar();
+  } else {
+    front.tabButton.focus();
+  }
+}
+
+// For when there's no tab to go to, like after the last one is closed, which would otherwise drop
+// the keyboard's place to the start of the page. It goes to the side bar, to open the next table
+// from: to the tab picked there, or if the side bar is folded away, to the button that brings it back.
 function focusSideBar() {
   const pickedSideTab = document.querySelector('[data-side-choice][aria-selected="true"]');
   pickedSideTab.focus();

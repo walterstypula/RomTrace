@@ -50,6 +50,10 @@ battery and gear follow the drive, each in its own units; anything else just dri
 down. The simulator is there in a Debug build; in a Release build, turn it on with
 `"showSimulator": true` in [settings.json](#settings).
 
+Two more Simulators drive around town too, but go wrong when something is written to them:
+**refuses every fifth write**, and **stops answering at the tenth write** (connect again to start
+it afresh). They're for trying [live tuning](#live-tuning), the only thing that writes to the car.
+
 1. Click the connection button on the left (it says **Not connected**), pick your cable and
    click **Connect**. The button's dot then fills in, on every page, and its panel shows the ECU's ID.
 2. Click **Parameters** to open the list, and tick the ones you want. Their values update live
@@ -152,7 +156,8 @@ They're JSON files in `.romtrace/profiles` in your home folder, one per profile,
 ## ROM editor
 
 The **ROM** button on the left opens a ROM file, changes its tables, and saves it as a new
-file. It doesn't flash the car. Live values keep coming in while it's showing.
+file. It doesn't flash the car. Only [live tuning](#live-tuning) sends changes to the car, once you turn
+it on. Live values keep coming in while it's showing.
 
 Beside the table is a side bar with four tabs: **Tables**, **Compare**, **Replay** and **ROM**.
 A dot on Compare or Replay says it's running. The arrow at the top folds the whole bar away to
@@ -442,8 +447,11 @@ Opening another ROM or quitting asks first if there are changes that aren't save
 
 ### Live tuning
 
-Live tuning is for changing a table while the engine runs. It's only partly built: for now RomTrace
-**reads** the car's tables and compares them with the open ROM's. **Nothing is written to the car.**
+Live tuning is for changing a table while the engine runs. RomTrace reads the car's tables, compares
+them with the open ROM's, and, once you turn it on, sends your changes to the car as you make them.
+
+**It has never been tried on a real car**, only on the Simulator. See
+[what isn't proven yet](#what-isnt-proven-yet).
 
 It needs a patched ROM, flashed to the car and open in RomTrace. The patch makes the ECU use copies
 of some tables in its RAM. RomTrace can't make that patch yet, so for now this can only be tried with
@@ -453,28 +461,74 @@ With a patched ROM open and its car connected, RomTrace reads each table the pat
 above the table says how it compares:
 
 - **In step**: the same in the car and in the ROM.
-- **Differs**: not the same, with how many cells. The table also gets a **≠ car** mark in the list and
-  on its tab.
+- **Differs**: not the same, with how many cells.
+- **Not in the car yet**: you changed it, and the car doesn't have all of the changes. The line says why.
 - **Not checked**: not read yet, or the car gave no good answer. The line says which.
 - **Only in the ROM**: the patch doesn't cover this table.
 
-A combined table shows how its base table compares.
+A table that differs, or has changes that aren't in the car yet, has a **≠ car** mark in the list and on
+its tab. A combined table shows how its base table compares.
 
-When a table differs, **Start from the car** copies the car's values into the open ROM, as one step to
-undo. Sending the ROM's table to the car comes later. Switching the car off puts its tables back to
-what was flashed.
+When a table differs, you pick which values to start from:
 
-Each table is read once, then kept. It's read again after a lost connection, or when you click
-**Read again**. RomTrace can miss a very quick restart of the ECU. And once every table has been read,
-with no ECU values ticked, it asks the ECU nothing, so it doesn't notice a restart, an unplugged cable
-or another car at all. So disconnect and connect again after switching the car off and on, and
-disconnect before moving the cable to another car.
+- **Start from the car** copies the car's values into the open ROM, as one step to undo.
+- **Start from this table** sends the ROM's values to the car. It first says how many cells in the car
+  will change. Values past the table's limits aren't sent, and don't count. It's only there while changes
+  go to the car, and only if at least one cell can be sent.
 
-Tables are read in small pieces between the rows of live values. Each piece leaves a gap of up to
-about 1.2 seconds in the rows, and in the log file. While a log file is being written, only the table
-on screen is read.
+#### Sending changes to the car
 
-To try it without a car:
+Click **Send changes to the car**, above the table. It asks first, with the ROM's ID, as this writes
+to the running engine. While it's on, a line at the top of the ROM page says so, whichever table is open.
+
+- Changes to a patched table go to the car as you make them, undo and redo too. Quick changes are
+  gathered for a moment and sent together.
+- A table that already differed isn't sent until you pick which values to start from.
+- A change counts only once the car has read it back. Until then the table isn't **In step**.
+- A change the car refuses is put back in the table, and the line under the table says so. If you bring
+  the same value back, with undo say, it's sent once more. If it's refused again, it stays in the table,
+  which then says **Differs**, and it isn't sent again until you change that cell.
+- A value past the table's limits isn't sent, even with **Ignore the definition's min and max** on. It
+  stays in the ROM, and the line says how many cells weren't sent.
+- The axes of a patched table can't be changed meanwhile, as the car goes on using its own. A table
+  whose axes in the car aren't the ROM's isn't sent at all.
+- An AI agent can't change a patched table meanwhile. But a change it made before does go to the car if
+  you undo or redo back to it.
+- The ROM file isn't changed. To keep your changes, save the ROM with **Save as...** as usual.
+
+**Stop sending**, on the line at the top, turns it off at once, also while it's still being turned on. A
+change that's already on its way can still reach the car.
+
+It also goes off by itself when the car is disconnected, the car is restarted, another ROM is opened, or
+any RomTrace page is closed or reloaded. The line then says why. What the car has already stays in it
+until it's switched off: that puts its tables back to what was flashed.
+
+#### When tables are read
+
+Each table is read once, then kept. It's read again after a lost connection, when you turn on sending
+changes to the car, or when you click **Read again**. RomTrace can miss a very quick restart of the ECU.
+And once every table has been read, with no ECU values ticked and changes not going to the car, it asks
+the ECU nothing, so it doesn't notice a restart, an unplugged cable or another car at all. So disconnect
+and connect again after switching the car off and on, and disconnect before moving the cable to another
+car.
+
+While changes go to the car, RomTrace checks that it's still the same car, and not restarted, before
+everything it sends, and about every 10 seconds (every 30 while a log file is being written).
+
+Tables are read and changes sent in small pieces between the rows of live values. Each piece leaves a
+gap of up to about 1.2 seconds in the rows, and in the log file. While a log file is being written, only
+the table on screen and the ones you change are read.
+
+#### What isn't proven yet
+
+- None of this has been tried on a real car or ECU.
+- RomTrace can't make the patch yet, so there's no patched ROM for a real car.
+- A value of 2 or 4 bytes may be written one byte at a time, so the engine could use a half-written one
+  for a moment. Whether that matters isn't known.
+- The ECU answers a write with the bytes it has written. Whether a real one truly reads them back from its
+  memory, or just repeats what it was sent, isn't known.
+
+#### Trying it without a car
 
 1. Make a practice ROM and its definition with the PracticeRom tool
    ([Tools/PracticeRom/README.md](Tools/PracticeRom/README.md)). Never flash it to a car.
@@ -482,8 +536,18 @@ To try it without a car:
 3. Then connect to one of the **Simulator** drives (see [Running it](#running-it)). Open the ROM first:
    the Simulator is filled from the open ROM when it connects. After opening another ROM,
    disconnect and connect again.
-4. Open `Practice Timing` and wait for **In step**. Change a cell, and it soon says **Differs**.
+4. Open `Practice Timing` and wait for **In step**. Change a cell, and it says **Differs**.
+5. Click **Send changes to the car**, and say yes. The table is read again. Once it says **Differs**, click
+   **Start from this table**, and say yes. The table is soon **In step**.
+6. Change another cell: it says **Not in the car yet**, then **In step**. Click **Stop sending** when done.
 
+Then try the two Simulators that go wrong. For each, undo your changes, disconnect, connect to it, wait
+for **In step** and turn on sending. Turning it on is the first write. Wait for **In step** again. Then
+change one cell at a time, waiting for **In step** after each:
+
+- **refuses every fifth write**: the fourth change is put back in the table.
+- **stops answering at the tenth write**: the ninth change gets no answer. Sending goes off, with the
+  reason at the top, and your change stays in the ROM.
 
 ## Analyzing logs
 
@@ -597,6 +661,9 @@ starts again from there.
 **What it can't do there:** open another ROM, save over a file, change a setting, or reach the car or
 your logs through RomTrace.
 
+- While you [send changes to the car](#sending-changes-to-the-car), the agent can't change the tables that
+  go there. What it changed before can reach the car only if you then click **Start from this table**, or
+  undo or redo back to it.
 - The switch goes off when you open another ROM, close or reload RomTrace's page (any of its tabs),
   or close RomTrace. What the agent changed stays, and it's told why it can't go on. The line above
   the table tells you why too.
@@ -613,8 +680,8 @@ your logs through RomTrace.
   ROM's tables, never the car. `--allow-save` is checked by `RomTrace.Mcp` only, so another
   program could save new files beside the ROM without it, but never over a file.
 - Another program on this computer could also act as RomTrace's page. It could then do all the page
-  can: turn this switch on, and connect to the car too. That includes an AI agent that can run
-  commands. So only run programs and agents you trust.
+  can: turn this switch on, connect to the car, and send changes to it too. That includes an AI
+  agent that can run commands. So only run programs and agents you trust.
 - What the agent reads there is sent to the company that runs it too, as above.
 
 ### Options
@@ -746,7 +813,7 @@ too, and keeps them as the file has them).
 | Setting         | Default                          | Notes                                        |
 |-----------------|----------------------------------|----------------------------------------------|
 | `showSimulator` | On in a Debug build, off in a Release build | Offer the simulator in the Cable list. |
-| `logRawPackets` | Off                              | Write the packets to and from the ECU to the [application log](#application-log), in hex. J2534 cables log whole packets. Serial cables log what's sent and the data from good answers; a bad answer's bytes are in the warning about it. It writes a lot, so turn it on only while chasing a cable or ECU problem. Used from the next Connect. |
+| `logRawPackets` | Off                              | Write the packets to and from the ECU to the [application log](#application-log), in hex, bad answers too. While you send changes to the car, that includes the values written to it. It writes a lot, so turn it on only while chasing a cable or ECU problem. Used from the next Connect. |
 
 ### Knock
 
@@ -785,7 +852,7 @@ The Cable list shows:
 - **J2534 devices** (Windows only), for pass-thru cables like the Tactrix OpenPort 2.0.
   These are found through the registry entries their driver installers create
   (`PassThruSupport.04.04`).
-- **The simulator**, one entry for each of its drives.
+- **The simulator**, one entry for each of its drives, and two that go wrong when written to.
 
 Most J2534 drivers are 32-bit DLLs, and a 64-bit program can't load a 32-bit DLL. That's
 why RomTrace is built as x86 on Windows. Windows also shows a 32-bit program only the
@@ -850,7 +917,7 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PatchRecord` | Reads, writes and checks what a patch for live tuning leaves behind: its record in the ROM, and its marker in the ECU's RAM. Uses nothing else. |
 | `RomTrace.PatchRecord.Tests` | Tests for it, with made-up bytes. |
-| `RomTrace.LiveTuning` | Reads the copies of its tables that a patched ECU keeps in RAM, says which differ from the open ROM, and copies the car's values into the ROM when the user asks. It never writes to the car. Uses Core, PatchRecord and RomEditor. |
+| `RomTrace.LiveTuning` | Reads the copies of its tables that a patched ECU keeps in RAM, says which differ from the open ROM, and copies the car's values into the ROM when the user asks. Once the user turns writing on, it sends their changes to the car and checks that each was taken. Uses Core, PatchRecord and RomEditor. |
 | `RomTrace.LiveTuning.Tests` | Tests for it, with a made-up patched ROM, and a pretend ECU or the simulator. |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
@@ -1102,8 +1169,9 @@ whatever RomTrace sends back:
 - a **logAnalysis** message with a whole log for the Analyze page (`analyze.js`),
 - an **agentState** message saying whether an AI agent may work on the open ROM, and why if it
   stopped by itself (`agentSwitch.js`, with the switch and the line above the table),
-- a **liveState** message saying how the open ROM's tables compare with a patched car's (`romLive.js`,
-  with `romCarMark.js` for the mark on a table that differs).
+- a **liveState** message saying how the open ROM's tables compare with a patched car's, and whether
+  changes go to it (`romLive.js`, with `romLiveWriting.js` for sending changes and `romCarMark.js` for
+  the mark on a table that differs).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.

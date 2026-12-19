@@ -182,6 +182,12 @@
     </section>
 
     <section id="romTablePane">
+      <!-- While changes go to the car: which ROM's, and a way to stop it. Or that it's being turned
+           on, or why it went off. The text is always there, so a screen reader says it when it changes. -->
+      <div id="liveSign" class="live-sign">
+        <span id="liveSignText" role="status"></span>
+        <button id="liveStop" type="button" title="Stop sending changes to the car, at once" hidden>Stop sending</button>
+      </div>
       <!-- While an AI agent can change the ROM: which one, and a way to stop it. Or why it went off.
            The text is always there, empty at first, so a screen reader says it when it changes. -->
       <div id="agentSign" class="agent-sign">
@@ -295,6 +301,7 @@
           <span id="liveButtons" class="live-buttons"></span>
           <span id="liveNote" class="muted"></span>
         </div>
+        <button id="liveAllow" type="button" title="Send changes to patched tables to the car as you make them. It asks first." hidden>Send changes to the car</button>
       </div>
 
       <div id="grids">
@@ -553,6 +560,19 @@
         <button value="interpolate" class="primary">Onto this table's axes</button>
         <button id="copyExactly" value="exactly">Exactly</button>
         <button value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Asked before anything is written to the car. Cancel has the keyboard, so an Enter held a
+       moment too long doesn't say yes. -->
+  <dialog id="liveQuestion" aria-labelledby="liveQuestionTitle" aria-describedby="liveQuestionText">
+    <form method="dialog">
+      <h2 id="liveQuestionTitle"></h2>
+      <p id="liveQuestionText"></p>
+      <div class="buttons">
+        <button id="liveQuestionYes" value="yes" class="primary"></button>
+        <button value="cancel" autofocus>Cancel</button>
       </div>
     </form>
   </dialog>

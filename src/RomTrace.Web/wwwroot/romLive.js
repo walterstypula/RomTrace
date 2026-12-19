@@ -2,11 +2,14 @@
 // keeps. It has the line above the table, the sentences under the ROM's details in the side bar,
 // and says which tables get the "differs from the car" mark.
 //
-// From RomTrace: { type: "liveState", romNumber, patchNumber, patch, problem, writing, tables },
-// when the page connects and at each change. patch is "none", "ok" or "damaged", and patchNumber is
-// null unless it's "ok". problem is why nothing is read from the car, or "". Each table the
-// patch covers is { name, state, text, cellsDiffering, waitingCells }, where state is "inStep",
-// "differs" or "notChecked", and text says it in words. Any other table is only in the ROM.
+// From RomTrace: { type: "liveState", romNumber, romId, patchNumber, patch, problem, writing,
+// writingText, tables }, when the page connects and at each change. patch is "none", "ok" or
+// "damaged", and romId and patchNumber are null unless it's "ok". problem is why nothing is read
+// from the car, or "". writing and writingText are about sending changes to the car. Each table the
+// patch covers is { name, state, text, cellsDiffering, cellsPastLimits, waitingCells,
+// canStartFromTable }, where state is "inStep", "differs" or "notChecked", and text says it in words.
+// cellsPastLimits is how many of cellsDiffering can't be sent, as they're past the table's limits.
+// waitingCells is how many changed cells aren't in the car yet. Any other table is only in the ROM.
 // To RomTrace: { type: "live.readAgain", romNumber, patchNumber, table } and
 // { type: "live.startFrom", romNumber, patchNumber, table, from: "car" }.
 
@@ -14,11 +17,14 @@ import { $ } from "./dom.js";
 import { send } from "./connection.js";
 import { markListDiffersFromCar } from "./rom.js";
 import { markTabsDifferFromCar } from "./romTabs.js";
+import { askToStartFromTable, canTurnOnWriting, setUpLiveWriting, showWriting } from "./romLiveWriting.js";
 
 let liveState = null;      // the last liveState message, or null while out of touch with RomTrace
 let romState = null;       // the romState message the page shows now
 let buttonsFor = null;     // which table the buttons were made for, as text, or null before the first
-let startButton = null;    // copies the car's values into the table
+let startChoice = null;     // the two buttons below, which are one choice
+let fromCarButton = null;   // copies the car's values into the table
+let fromTableButton = null; // sends the table's values to the car
 let readAgainButton = null;
 
 // The short word for each state, beside the sentence.
@@ -29,7 +35,9 @@ const stateWords = {
 };
 
 const gapsNote = "Reading tables from the car leaves gaps of up to about 1.2 seconds in the live values and the log.";
-const onlyFromCarNote = "Sending this ROM's table to the car instead comes later: nothing is written to the car yet.";
+const turnOnFirstNote = "To send this table's values to the car instead, click Send changes to the car first.";
+const pickFirstNote = "Until you pick one, changes to this table don't go to the car.";
+const notSentNote = "Changes to it don't go to the car.";
 
 export function renderLiveState(message) {
   liveState = message;
@@ -48,6 +56,11 @@ export function liveLostTouch() {
   render();
 }
 
+export function setUpLiveTuning() {
+  setUpLiveWriting(liveForRomOnShow);
+  render();
+}
+
 function render() {
   const live = liveForRomOnShow();
   $("liveAbout").textContent = describePatch(live);
@@ -55,6 +68,7 @@ function render() {
   markListDiffersFromCar(differing);
   markTabsDifferFromCar(differing);
   showLine(live);
+  showWriting(liveState, live);
 }
 
 // The last liveState, or null when it's for another ROM than the one on show. The two messages
@@ -75,6 +89,9 @@ function describePatch(live) {
   let text = `Patched for live tuning: ${covered}.`;
   if (differing === 1) text += " 1 differs from the car.";
   if (differing > 1) text += ` ${differing} differ from the car.`;
+  const waiting = live.tables.filter(table => table.waitingCells > 0).length;
+  if (waiting === 1) text += " 1 has changes that aren't in the car yet.";
+  if (waiting > 1) text += ` ${waiting} have changes that aren't in the car yet.`;
   if (live.problem !== "") text += ` ${live.problem}`;
   return `${text} ${gapsNote}`;
 }
@@ -97,14 +114,18 @@ function carTableFor(table, live) {
   return live.tables.find(carTable => carTable.name === name) ?? null;
 }
 
-// The names of the tables to mark. A combined table that can't be worked out is never shown, and
-// can have the same name as one of the ROM's own tables, so it's left out.
+// The names of the tables to mark: those that differ, and those with changes that aren't in the car
+// yet, as some may never be sent (a value past the limits, say). A combined table that can't be
+// worked out is never shown, and can have the same name as one of the ROM's own tables, so it's
+// left out.
 function namesThatDiffer(live) {
   const names = new Set();
   if (live === null) return names;
   for (const table of romState.tables) {
     if (table.unavailable) continue;
-    if (carTableFor(table, live)?.state === "differs") names.add(table.name);
+    const carTable = carTableFor(table, live);
+    if (carTable === null) continue;
+    if (carTable.state === "differs" || carTable.waitingCells > 0) names.add(table.name);
   }
   return names;
 }
@@ -128,19 +149,25 @@ function showLine(live) {
   $("liveTable").hidden = table === null;
   if (table !== null) showTable(table, live);
 
-  // With neither, an empty line would still take some room.
-  $("liveLine").hidden = live.problem === "" && table === null;
+  // With nothing in it, an empty line would still take some room.
+  $("liveLine").hidden = live.problem === "" && table === null && !canTurnOnWriting(live);
 }
 
 function showTable(table, live) {
   const carTable = carTableFor(table, live);
-  const differs = carTable?.state === "differs";
-  setText($("liveWord"), carTable === null ? "Only in the ROM" : stateWords[carTable.state]);
+  const isWaiting = carTable !== null && carTable.waitingCells > 0;
+  const differs = carTable?.state === "differs" || isWaiting;
+  setText($("liveWord"), wordFor(carTable, isWaiting));
   $("liveWord").classList.toggle("ok", carTable?.state === "inStep");
   $("liveWord").classList.toggle("car-differs", differs);
   setText($("liveText"), describeTable(table, carTable));
   setText($("liveNote"), noteFor(carTable, live));
   showButtons(table, carTable, live);
+}
+
+function wordFor(carTable, isWaiting) {
+  if (carTable === null) return "Only in the ROM";
+  return isWaiting ? "Not in the car yet" : stateWords[carTable.state];
 }
 
 function describeTable(table, carTable) {
@@ -153,10 +180,15 @@ function describeTable(table, carTable) {
 }
 
 function noteFor(carTable, live) {
-  if (carTable?.state === "differs") return onlyFromCarNote;
+  if (carTable === null) return live.writing === "on" ? notSentNote : "";
+  if (carTable.state === "differs") {
+    if (carTable.canStartFromTable) return pickFirstNote;
+    return canTurnOnWriting(live) ? turnOnFirstNote : "";
+  }
+  // Not for changes on their way to the car: it would come and go with each one.
+  const isBeingRead = carTable.state === "notChecked" && carTable.waitingCells === 0;
   // With a problem, nothing is being read, so there are no gaps.
-  if (carTable?.state === "notChecked" && live.problem === "") return gapsNote;
-  return "";
+  return isBeingRead && live.problem === "" ? gapsNote : "";
 }
 
 function showButtons(table, carTable, live) {
@@ -170,9 +202,11 @@ function showButtons(table, carTable, live) {
   }
 
   // Hiding the button the keyboard is on would drop its place to the start of the page.
-  const wasOnStart = document.activeElement === startButton;
-  startButton.hidden = carTable.state !== "differs";
-  if (wasOnStart && startButton.hidden) readAgainButton.focus();
+  const focused = document.activeElement;
+  const wasOnStart = focused === fromCarButton || focused === fromTableButton;
+  startChoice.hidden = carTable.state !== "differs";
+  fromTableButton.hidden = !carTable.canStartFromTable;
+  if (wasOnStart && (startChoice.hidden || focused.hidden)) readAgainButton.focus();
 }
 
 // Made afresh for each table. Another table can come to the front while the mouse is pressed on a
@@ -181,11 +215,23 @@ function showButtons(table, carTable, live) {
 function makeButtons(tableName, live) {
   const fields = { romNumber: live.romNumber, patchNumber: live.patchNumber, table: tableName };
 
-  startButton = document.createElement("button");
-  startButton.type = "button";
-  startButton.textContent = "Start from the car";
-  startButton.title = `Copy the car's values into ${tableName} in this ROM. One undo puts them all back.`;
-  startButton.onclick = () => send("live.startFrom", { ...fields, from: "car" });
+  fromCarButton = document.createElement("button");
+  fromCarButton.type = "button";
+  fromCarButton.textContent = "Start from the car";
+  fromCarButton.title = `Copy the car's values into ${tableName} in this ROM. One undo puts them all back.`;
+  fromCarButton.onclick = () => send("live.startFrom", { ...fields, from: "car" });
+
+  fromTableButton = document.createElement("button");
+  fromTableButton.type = "button";
+  fromTableButton.textContent = "Start from this table";
+  fromTableButton.title = `Send this ROM's values of ${tableName} to the car. It asks first.`;
+  fromTableButton.onclick = () => startFromTable(tableName);
+
+  startChoice = document.createElement("span");
+  startChoice.className = "live-choice";
+  startChoice.setAttribute("role", "group");
+  startChoice.setAttribute("aria-label", "Which values to start from");
+  startChoice.append(fromCarButton, fromTableButton);
 
   readAgainButton = document.createElement("button");
   readAgainButton.type = "button";
@@ -193,7 +239,14 @@ function makeButtons(tableName, live) {
   readAgainButton.title = `Read ${tableName} from the car again`;
   readAgainButton.onclick = () => send("live.readAgain", fields);
 
-  $("liveButtons").replaceChildren(startButton, readAgainButton);
+  $("liveButtons").replaceChildren(startChoice, readAgainButton);
+}
+
+// How many cells differ is looked up now, as it can change while the button stays the same.
+function startFromTable(tableName) {
+  const live = liveForRomOnShow();
+  const carTable = live?.tables.find(table => table.name === tableName);
+  if (carTable?.canStartFromTable) askToStartFromTable(carTable, live);
 }
 
 // Only when it differs, or a screen reader could say it again after every piece that's read.

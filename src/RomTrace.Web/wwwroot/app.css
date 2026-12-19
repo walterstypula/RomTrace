@@ -1022,6 +1022,35 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 .agent-sign.on { border-left: 5px solid var(--changed-by-other); font-weight: 600; }
 .agent-sign span { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 
+/* The same kind of line for changes that go to the car. While they do, it's filled like a main
+   button, so it can't be missed, and stays in view if the pane scrolls. */
+.live-sign { flex: none; }
+.live-sign.showing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  font-size: 13px;
+}
+.live-sign.on {
+  position: sticky;
+  top: -12px; /* over the pane's padding too, so nothing shows above it */
+  z-index: 4; /* above the tables that scroll under it */
+  background: var(--button);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+.live-sign span { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.live-sign button { color: var(--text); }
+/* The usual outline has the line's own colour. */
+.live-sign button:focus-visible { outline-color: var(--on-accent); }
+
 /* The open tables' tabs, all the same width. They stay at their widest until two rows are full, then
    get narrower to keep to two rows. At their narrowest they go on to more rows, and after four
    they scroll, so in a small window the table still has room. */
@@ -1090,14 +1119,26 @@ main.rom { grid-template-columns: auto 1fr; grid-template-rows: minmax(0, 1fr); 
 
 /* Live tuning: how the open table compares with the car's copy. The text wraps, and the buttons go
    under it when it's narrow. */
-.live-line { flex: none; margin-bottom: 8px; font-size: 12px; overflow-wrap: anywhere; }
-.live-line p { margin: 0 0 4px; }
-.live-table { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.live-line {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.live-line p { flex: 1 1 100%; margin: 0; }
+.live-table { flex: 1 1 20em; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 #liveText { flex: 0 1 auto; min-width: 0; }
-.live-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.live-buttons, .live-choice { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Which to start from is one choice, so it's set apart from the button after it. */
+.live-choice { padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--border); }
 #liveNote { flex-basis: 100%; }
 #liveNote:empty { display: none; }
-/* Differs from the car: the word beside the table's state, and the mark in the list and on tabs. */
+/* Differs from the car, or has changes not in it yet: the word beside the table's state, and the
+   mark in the list and on tabs. */
 .badge.car-differs, .car-mark { border-color: transparent; background: var(--notice-bg); color: var(--notice-text); }
 .car-mark {
   margin-right: 6px;
@@ -1491,9 +1532,9 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   #romSidebar { width: auto; }
   /* Two rows of tabs, not four, to leave the table its room. */
   #openTableTabs { --narrowest-tab: 110px; max-height: 72px; }
-  /* The live tuning line can fill the pane by itself, so then the pane scrolls and the grid keeps its room. */
-  #romTablePane:has(> .live-line:not([hidden])) { overflow-y: auto; }
-  #romTablePane:has(> .live-line:not([hidden])) > #grids { flex: none; height: 220px; }
+  /* The live tuning lines can fill the pane by themselves, so then the pane scrolls and the grid keeps its room. */
+  #romTablePane:has(> .live-line:not([hidden]), > .live-sign.showing) { overflow-y: auto; }
+  #romTablePane:has(> .live-line:not([hidden]), > .live-sign.showing) > #grids { flex: none; height: 220px; }
   main.analyze { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(35%) minmax(0, 1fr); }
   /* Too short here for each list to have room of its own, so the pane scrolls as a whole. */
   .analyze-side { overflow-y: auto; }
