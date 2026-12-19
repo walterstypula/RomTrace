@@ -1,47 +1,59 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/J2534/J2534.csproj" />
+  <Folder Name="/AiAgent/">
     <Project Path="src/RomTrace.AgentRom/RomTrace.AgentRom.csproj" />
-    <Project Path="src/RomTrace.Dialogs.Linux/RomTrace.Dialogs.Linux.csproj" />
-    <Project Path="src/RomTrace.Dialogs.Mac/RomTrace.Dialogs.Mac.csproj" />
-    <Project Path="src/RomTrace.Dialogs.Windows/RomTrace.Dialogs.Windows.csproj" />
+    <Project Path="tests/RomTrace.AgentRom.Tests/RomTrace.AgentRom.Tests.csproj" />
+    <Project Path="src/RomTrace.Mcp/RomTrace.Mcp.csproj" />
+    <Project Path="tests/RomTrace.Mcp.Tests/RomTrace.Mcp.Tests.csproj" />
+  </Folder>
+  <Folder Name="/App/">
+    <Project Path="src/RomTrace.Profiles/RomTrace.Profiles.csproj" />
+    <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
+    <Project Path="src/RomTrace.Session/RomTrace.Session.csproj" />
+    <Project Path="src/RomTrace.Settings/RomTrace.Settings.csproj" />
+    <Project Path="tests/RomTrace.Tests/RomTrace.Tests.csproj" />
+    <Project Path="src/RomTrace.Web/RomTrace.Web.csproj" />
+    <Project Path="tests/RomTrace.Web.Tests/RomTrace.Web.Tests.csproj" />
+  </Folder>
+  <Folder Name="/CarConnection/">
+    <Project Path="src/J2534/J2534.csproj" />
+    <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
     <Project Path="src/RomTrace.Cables.J2534/RomTrace.Cables.J2534.csproj" />
     <Project Path="src/RomTrace.Core/RomTrace.Core.csproj" />
+    <Project Path="src/RomTrace.PluginApi/RomTrace.PluginApi.csproj" />
+    <Project Path="tests/RomTrace.TestPlugin/RomTrace.TestPlugin.csproj" />
+  </Folder>
+  <Folder Name="/FileWindows/">
+    <Project Path="src/RomTrace.Dialogs.Linux/RomTrace.Dialogs.Linux.csproj" />
+    <Project Path="src/RomTrace.Dialogs.Mac/RomTrace.Dialogs.Mac.csproj" />
+    <Project Path="tests/RomTrace.Dialogs.Tests/RomTrace.Dialogs.Tests.csproj" />
+    <Project Path="src/RomTrace.Dialogs.Windows/RomTrace.Dialogs.Windows.csproj" />
+  </Folder>
+  <Folder Name="/LiveTuning/">
+    <Project Path="src/RomTrace.LiveTuning/RomTrace.LiveTuning.csproj" />
+    <Project Path="tests/RomTrace.LiveTuning.Tests/RomTrace.LiveTuning.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Logs/">
+    <Project Path="src/RomTrace.Replay/RomTrace.Replay.csproj" />
+    <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
+    <Project Path="src/RomTrace.Trace/RomTrace.Trace.csproj" />
+    <Project Path="tests/RomTrace.Trace.Tests/RomTrace.Trace.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Patching/">
+    <Project Path="src/RomTrace.PatchMaker/RomTrace.PatchMaker.csproj" />
+    <Project Path="src/RomTrace.PatchMaker.Sh/RomTrace.PatchMaker.Sh.csproj" />
+    <Project Path="tests/RomTrace.PatchMaker.Sh.Tests/RomTrace.PatchMaker.Sh.Tests.csproj" />
+    <Project Path="src/RomTrace.PatchMaker.ShRunner/RomTrace.PatchMaker.ShRunner.csproj" />
+    <Project Path="tests/RomTrace.PatchMaker.ShRunner.Tests/RomTrace.PatchMaker.ShRunner.Tests.csproj" />
+    <Project Path="tests/RomTrace.PatchMaker.Tests/RomTrace.PatchMaker.Tests.csproj" />
+    <Project Path="src/RomTrace.PatchRecord/RomTrace.PatchRecord.csproj" />
+    <Project Path="tests/RomTrace.PatchRecord.Tests/RomTrace.PatchRecord.Tests.csproj" />
+  </Folder>
+  <Folder Name="/RomEditor/">
     <Project Path="src/RomTrace.Definitions.EcuFlash/RomTrace.Definitions.EcuFlash.csproj" />
     <Project Path="src/RomTrace.Definitions.Json/RomTrace.Definitions.Json.csproj" />
     <Project Path="src/RomTrace.Definitions.RomRaider/RomTrace.Definitions.RomRaider.csproj" />
-    <Project Path="src/RomTrace.LiveTuning/RomTrace.LiveTuning.csproj" />
-    <Project Path="src/RomTrace.Mcp/RomTrace.Mcp.csproj" />
-    <Project Path="src/RomTrace.PatchMaker/RomTrace.PatchMaker.csproj" />
-    <Project Path="src/RomTrace.PatchMaker.Sh/RomTrace.PatchMaker.Sh.csproj" />
-    <Project Path="src/RomTrace.PatchMaker.ShRunner/RomTrace.PatchMaker.ShRunner.csproj" />
-    <Project Path="src/RomTrace.PatchRecord/RomTrace.PatchRecord.csproj" />
-    <Project Path="src/RomTrace.PluginApi/RomTrace.PluginApi.csproj" />
-    <Project Path="src/RomTrace.Profiles/RomTrace.Profiles.csproj" />
-    <Project Path="src/RomTrace.Replay/RomTrace.Replay.csproj" />
-    <Project Path="src/RomTrace.RomEditor/RomTrace.RomEditor.csproj" />
-    <Project Path="src/RomTrace.Session/RomTrace.Session.csproj" />
-    <Project Path="src/RomTrace.Settings/RomTrace.Settings.csproj" />
-    <Project Path="src/RomTrace.Trace/RomTrace.Trace.csproj" />
-    <Project Path="src/RomTrace.Web/RomTrace.Web.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/J2534.Tests/J2534.Tests.csproj" />
-    <Project Path="tests/RomTrace.AgentRom.Tests/RomTrace.AgentRom.Tests.csproj" />
     <Project Path="tests/RomTrace.Definitions.Tests/RomTrace.Definitions.Tests.csproj" />
-    <Project Path="tests/RomTrace.Dialogs.Tests/RomTrace.Dialogs.Tests.csproj" />
-    <Project Path="tests/RomTrace.LiveTuning.Tests/RomTrace.LiveTuning.Tests.csproj" />
-    <Project Path="tests/RomTrace.Mcp.Tests/RomTrace.Mcp.Tests.csproj" />
-    <Project Path="tests/RomTrace.PatchMaker.Sh.Tests/RomTrace.PatchMaker.Sh.Tests.csproj" />
-    <Project Path="tests/RomTrace.PatchMaker.ShRunner.Tests/RomTrace.PatchMaker.ShRunner.Tests.csproj" />
-    <Project Path="tests/RomTrace.PatchMaker.Tests/RomTrace.PatchMaker.Tests.csproj" />
-    <Project Path="tests/RomTrace.PatchRecord.Tests/RomTrace.PatchRecord.Tests.csproj" />
-    <Project Path="tests/RomTrace.Profiles.Tests/RomTrace.Profiles.Tests.csproj" />
-    <Project Path="tests/RomTrace.Replay.Tests/RomTrace.Replay.Tests.csproj" />
+    <Project Path="src/RomTrace.RomEditor/RomTrace.RomEditor.csproj" />
     <Project Path="tests/RomTrace.RomEditor.Tests/RomTrace.RomEditor.Tests.csproj" />
-    <Project Path="tests/RomTrace.TestPlugin/RomTrace.TestPlugin.csproj" />
-    <Project Path="tests/RomTrace.Tests/RomTrace.Tests.csproj" />
-    <Project Path="tests/RomTrace.Trace.Tests/RomTrace.Trace.Tests.csproj" />
-    <Project Path="tests/RomTrace.Web.Tests/RomTrace.Web.Tests.csproj" />
   </Folder>
 </Solution>

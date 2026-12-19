@@ -994,7 +994,8 @@ Before adding a project or a feature, read [the design rules](docs/DESIGN-RULES.
 are kept apart.
 
 The app's projects are in `src`. The test projects, and the pretend plugin they use, are in
-`tests`. `RomTrace.slnx` has them all.
+`tests`. `RomTrace.slnx` has them all, in solution folders by what they do
+(AiAgent, Patching, RomEditor and so on), each with its tests. Put a new project in the folder it fits.
 
 | Project           | What it is                                                             |
 |-------------------|------------------------------------------------------------------------|
