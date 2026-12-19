@@ -454,8 +454,8 @@ them with the open ROM's, and, once you turn it on, sends your changes to the ca
 [what isn't proven yet](#what-isnt-proven-yet).
 
 It needs a patched ROM, flashed to the car and open in RomTrace. The patch makes the ECU use copies
-of some tables in its RAM. RomTrace can't make that patch yet, so for now this can only be tried with
-the Simulator (below). The **ROM** tab in the side bar says whether the open ROM has a patch.
+of some tables in its RAM. RomTrace can [make it](#making-the-patch), if it has the data for your ECU. It
+can also be tried with the Simulator (below). The **ROM** tab in the side bar says whether the open ROM has a patch.
 
 With a patched ROM open and its car connected, RomTrace reads each table the patch covers. The line
 above the table says how it compares:
@@ -519,20 +519,105 @@ Tables are read and changes sent in small pieces between the rows of live values
 gap of up to about 1.2 seconds in the rows, and in the log file. While a log file is being written, only
 the table on screen and the ones you change are read.
 
+#### Making the patch
+
+RomTrace can put the patch in the open ROM, for the tables you pick, and take it out again. Each is one
+step to undo. Only the open ROM changes: save it as a new file, and flash it with a tool you trust. Your
+changes to the tables' values stay as they are. While changes are being sent to the car, the patch can't
+be made, changed or taken out.
+
+1. Open the ROM. On the **ROM** tab in the side bar, click **Live tuning patch...**. The window shows which
+   ROM and car it's about. If no patch can be made for this ROM, it says why.
+2. Tick the tables to change while the engine runs. Each shows the RAM it needs, and the RAM left is at the
+   bottom. Tables that go together are ticked together. One that can't be picked says why.
+3. Click **Make the patch**. The window then lists everything it changed.
+4. Click **Save as...** there, and flash the new file to the car. Until then the patch does nothing.
+
+For a ROM that has a patch, the same window changes it (**Change the patch**) or takes it out (**Take the
+patch out**). Save and flash the ROM after that too.
+
+**A bad patch can stop the engine, or leave a car that won't start until it's flashed again.** It isn't proven
+until it's been tried on that car. Do [the checks by hand](#check-by-hand-before-the-first-flash) first.
+
+It works only for a ROM it has a **patch data file** for, which says where things are in that ROM.
+RomTrace comes with none. The file goes in `.romtrace/patch-data` in your home folder, named after the ID
+text in the ROM (the definition's `internalIdString`), like `MADEUP01.json`. The processor can only be
+the `SH-2E` for now. Everything in this example is made up:
+
+```json
+{
+  "formatVersion": 1,
+  "internalId": "MADEUP01",
+  "romId": "0102030405",
+  "processor": "SH-2E",
+  "startUpPointer": { "address": "1000", "holds": "00002000" },
+  "blockWrite": { "address": "3002", "holds": "2FE62FD62FC6E500E601" },
+  "freeRam": { "start": "FFFF8000", "length": "1000" },
+  "freeRom": { "start": "8000", "length": "4000" },
+  "tables": [
+    {
+      "name": "Test Timing", "group": "Timing", "picked": true, "goesWith": ["Test Timing B"],
+      "cells": "5000", "across": 5, "down": 3, "valueSize": 1,
+      "pointers": [{ "address": "1100", "holds": "00004000", "kind": "twoAxis" }]
+    },
+    {
+      "name": "Test Timing B", "group": "Timing", "picked": true,
+      "cells": "5010", "across": 5, "down": 3, "valueSize": 1,
+      "pointers": [{ "address": "1104", "holds": "0000401C", "kind": "twoAxis" }]
+    }
+  ]
+}
+```
+
+Addresses, lengths and bytes are hex text.
+
+- `romId`: the ID the ECU gives on connecting. If it's wrong, live tuning won't work with your car.
+- `startUpPointer`: a pointer to the function that clears the RAM at start-up, and that function's address.
+- `blockWrite`: the function that writes a block to RAM over SSM, and its first bytes, which a jump
+  replaces: 10 bytes, or 12 if its address is a multiple of 4.
+- `freeRam` and `freeRom`: memory the ECU doesn't use. The free ROM has to be all `FF`.
+- `tables`: the tables you can pick. `picked` ones are suggested, and those in `goesWith` go in or out
+  together. `cells` is where the values are, and `valueSize` how many bytes each has. The definition needs
+  a table with the same cells.
+- `pointers`: each place the program finds the table through, and what it holds. The `kind` is `oneAxis` or
+  `twoAxis` for the address of the table's description, or `value` for the address of the cells.
+
+RomTrace checks all of it against the ROM first. If one thing is different, or the ROM's checksums were
+wrong when you opened it, it says why and changes nothing.
+
+##### Check by hand before the first flash
+
+RomTrace can't check these. If one is wrong, the car may not start, or the engine could be damaged:
+
+- The file has no fuel cut, rev limit, boost limit, knock detection or throttle table.
+- The start-up function clears all of the free RAM, and nothing clears it again later. The stack isn't in
+  what it clears, or the way back is lost and the car won't start.
+- The start-up function is given nothing when it's called, and nothing uses what it returns.
+- Nothing else uses the free ROM: not your flash tool, and no checksum you don't know about.
+- The block write function takes nothing from the stack, and nothing jumps into the bytes that are replaced.
+  It's short, and never waits for an interrupt: the patch holds them off while it runs.
+  Between bytes it puts back the interrupt mask it found, not a fixed one.
+- No code that reads a live 4-byte value runs on a level 15 interrupt, which the patch can't hold off.
+- You've logged the free RAM on the unpatched car, in all kinds of driving, and it never changed.
+
+Also have a sure way to flash the old ROM back if the car won't start, and try it first.
+
 #### What isn't proven yet
 
 - None of this has been tried on a real car or ECU.
-- RomTrace can't make the patch yet, so there's no patched ROM for a real car.
-- A value of 2 or 4 bytes may be written one byte at a time, so the engine could use a half-written one
-  for a moment. Whether that matters isn't known.
+- No patch that RomTrace made has been run by a real ECU. The tests run its machine code on a pretend
+  processor.
+- The ECU writes a value of 2 or 4 bytes one byte at a time. The patch holds off interrupts meanwhile, so
+  the engine can't use a half-written one. That it does hasn't been seen on a car.
 - The ECU answers a write with the bytes it has written. Whether a real one truly reads them back from its
   memory, or just repeats what it was sent, isn't known.
 
 #### Trying it without a car
 
-1. Make a practice ROM and its definition with the PracticeRom tool
+1. Make a practice ROM, its definition and its patch data file with the PracticeRom tool
    ([Tools/PracticeRom/README.md](Tools/PracticeRom/README.md)). Never flash it to a car.
-2. Put the definition in your ECU definitions folder, and open the ROM.
+2. Put the definition (`practice-rom.json`) in your ECU definitions folder, and open the ROM. It has a
+   patch already. To also make one, put the other JSON file in `.romtrace/patch-data`.
 3. Then connect to one of the **Simulator** drives (see [Running it](#running-it)). Open the ROM first:
    the Simulator is filled from the open ROM when it connects. After opening another ROM,
    disconnect and connect again.
@@ -910,15 +995,19 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
 | `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, see one on a ROM table, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, LiveTuning, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, LiveTuning, PatchMaker, PatchMaker.Sh, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
-| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch and live tuning on the page. 32-bit on Windows, like RomTrace.Web. |
+| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch, live tuning and its patch on the page. 32-bit on Windows, like RomTrace.Web. |
 | `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PatchRecord` | Reads, writes and checks what a patch for live tuning leaves behind: its record in the ROM, and its marker in the ECU's RAM. Uses nothing else. |
 | `RomTrace.PatchRecord.Tests` | Tests for it, with made-up bytes. |
 | `RomTrace.LiveTuning` | Reads the copies of its tables that a patched ECU keeps in RAM, says which differ from the open ROM, and copies the car's values into the ROM when the user asks. Once the user turns writing on, it sends their changes to the car and checks that each was taken. Uses Core, PatchRecord and RomEditor. |
 | `RomTrace.LiveTuning.Tests` | Tests for it, with a made-up patched ROM, and a pretend ECU or the simulator. |
+| `RomTrace.PatchMaker` | Puts a live tuning patch in the open ROM and takes it out, from a file with what's known about the ECU. Knows no processor: each is a project of its own that it's given. It can't reach the car: it uses no cable project. No UI code. Uses PatchRecord and RomEditor. |
+| `RomTrace.PatchMaker.Sh` | The part of the patch that's for the SH-2E processor: its machine code and how the ECU describes a table. Uses PatchMaker. |
+| `RomTrace.PatchMaker.Tests` | Tests for making the patch, with a made-up ROM and data file. |
+| `RomTrace.PatchMaker.Sh.Tests` | Tests for the machine code: against bytes worked out by hand, and by running it on a pretend processor. |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](src/J2534/README.md). |
@@ -1171,12 +1260,15 @@ whatever RomTrace sends back:
   stopped by itself (`agentSwitch.js`, with the switch and the line above the table),
 - a **liveState** message saying how the open ROM's tables compare with a patched car's, and whether
   changes go to it (`romLive.js`, with `romLiveWriting.js` for sending changes and `romCarMark.js` for
-  the mark on a table that differs).
+  the mark on a table that differs),
+- a **patchState** message with the patch the open ROM has, and the tables one can be made for
+  (`romPatch.js`).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
 `agent.allow` goes to `AgentAccess`, through `AgentOnPages`, without waiting for any other command.
 Those starting with `live.` go to `LiveTuner` or `StartFromCar`, through `LiveOnPages`.
+Those starting with `patch.` go to `OpenRomPatch`, through `PatchOnPages`.
 `ClientHub` passes messages between them and every open page, so two tabs show the same thing.
 `Program.cs` joins the three: live rows and replayed rows both go to `RomSession`.
 

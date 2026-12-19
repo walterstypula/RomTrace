@@ -754,6 +754,42 @@ dialog textarea { display: block; width: 100%; margin-bottom: 10px; resize: vert
 #switchTableDialog p:last-child { margin: 0; }
 
 
+/* ---- The window for the live tuning patch ---- */
+
+/* The tables and the list of changes scroll, so the RAM left and the buttons are always in view.
+   Only while it's open, or it would show all the time. */
+#patchDialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+#patchTitle { flex: none; }
+#patchBody { flex: 1 1 auto; min-height: 0; padding-right: 6px; overflow: auto; overflow-wrap: anywhere; }
+#patchRom { font-weight: 600; }
+/* These are only given the keyboard to take the user to them; they can't be used. */
+#patchTitle:focus, #patchResultTitle:focus, #patchStatus:focus { outline: none; }
+
+.patch-note { padding: 6px 10px; border-radius: 6px; background: var(--notice-bg); color: var(--notice-text); }
+#patchTables fieldset { min-width: 0; margin: 0 0 10px; padding: 4px 10px 8px; border: 1px solid var(--border); border-radius: 6px; }
+#patchTables legend { padding: 0 4px; font-weight: 600; }
+.patch-table label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; cursor: pointer; }
+.patch-table label:has(:disabled) { color: var(--muted); cursor: default; }
+.patch-table input { flex: none; margin: 0; accent-color: var(--accent); }
+.patch-table-name { flex: 1; min-width: 0; }
+.patch-table label .muted { flex: none; font-variant-numeric: tabular-nums; }
+/* Under the table's name, not its tick box. */
+.patch-table p { margin: 0 0 4px 22px; font-size: 12px; }
+.patch-table-problem { color: var(--danger); }
+
+#patchResult { margin-top: 14px; }
+#patchResult h3 { margin: 0 0 8px; }
+#patchChanges { margin: 0; padding-left: 1.2em; font-size: 12px; }
+
+.patch-foot { flex: none; padding-top: 10px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.patch-foot p { margin: 0 0 4px; }
+.patch-foot p:empty { margin: 0; }
+#patchRam { font-weight: 600; }
+#patchRam.too-much { color: var(--danger); }
+#patchWhyNot, #patchUnsaved { font-size: 12px; }
+.patch-foot .buttons { flex-wrap: wrap; margin-top: 10px; }
+
+
 /* ---- The builder for combined tables ---- */
 
 /* It can grow long with many tables, so the dialog scrolls rather than running off the window. */
@@ -1545,6 +1581,8 @@ main.analyze { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: 
   /* The builder takes nearly the whole window, and its preview less of the height. */
   #combinedDialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 14px; }
   .combined-preview { max-height: 40vh; }
+  #patchDialog { width: calc(100vw - 16px); padding: 14px; }
+  #patchDialog[open] { max-height: calc(100vh - 16px); }
 }
 
 /* Someone who asked their computer for less movement doesn't get the blinking or sliding. */

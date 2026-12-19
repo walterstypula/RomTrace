@@ -427,7 +427,7 @@ function toggleSidebar() {
 
 // Saving always makes a new file, so the one that was opened is never changed. As with opening,
 // RomTrace shows the computer's own Save As window where it can, and otherwise the user types a path.
-function saveAs() {
+export function saveAs() {
   const rom = romState?.rom;
   if (!rom) return;
   // Taken now, before the box below waits for the user: another tab could open another ROM

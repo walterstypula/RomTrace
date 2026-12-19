@@ -145,6 +145,9 @@
           <div id="romDefinitionTools" class="toolbar" hidden>
             <button id="romSaveDefinitionAsJson" type="button" title="Save this ROM's definition as a RomTrace JSON file in the ECU definitions folder" disabled>Save definition as JSON</button>
           </div>
+          <div class="toolbar">
+            <button id="patchOpen" type="button" title="Put the patch live tuning needs in this ROM, change it or take it out" disabled>Live tuning patch...</button>
+          </div>
           <label class="switch agent-switch" title="An AI agent on this computer can then read and change this ROM. It goes off again when you open another ROM."><input id="agentAllowed" type="checkbox" disabled> Let an AI agent work on this ROM</label>
         </div>
 
@@ -575,6 +578,45 @@
         <button value="cancel" autofocus>Cancel</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Puts the live tuning patch in the open ROM, or takes it out. The tables scroll; the RAM left
+       and the buttons always show. No form, so Enter on a tick box doesn't shut it. -->
+  <dialog id="patchDialog" aria-labelledby="patchTitle">
+    <h2 id="patchTitle" tabindex="-1" autofocus>Live tuning patch</h2>
+    <div id="patchBody" tabindex="0" role="group" aria-label="The tables and the patch">
+      <p id="patchRom"></p>
+      <p id="patchProblem" class="patch-note" hidden></p>
+      <p id="patchIsThere" hidden>This ROM has a live tuning patch. What it changed is below.</p>
+
+      <div id="patchTablesPart" hidden>
+        <p class="muted">Tick the tables to change while the engine runs. The ECU then reads them from its RAM.</p>
+        <div id="patchTables"></div>
+      </div>
+
+      <section id="patchResult" aria-labelledby="patchResultTitle" hidden>
+        <h3 id="patchResultTitle" tabindex="-1">The patch in this ROM</h3>
+        <p class="patch-note">A bad patch can stop the engine, or leave a car that won't start until it's flashed again. This one isn't proven until it's been tried on that car.</p>
+        <p>It only takes effect once you've saved this ROM and flashed it to the car, with your own flashing tool.</p>
+        <p id="patchChecksums"></p>
+        <p>What it changed:</p>
+        <ul id="patchChanges"></ul>
+      </section>
+    </div>
+
+    <div class="patch-foot">
+      <p id="patchRam" role="status" hidden></p>
+      <p id="patchWhyNot" class="muted"></p>
+      <p id="patchUnsaved" hidden>This ROM has changes that aren't saved. Nothing is written to a file until you save it.</p>
+      <p id="patchStatus" role="status" tabindex="-1"></p>
+      <div class="buttons">
+        <button id="patchTakeOut" type="button" class="danger" hidden>Take the patch out</button>
+        <span class="spacer"></span>
+        <button id="patchClose" type="button">Close</button>
+        <button id="patchSaveAs" type="button" title="Save the ROM as a new file">Save as...</button>
+        <button id="patchMake" type="button" class="primary" aria-describedby="patchWhyNot">Make the patch</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- The builder for combined tables. No form, so Enter in a box doesn't shut it. -->
