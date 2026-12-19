@@ -9,7 +9,7 @@ using RomTrace.Definitions.Json;
 using RomTrace.LiveTuning;
 using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
-using RomTrace.PatchMaker.Sh.Tests;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchMaker.Tests;
 using RomTrace.PatchRecord;
 using RomTrace.Replay;
@@ -48,7 +48,7 @@ public sealed class MadePatchToLiveTuningTests : IAsyncLifetime
         new AppSettings { LogFolder = Path.Combine(_folder, "logs"), DefinitionFolders = [_folder], PluginFolders = [], ShowSimulator = true }.Save(settingsPath);
         _session = new LoggerSession(settingsPath, ecuWork: _tuner);
         _romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()]);
-        _patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()]));
+        _patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -154,10 +154,12 @@ public sealed class MadePatchToLiveTuningTests : IAsyncLifetime
 
     private byte[] RamAfterStartUp(byte[] rom, RomPatch patch)
     {
-        PretendSh2e cpu = PretendEcu.Make(rom, 0xFFFF8000, 0x1000, ramFill: 0); // cleared by the ECU's own function
-        cpu.PC = BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(0x1000, 4)); // the start-up pointer
-        cpu.RunUntil(PretendEcu.Caller);
-        return cpu.Memory(patch.Ram.Start, (int)patch.Ram.Length);
+        var runner = new Sh2eRunner();
+        uint startUp = BinaryPrimitives.ReadUInt32BigEndian(rom.AsSpan(0x1000, 4)); // the start-up pointer
+        byte[] ram = new byte[runner.RamLength]; // cleared, as the ECU's own function does
+        RomRun run = runner.Run(rom, startUp, ram, seed: 1, mostSteps: 100_000);
+        Assert.Null(run.Problem);
+        return run.Ram.AsSpan((int)(patch.Ram.Start - runner.RamStart), (int)patch.Ram.Length).ToArray();
     }
 
     private byte[] SimulatorsRam(RomPatch patch)

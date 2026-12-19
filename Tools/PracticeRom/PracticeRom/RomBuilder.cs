@@ -92,7 +92,7 @@ public static class RomBuilder
     {
         WriteAddresses(rom, RomLayout.StartUpPointerAt, [RomLayout.StartUpFunctionAt]);
         WriteUInt16s(rom, RomLayout.StartUpFunctionAt, [0x000B, 0x0009]); // return, and do nothing
-        Convert.FromHexString(RomLayout.BlockWriteStart).CopyTo(rom, RomLayout.BlockWriteAt);
+        Convert.FromHexString(RomLayout.BlockWriteStart + RomLayout.BlockWriteRest).CopyTo(rom, RomLayout.BlockWriteAt);
     }
 
     private static void WritePatch(byte[] rom, uint patchNumber)

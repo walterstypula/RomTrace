@@ -5,9 +5,13 @@
     <ProjectReference Include="..\RomTrace.AgentRom\RomTrace.AgentRom.csproj" />
     <!-- Comparing the open ROM's tables with the copies a patched ECU has. -->
     <ProjectReference Include="..\RomTrace.LiveTuning\RomTrace.LiveTuning.csproj" />
-    <!-- Making the patch live tuning needs. Each kind of processor is in a project of its own. -->
+    <!--
+      Making the patch live tuning needs. Each kind of processor is in a project of its own, and
+      so is the pretend one a patch is tried on.
+    -->
     <ProjectReference Include="..\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
     <ProjectReference Include="..\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
+    <ProjectReference Include="..\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
   </ItemGroup>
 
   <ItemGroup>

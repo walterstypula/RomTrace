@@ -1,5 +1,6 @@
 using RomTrace.Definitions.Json;
 using RomTrace.PatchMaker.Sh;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
@@ -24,7 +25,7 @@ public sealed class OpenRomPatchEdgeTests : IDisposable
         File.WriteAllText(Path.Combine(dataFolder, "MADEUP01.json"), PatchDataText.Good);
         romSession = new RomSession(() => folder, [new JsonDefinitionFormat()]);
         romSession.RomMayHaveChanged += (_, opened) => rom = opened;
-        patch = new OpenRomPatch(romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()]));
+        patch = new OpenRomPatch(romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
     }
 
     public void Dispose() => TestFolder.Delete(folder);
@@ -61,6 +62,42 @@ public sealed class OpenRomPatchEdgeTests : IDisposable
 
         Assert.Equal(99, Bytes()[MadeUpRom.TimingAt + 3]);
         Assert.Equal([0x5020u], PatchRecordFinder.Find(Bytes()).Patch!.Tables.Select(table => table.RomAddress));
+    }
+
+    [Fact]
+    public async Task AnEditDuringTheCheck_IsntHeldUp_AndIsKept_AndThePatchIsRefused()
+    {
+        var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var goOn = new ManualResetEventSlim();
+        var runner = new ChangedRunner((_, _, _, run) =>
+        {
+            checking.TrySetResult();
+            goOn.Wait(TimeSpan.FromSeconds(30)); // once it's set, the later runs don't wait
+            return run;
+        });
+        var slowPatch = new OpenRomPatch(romSession, new RomPatcher(Path.Combine(folder, "patch-data"), [new Sh2eProcessor()], [runner]));
+        await OpenAsync();
+
+        // On a thread of its own, as the check holds up the one it's on.
+        Task making = Task.Run(() => slowPatch.MakeAsync(Make(MadeUpRom.Fuel)));
+        try
+        {
+            await checking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await romSession.RunAsync(new RomCommand("rom.set", Table: MadeUpRom.Timing, Part: "cells", Indexes: [0], Value: "20"))
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(making.IsCompleted);
+        }
+        finally
+        {
+            goOn.Set();
+        }
+
+        var ex = await Assert.ThrowsAsync<PatchRefusedException>(() => making);
+        Assert.Equal("The ROM was changed while the patch was being checked. Try again.", ex.Message);
+        byte[] expected = MadeUpRom.Make();
+        expected[MadeUpRom.TimingAt] = 20;
+        Assert.Equal(expected, Bytes());
+        Assert.Equal(1, rom.UndoSteps);
     }
 
     [Fact]

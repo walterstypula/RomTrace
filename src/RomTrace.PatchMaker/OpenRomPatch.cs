@@ -8,8 +8,8 @@ namespace RomTrace.PatchMaker;
 /// takes it out.
 /// </summary>
 /// <remarks>
-/// The data file is never read while the open ROM is held, so a slow disk can't stop the user's
-/// editing.
+/// Reading the data file, and making and trying the patch, can take long. So none of that is done
+/// while the open ROM is held, and the user can go on editing.
 /// </remarks>
 public sealed class OpenRomPatch
 {
@@ -65,7 +65,7 @@ public sealed class OpenRomPatch
     public Task LookAsync(PatchCommand command) => LookAsync(NumberIn(command), LongestWait);
 
     /// <summary>
-    /// Does a patch.make command.
+    /// Does a patch.make command. It can take seconds.
     /// </summary>
     /// <exception cref="PatchRefusedException">nothing was changed; the message is for the user</exception>
     /// <exception cref="RomEditRefusedException">the same</exception>
@@ -79,13 +79,18 @@ public sealed class OpenRomPatch
 
         RomSnapshot rom = await CopyOpenRomAsync(number, LongestWait);
         PatchData data = _patcher.ReadData(rom.InternalId);
+        byte[] patched = _patcher.Make(rom.Bytes, data, rom.Checksums, rom.Tables, command.Tables);
 
         await _romSession.EditOpenRomAsync(number, changedBy: null, LongestWait, open =>
         {
-            // From the bytes as they are now: the user may have changed a value since the copy.
-            byte[] before = open.Rom.ReadBytes(0, open.Rom.Length);
-            byte[] after = _patcher.Make(before, data, open.Checksums, open.Rom.Tables, command.Tables);
-            open.Rom.Apply(Differences(before, after), ChangeName);
+            // What was tried is the ROM as it was at the copy. With anything changed since then,
+            // it would be another ROM.
+            byte[] now = open.Rom.ReadBytes(0, open.Rom.Length);
+            if (!now.AsSpan().SequenceEqual(rom.Bytes))
+            {
+                throw new PatchRefusedException("The ROM was changed while the patch was being checked. Try again.");
+            }
+            open.Rom.Apply(Differences(now, patched), ChangeName);
             return new RomEdit<bool>(true, Status: "Put the live tuning patch in the ROM. Save it and flash it to the ECU for it to take effect.");
         });
     }

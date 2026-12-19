@@ -2,6 +2,7 @@ using RomTrace.Core;
 using RomTrace.Definitions.Json;
 using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
@@ -142,7 +143,7 @@ public sealed class PracticeRomTests : IDisposable
         File.WriteAllText(Path.Combine(folder, Program.PatchDataName), PatchDataText.Make());
         string[] tables = ["Practice Timing", "Practice Fuel", "Practice Boost", "Practice Idle"];
         var session = new RomSession(() => folder, [new JsonDefinitionFormat()]);
-        var patch = new OpenRomPatch(session, new RomPatcher(folder, [new Sh2eProcessor()]));
+        var patch = new OpenRomPatch(session, new RomPatcher(folder, [new Sh2eProcessor()], [new Sh2eRunner()]));
         await session.RunAsync(new RomCommand("rom.open", File: Path.Combine(folder, Program.RomName)));
         int romNumber = session.OpenRomNumber;
 

@@ -11,7 +11,8 @@ namespace RomTrace.PatchMaker;
 /// <list type="bullet">
 /// <item>patch.look: read the ROM's data file again, and say what can be done.</item>
 /// <item>patch.make (Tables): put a patch for exactly these tables in the open ROM, in place of one
-/// that's there.</item>
+/// that's there. It's tried on a pretend processor first, which can take seconds. The ROM can be
+/// edited meanwhile, but then the patch is refused.</item>
 /// <item>patch.takeOut: take the patch out of the open ROM.</item>
 /// </list>
 /// Making and taking out are one step to undo, and only change the open ROM: nothing is saved or

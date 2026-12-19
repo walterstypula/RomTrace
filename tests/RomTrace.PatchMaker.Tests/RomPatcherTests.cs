@@ -1,4 +1,5 @@
 using RomTrace.PatchMaker.Sh;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
@@ -13,7 +14,7 @@ public sealed class RomPatcherTests : IDisposable
 
     public RomPatcherTests()
     {
-        patcher = new RomPatcher(folder, [new Sh2eProcessor()]);
+        patcher = new RomPatcher(folder, [new Sh2eProcessor()], [new Sh2eRunner()]);
     }
 
     public void Dispose() => Directory.Delete(folder, recursive: true);
@@ -94,6 +95,7 @@ public sealed class RomPatcherTests : IDisposable
     {
         byte[] rom = MadeUpRom.Make();
         MadeUpRom.Put(rom, 0x3000, "2FE6 2FD6 2FC6 2FB6 E500 E601");
+        MadeUpRom.Put(rom, 0x3020, "6BF6 6CF6 6DF6 6EF6 000B E042"); // and take the four registers off again
         PatchData data = Data("\"address\": \"3002\", \"holds\": \"2FE62FD62FC6E500E601\"",
             "\"address\": \"3000\", \"holds\": \"2FE62FD62FC62FB6E500E601\"");
 
@@ -225,7 +227,7 @@ public sealed class RomPatcherTests : IDisposable
     public void Make_RefusesARomWithWrongChecksums()
     {
         var wrong = new ChecksumReport(ChecksumStatus.Wrong, "Checksum 3 is wrong.");
-        var ex = Assert.Throws<PatchRefusedException>(() => patcher.Make(MadeUpRom.Make(), Data(), wrong, Defined(), MadeUpRom.All));
+        var ex = Assert.Throws<PatchRefusedException>(() => patcher.Make(MadeUpRom.Make(), Data(), wrong, MadeUpTables.Defined(), MadeUpRom.All));
         Assert.Contains("Checksum 3 is wrong", ex.Message);
     }
 
@@ -272,8 +274,8 @@ public sealed class RomPatcherTests : IDisposable
     [Fact]
     public void Make_RefusesAStartUpRoutineLongerThanItsRoom()
     {
-        var wrong = new RomPatcher(folder, [new LongRoutineProcessor()]);
-        var ex = Assert.Throws<PatchRefusedException>(() => wrong.Make(MadeUpRom.Make(), Data(), GoodChecksums, Defined(), MadeUpRom.All));
+        var wrong = new RomPatcher(folder, [new ChangedProcessor { ChangeStartUp = code => [.. code, 0, 9, 0, 9] }], [new Sh2eRunner()]);
+        var ex = Assert.Throws<PatchRefusedException>(() => wrong.Make(MadeUpRom.Make(), Data(), GoodChecksums, MadeUpTables.Defined(), MadeUpRom.All));
         Assert.Contains("longer than the room", ex.Message);
     }
 
@@ -289,8 +291,8 @@ public sealed class RomPatcherTests : IDisposable
     [InlineData(0x5000, 15, "uint16")]  // bigger cells
     public void ATableTheDefinitionDoesntHave_CantBePicked_AndNeitherCanWhatItGoesWith(int address, int count, string storage)
     {
-        List<TableDefinition> defined = Defined();
-        defined[0] = Defined(MadeUpRom.Timing, address, count, storage);
+        List<TableDefinition> defined = MadeUpTables.Defined();
+        defined[0] = MadeUpTables.Defined(MadeUpRom.Timing, address, count, storage);
 
         List<TableChoice> choices = TableChoices.Make(Data(), defined, patch: null);
 
@@ -307,7 +309,7 @@ public sealed class RomPatcherTests : IDisposable
     {
         PatchData data = Data("\"name\": \"Test Fuel\",", "\"name\": \"Test Fuel\", \"goesWith\": [\"Test Timing B\"],");
 
-        List<TableChoice> choices = TableChoices.Make(data, Defined(), patch: null);
+        List<TableChoice> choices = TableChoices.Make(data, MadeUpTables.Defined(), patch: null);
 
         Assert.Equal([MadeUpRom.TimingB, MadeUpRom.Fuel], choices[0].GoesWith);
         Assert.Equal(2, choices[2].GoesWith.Count);
@@ -326,7 +328,7 @@ public sealed class RomPatcherTests : IDisposable
     }
 
     private byte[] Make(byte[] rom, IReadOnlyList<string> tables, PatchData? data = null) =>
-        patcher.Make(rom, data ?? Data(), GoodChecksums, Defined(), tables);
+        patcher.Make(rom, data ?? Data(), GoodChecksums, MadeUpTables.Defined(), tables);
 
     private string WhyRefused(byte[] rom, IReadOnlyList<string> tables, PatchData? data = null)
     {
@@ -343,41 +345,6 @@ public sealed class RomPatcherTests : IDisposable
         string text = good == "" ? PatchDataText.Good : PatchDataText.Good.Replace(good, bad);
         File.WriteAllText(Path.Combine(folder, "MADEUP01.json"), text);
         return patcher.ReadData("MADEUP01");
-    }
-
-    private static List<TableDefinition> Defined() =>
-    [
-        Defined(MadeUpRom.Timing, 0x5000, 15, "uint8"),
-        Defined(MadeUpRom.TimingB, 0x5010, 15, "uint8"),
-        Defined(MadeUpRom.Fuel, 0x5020, 6, "uint16"),
-        Defined(MadeUpRom.Idle, 0x5030, 1, "float"),
-    ];
-
-    private static TableDefinition Defined(string name, int address, int count, string storage) => new()
-    {
-        Name = name,
-        Category = "Test",
-        Kind = TableKind.Table2D,
-        SizeX = count,
-        Cells = new StoredValues(address, count, StorageType.Parse(storage, "big"), null!),
-    };
-
-    // The real one, but its start-up routine is 4 bytes longer than it says.
-    private sealed class LongRoutineProcessor : IPatchProcessor
-    {
-        private readonly Sh2eProcessor _real = new();
-
-        public string Name => _real.Name;
-        public uint RamStart => _real.RamStart;
-        public uint RamEnd => _real.RamEnd;
-        public int StartUpRoutineLength => _real.StartUpRoutineLength;
-        public byte[] MakeStartUpRoutine(uint address, StartUpPlaces places) => [.. _real.MakeStartUpRoutine(address, places), 0, 9, 0, 9];
-        public string? WhyNotReplaceable(ExpectedBytes start) => _real.WhyNotReplaceable(start);
-        public byte[] MakeJump(uint address, uint target) => _real.MakeJump(address, target);
-        public byte[] MakeBlockWriteRoutine(uint address, ExpectedBytes replaced) => _real.MakeBlockWriteRoutine(address, replaced);
-        public int DescriptionLength(TablePointerKind kind) => _real.DescriptionLength(kind);
-        public string? WhyNotItsDescription(byte[] description, TablePointerKind kind, PatchableTable table) => _real.WhyNotItsDescription(description, kind, table);
-        public byte[] MoveCells(byte[] description, TablePointerKind kind, uint newCells) => _real.MoveCells(description, kind, newCells);
     }
 
     private static void AssertHas(byte[] rom, int address, string hex)

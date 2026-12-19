@@ -2,7 +2,7 @@ namespace RomTrace.PatchMaker.Sh.Tests;
 
 /// <summary>
 /// The jump that replaces the start of the ECU's block write function, and the routine it goes
-/// to, run on a pretend processor (see <see cref="PretendSh2e"/>) with a made-up function.
+/// to, run on a pretend processor with a made-up function.
 /// </summary>
 public class BlockWriteDetourRunTests
 {
@@ -29,30 +29,29 @@ public class BlockWriteDetourRunTests
     public void TheRestOfTheFunction_RunsWithTheMaskRaised_AndTheStatusComesBack(uint statusBefore, uint statusInside)
     {
         // As the real function of an ECU: three registers saved at its start, then work, then back.
-        PretendSh2e cpu = RunDetour(0x3002, "2FE62FD62FC6E500E601", statusBefore, out uint[] log, out _);
+        PretendEcu ecu = RunDetour(0x3002, "2FE62FD62FC6E500E601", statusBefore, out uint[] log, out _);
 
         Assert.Equal(statusInside, log[LogHasStatusAt]);
         // Everything the function wrote, while it ran, was written with the mask raised.
-        IEnumerable<PretendWrite> byFunction = cpu.Writes.Where(write => write.Address >= LogAt && write.Address < LogAt + 0x100);
+        IEnumerable<RomWrite> byFunction = ecu.Writes.Where(write => write.Address >= LogAt && write.Address < LogAt + 0x100);
         Assert.Equal(17, byFunction.Count());
-        Assert.All(byFunction, write => Assert.Equal((int)(statusInside >> 4 & 0xF), write.InterruptMask));
+        Assert.All(byFunction, write => Assert.True(write.InterruptsHeldOff));
 
-        Assert.Equal(statusBefore, cpu.SR);
-        Assert.Equal(PretendEcu.Caller, cpu.PC);
+        Assert.Equal(statusBefore, ecu.Cpu.SR);
     }
 
     [Fact]
     public void TheFunctionsResult_AndTheWayBackAndTheStack_ComeBackAsTheyWere()
     {
-        PretendSh2e cpu = RunDetour(0x3002, "2FE62FD62FC6E500E601", 0x0E1, out uint[] log, out _);
+        PretendEcu ecu = RunDetour(0x3002, "2FE62FD62FC6E500E601", 0x0E1, out uint[] log, out _);
 
-        Assert.Equal(ResultOfTheFunction, cpu.R[0]);
-        Assert.Equal(PretendEcu.Caller, cpu.PR);
-        Assert.Equal(PretendEcu.StackTop, cpu.R[15]);
-        // The old status and the old way back are put on the stack by the routine, and nothing above.
-        Assert.Equal(PretendEcu.Caller, WrittenAt(cpu, PretendEcu.StackTop - 4));
-        Assert.Equal(0x0E1u, WrittenAt(cpu, PretendEcu.StackTop - 8));
-        Assert.DoesNotContain(cpu.Writes, write => write.Address >= PretendEcu.StackTop);
+        Assert.Equal(ResultOfTheFunction, ecu.Cpu.R[0]);
+        Assert.Equal(PretendEcu.Caller, ecu.Cpu.PR);
+        Assert.Equal(PretendEcu.StackTop, ecu.Cpu.R[15]);
+        // The routine puts the old way back and the old status on the stack. There is nothing above
+        // it, so a write there would have ended the run.
+        Assert.Equal(PretendEcu.Caller, ecu.LongAt(PretendEcu.StackTop - 4));
+        Assert.Equal(0x0E1u, ecu.LongAt(PretendEcu.StackTop - 8));
         // The function's own way back, as it saw it, was inside the routine.
         Assert.InRange(log[LogHasWayBackAt], RoutineAt, RoutineAt + 0x30);
         // The function saw the stack with the routine's two numbers and its own three.
@@ -62,7 +61,7 @@ public class BlockWriteDetourRunTests
     [Fact]
     public void TheArgumentsInR1ToR14_ReachTheFunction_ExceptWhatTheMovedInstructionsSet()
     {
-        PretendSh2e cpu = RunDetour(0x3002, "2FE62FD62FC6E500E601", 0x000, out uint[] log, out uint[] before);
+        PretendEcu ecu = RunDetour(0x3002, "2FE62FD62FC6E500E601", 0x000, out uint[] log, out uint[] before);
 
         for (int register = 1; register <= 14; register++)
         {
@@ -74,7 +73,7 @@ public class BlockWriteDetourRunTests
             };
             Assert.True(expected == log[register - 1], $"The function saw R{register} as {log[register - 1]:X8}, not {expected:X8}.");
             // The function put back the registers it pushed, so these are right at the end too.
-            Assert.True(expected == cpu.R[register], $"R{register} is {cpu.R[register]:X8} at the end, not {expected:X8}.");
+            Assert.True(expected == ecu.Cpu.R[register], $"R{register} is {ecu.Cpu.R[register]:X8} at the end, not {expected:X8}.");
         }
     }
 
@@ -82,48 +81,46 @@ public class BlockWriteDetourRunTests
     public void TheMovedInstructions_TakeEffect_AndSignsAreKept()
     {
         // mov #-1,R5 and mov #127,R6 and a register pushed that the function takes off again.
-        PretendSh2e cpu = RunDetour(0x3002, "2F462FD62FC6E5FFE67F", 0x000, out uint[] log, out uint[] before);
+        PretendEcu ecu = RunDetour(0x3002, "2F462FD62FC6E5FFE67F", 0x000, out uint[] log, out uint[] before);
 
         Assert.Equal(0xFFFFFFFFu, log[4]);
         Assert.Equal(0x7Fu, log[5]);
         Assert.Equal(before[4], log[3]); // R4 was pushed, not changed
         Assert.Equal(PretendEcu.StackTop - 8 - 12, log[LogHasR15At]);
-        Assert.Equal(PretendEcu.StackTop, cpu.R[15]);
+        Assert.Equal(PretendEcu.StackTop, ecu.Cpu.R[15]);
     }
 
     [Fact]
     public void AFunctionAtAMultipleOf4_WithAJumpOf12Bytes_WorksTheSame()
     {
-        PretendSh2e cpu = RunDetour(0x3000, "2FE62FD62FC62FB6E500E601", 0x0F0, out uint[] log, out _);
+        PretendEcu ecu = RunDetour(0x3000, "2FE62FD62FC62FB6E500E601", 0x0F0, out uint[] log, out _);
 
         Assert.Equal(0x0F0u, log[LogHasStatusAt]);
         Assert.Equal(PretendEcu.StackTop - 8 - 16, log[LogHasR15At]); // four registers pushed
-        Assert.Equal(ResultOfTheFunction, cpu.R[0]);
-        Assert.Equal(PretendEcu.StackTop, cpu.R[15]);
-        Assert.Equal(0x0F0u, cpu.SR);
-        Assert.Equal(PretendEcu.Sentinel(11), cpu.R[11]);
+        Assert.Equal(ResultOfTheFunction, ecu.Cpu.R[0]);
+        Assert.Equal(PretendEcu.StackTop, ecu.Cpu.R[15]);
+        Assert.Equal(0x0F0u, ecu.Cpu.SR);
+        Assert.Equal(PretendEcu.Sentinel(11), ecu.Cpu.R[11]);
     }
 
     // Puts the jump, the routine and a made-up function in a ROM, and runs it from the function's
     // first byte, as if the ECU called it with these arguments.
-    private PretendSh2e RunDetour(uint functionAt, string replacedHex, uint statusBefore, out uint[] log, out uint[] argumentsBefore)
+    private PretendEcu RunDetour(uint functionAt, string replacedHex, uint statusBefore, out uint[] log, out uint[] argumentsBefore)
     {
         byte[] rom = MakeRom(functionAt, replacedHex, out Dictionary<int, uint> setByReplaced);
-        PretendSh2e cpu = PretendEcu.Make(rom, RamStart, 0x200, 0x77);
-        PretendEcu.SetSavedRegisters(cpu);
+        var ecu = new PretendEcu(rom, 0x77);
         for (int register = 1; register <= 7; register++)
         {
-            cpu.R[register] = 0x11110000u + (uint)register;
+            ecu.Cpu.R[register] = 0x11110000u + (uint)register;
         }
-        cpu.R[0] = 0xDEADBEEF; // the jump uses R0, so the function can't have an argument in it
-        cpu.SR = statusBefore;
-        cpu.PC = functionAt;
-        argumentsBefore = [.. cpu.R];
+        ecu.Cpu.R[0] = 0xDEADBEEF; // the jump uses R0, so the function can't have an argument in it
+        ecu.Cpu.SR = statusBefore;
+        argumentsBefore = [.. ecu.Cpu.R];
 
-        cpu.RunUntil(PretendEcu.Caller);
+        ecu.Run(functionAt);
 
         log = new uint[17];
-        byte[] logBytes = cpu.Memory(LogAt, log.Length * 4);
+        byte[] logBytes = ecu.RamAt(LogAt, log.Length * 4);
         for (int i = 0; i < log.Length; i++)
         {
             log[i] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(logBytes.AsSpan(i * 4));
@@ -132,7 +129,7 @@ public class BlockWriteDetourRunTests
         {
             argumentsBefore[register] = value; // not an argument: the replaced instructions set it
         }
-        return cpu;
+        return ecu;
     }
 
     private byte[] MakeRom(uint functionAt, string replacedHex, out Dictionary<int, uint> setByReplaced)
@@ -202,7 +199,4 @@ public class BlockWriteDetourRunTests
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan((int)(LogNumberAt - at)), LogAt);
         return bytes;
     }
-
-    private static uint WrittenAt(PretendSh2e cpu, uint address) =>
-        cpu.Writes.First(write => write.Address == address).Value;
 }

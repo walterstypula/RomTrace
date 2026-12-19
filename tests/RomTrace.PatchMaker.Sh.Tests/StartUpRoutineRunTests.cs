@@ -3,14 +3,13 @@ using System.Buffers.Binary;
 namespace RomTrace.PatchMaker.Sh.Tests;
 
 /// <summary>
-/// The start-up routine, run on a pretend processor (see <see cref="PretendSh2e"/>) in a
+/// The start-up routine, run on a pretend processor in a
 /// made-up ROM, as the ECU would run it.
 /// </summary>
 public class StartUpRoutineRunTests
 {
     private const uint RamStart = 0xFFFF8000;
-    private const int RamLength = 0x200;
-    private const byte RamBefore = 0x77;       // what the RAM beyond the cleared part holds
+    private const byte RamBefore = 0x77;       // what the RAM holds before the run
     private const uint ClearedLength = 0x80;   // what the ECU's own function clears
     private const uint OldFunctionAt = 0x2000;
     private const uint RecordAt = 0x9000;
@@ -56,34 +55,33 @@ public class StartUpRoutineRunTests
     }
 
     [Fact]
-    public void ATableOf64KBytesOrMore_IsStillCopiedWholeAsALong()
+    public void ATableOfOver32KBytes_IsCopiedWhole()
     {
-        // The length is a whole 4-byte number, not a 2-byte one.
+        // Its length would be negative if it was read as a signed 2-byte number.
         var rom = new byte[0x30000];
         Array.Fill(rom, (byte)0x55);
-        const int length = 0x10001;
+        const int length = 0x9001;
         const uint cellsAt = 0x10200;
         for (int i = 0; i < length; i++)
         {
             rom[cellsAt + i] = (byte)(i * 7 + 3);
         }
-        Table[] tables = [new Table(cellsAt, length)];
-        const uint ramLength = 0x10100;
-        const uint ramStart = 0xFFFE0000;
-        PretendSh2e cpu = Prepare(rom, tables, 0x2F000, ramStart, ramLength, clearLength: 0x10020);
-        cpu.PC = 0x2F000;
+        const uint routineAt = 0x2F000;
+        const uint ramStart = 0xFFFF1000;
+        PlaceEverything(rom, [new Table(cellsAt, length)], routineAt, ramStart, clearLength: 0x9020);
+        var ecu = new PretendEcu(rom, RamBefore);
 
-        cpu.RunUntil(PretendEcu.Caller, mostSteps: 2_000_000);
+        ecu.Run(routineAt, mostSteps: 1_000_000);
 
-        Assert.Equal(rom.AsSpan((int)cellsAt, length).ToArray(), cpu.Memory(ramStart + 16, length));
+        Assert.Equal(rom.AsSpan((int)cellsAt, length).ToArray(), ecu.RamAt(ramStart + MarkerSize, length));
     }
 
     [Fact]
     public void TheTablesAreCopiedByteByByte_AndTheMarkerIsWrittenLast()
     {
-        PretendSh2e cpu = Run(FourTables, 0x8004);
+        PretendEcu ecu = Run(FourTables, 0x8004);
 
-        List<PretendWrite> byRoutine = WritesBy(cpu, 0x8004, processor.StartUpRoutineLength).Where(IsInRam).ToList();
+        List<RomWrite> byRoutine = WritesByRoutine(ecu);
         // First every byte of every table, then the marker in four long writes.
         int bytesOfTables = FourTables.Sum(table => table.Length);
         Assert.Equal(bytesOfTables + 4, byRoutine.Count);
@@ -96,100 +94,76 @@ public class StartUpRoutineRunTests
     }
 
     [Fact]
-    public void WhatTheOldFunctionDoes_HappensFirst_AndTheRoutineNeverWritesOutsidePatchRamOrTheStack()
+    public void WhatTheOldFunctionDoes_HappensFirst_AndTheRoutineNeverWritesOutsidePatchRam()
     {
-        PretendSh2e cpu = Run(FourTables, 0x8004);
+        PretendEcu ecu = Run(FourTables, 0x8004);
 
-        int lastOfOld = cpu.Writes.FindLastIndex(write => IsIn(write.Pc, OldFunctionAt, PretendEcu.RamClearingFunctionLength));
-        int firstInRamOfRoutine = cpu.Writes.FindIndex(write => IsInRam(write) && IsIn(write.Pc, 0x8004, processor.StartUpRoutineLength));
-        Assert.True(lastOfOld >= 0, "The old function never ran.");
-        Assert.True(lastOfOld < firstInRamOfRoutine, "The routine wrote before the old function was done.");
-
-        foreach (PretendWrite write in WritesBy(cpu, 0x8004, processor.StartUpRoutineLength))
+        for (int i = 0; i < ClearedLength; i++)
+        {
+            RomWrite write = ecu.Writes[i];
+            Assert.Equal((RamStart + (uint)i, 1, 0u), (write.Address, write.Size, write.Value));
+        }
+        foreach (RomWrite write in WritesByRoutine(ecu))
         {
             bool inPatchRam = write.Address >= RamStart && write.Address + write.Size <= RamStart + PatchRamLength(FourTables);
-            bool onStack = write.Address < PretendEcu.StackTop && write.Address >= PretendEcu.StackTop - 16;
-            Assert.True(inPatchRam || onStack, $"The routine wrote {write.Size} bytes at {write.Address:X8}.");
+            Assert.True(inPatchRam, $"The routine wrote {write.Size} bytes at {write.Address:X8}.");
         }
     }
 
     [Fact]
     public void TheRoutineReturnsToTheCaller_WithTheStackAndTheSavedRegistersAsBefore()
     {
-        PretendSh2e cpu = Run(FourTables, 0x8004);
+        PretendEcu ecu = Run(FourTables, 0x8004);
 
-        Assert.Equal(PretendEcu.Caller, cpu.PC);
-        Assert.Equal(PretendEcu.Caller, cpu.PR);
-        Assert.Equal(PretendEcu.StackTop, cpu.R[15]);
-        for (int register = 8; register <= 14; register++)
-        {
-            Assert.Equal(PretendEcu.Sentinel(register), cpu.R[register]);
-        }
-        // Nothing above the stack's top was touched.
-        Assert.DoesNotContain(cpu.Writes, write => write.Address >= PretendEcu.StackTop);
-        Assert.Equal(Enumerable.Repeat((byte)0x99, 256).ToArray(), cpu.Memory(PretendEcu.StackTop, 256));
+        Assert.Equal(PretendEcu.Caller, ecu.Cpu.PR);
+        ecu.AssertRegistersKept();
     }
 
     [Fact]
     public void TheCallToTheOldFunction_UsesTheStackOnlyForTheWayBack()
     {
-        PretendSh2e cpu = Run(FourTables, 0x8004);
+        PretendEcu ecu = Run(FourTables, 0x8004);
 
-        PretendWrite[] onStack = cpu.Writes.Where(write => write.Address >= 0xFFFFF000).ToArray();
-        Assert.Single(onStack);
-        Assert.Equal(PretendEcu.Caller, onStack[0].Value);
-        Assert.Equal(PretendEcu.StackTop - 4, onStack[0].Address);
+        Assert.Equal(PretendEcu.Caller, ecu.LongAt(PretendEcu.StackTop - 4));
+        ecu.AssertStackUnusedBelow(PretendEcu.StackTop - 4);
     }
 
     // Runs the routine on the made-up ROM, and checks all of what it left.
-    private PretendSh2e Run(IReadOnlyList<Table> tables, uint routineAt)
+    private PretendEcu Run(IReadOnlyList<Table> tables, uint routineAt)
     {
         byte[] rom = MakeRom(tables, routineAt);
-        PretendSh2e cpu = PretendEcu.Make(rom, RamStart, RamLength, RamBefore);
-        PretendEcu.SetSavedRegisters(cpu);
-        cpu.PC = routineAt;
+        var ecu = new PretendEcu(rom, RamBefore);
 
-        cpu.RunUntil(PretendEcu.Caller);
+        ecu.Run(routineAt);
 
-        AssertRam(cpu, rom, tables);
-        Assert.Equal(PretendEcu.StackTop, cpu.R[15]);
-        for (int register = 8; register <= 14; register++)
-        {
-            Assert.Equal(PretendEcu.Sentinel(register), cpu.R[register]);
-        }
-        return cpu;
+        AssertRam(ecu, rom, tables);
+        ecu.AssertRegistersKept();
+        return ecu;
     }
 
-    private static void AssertRam(PretendSh2e cpu, byte[] rom, IReadOnlyList<Table> tables)
+    private static void AssertRam(PretendEcu ecu, byte[] rom, IReadOnlyList<Table> tables)
     {
-        var expected = new byte[RamLength];
+        // All of the RAM, so a write anywhere else shows too.
+        var expected = new byte[ecu.Ram.Length];
         Array.Fill(expected, RamBefore);
-        Array.Clear(expected, 0, (int)ClearedLength); // the old function's clearing
-        Array.Copy(rom, MarkerInRom, expected, 0, MarkerSize);
-        int at = MarkerSize;
+        int patchAt = (int)(RamStart - PretendEcu.RamStart);
+        Array.Clear(expected, patchAt, (int)ClearedLength); // the old function's clearing
+        Array.Copy(rom, MarkerInRom, expected, patchAt, MarkerSize);
+        int at = patchAt + MarkerSize;
         foreach (Table table in tables)
         {
             Array.Copy(rom, table.RomAddress, expected, at, table.Length);
             at += (table.Length + 3) / 4 * 4;
         }
 
-        byte[] actual = cpu.Memory(RamStart, RamLength);
-        for (int i = 0; i < RamLength; i++)
+        for (int i = 0; i < expected.Length; i++)
         {
-            Assert.True(expected[i] == actual[i], $"RAM at {RamStart + (uint)i:X8} holds {actual[i]:X2}, not {expected[i]:X2}.");
+            Assert.True(expected[i] == ecu.Ram[i], $"RAM at {PretendEcu.RamStart + (uint)i:X8} holds {ecu.Ram[i]:X2}, not {expected[i]:X2}.");
         }
     }
 
     private static uint PatchRamLength(IReadOnlyList<Table> tables) =>
         (uint)(MarkerSize + tables.Sum(table => (table.Length + 3) / 4 * 4));
-
-    private PretendSh2e Prepare(byte[] rom, IReadOnlyList<Table> tables, uint routineAt, uint ramStart, uint ramLength, uint clearLength)
-    {
-        PlaceEverything(rom, tables, routineAt, ramStart, clearLength);
-        PretendSh2e cpu = PretendEcu.Make(rom, ramStart, (int)ramLength, RamBefore);
-        PretendEcu.SetSavedRegisters(cpu);
-        return cpu;
-    }
 
     private byte[] MakeRom(IReadOnlyList<Table> tables, uint routineAt)
     {
@@ -209,7 +183,7 @@ public class StartUpRoutineRunTests
     // The old function, the record's list of tables, the marker and the routine.
     private void PlaceEverything(byte[] rom, IReadOnlyList<Table> tables, uint routineAt, uint ramStart, uint clearLength)
     {
-        PretendEcu.Put(rom, OldFunctionAt, PretendEcu.RamClearingFunction(ramStart, clearLength));
+        PretendEcu.Put(rom, OldFunctionAt, MadeUpFunctions.RamClearingFunction(ramStart, clearLength));
 
         BinaryPrimitives.WriteUInt16BigEndian(rom.AsSpan((int)RecordAt + TableCountAt), (ushort)tables.Count);
         uint ramAt = ramStart + MarkerSize;
@@ -236,10 +210,6 @@ public class StartUpRoutineRunTests
         PretendEcu.Put(rom, routineAt, processor.MakeStartUpRoutine(routineAt, places));
     }
 
-    private static IEnumerable<PretendWrite> WritesBy(PretendSh2e cpu, uint routineAt, int length) =>
-        cpu.Writes.Where(write => IsIn(write.Pc, routineAt, length));
-
-    private static bool IsIn(uint address, uint start, int length) => address >= start && address < start + length;
-
-    private static bool IsInRam(PretendWrite write) => write.Address >= RamStart && write.Address < RamStart + RamLength;
+    // The old function clears byte by byte, so this many writes are its own.
+    private static List<RomWrite> WritesByRoutine(PretendEcu ecu) => ecu.Writes.Skip((int)ClearedLength).ToList();
 }

@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using RomTrace.Definitions.Json;
 using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchMaker.Tests;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
@@ -51,7 +52,7 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
         _app = builder.Build();
         _app.UseWebSockets();
         _app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
-        var patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()]));
+        var patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
         _ = new PatchOnPages(patch, _app.Services.GetRequiredService<ClientHub>());
     }
 

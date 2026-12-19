@@ -1,41 +1,72 @@
-using System.Buffers.Binary;
+using RomTrace.PatchMaker.ShRunner;
 
 namespace RomTrace.PatchMaker.Sh.Tests;
 
 /// <summary>
-/// What the pretend processor runs in: a made-up 64 KB ROM, some RAM and a stack, with the
-/// registers set to numbers that show if a routine changes one.
+/// A pretend processor with a made-up ROM, with the registers that a function must keep set to
+/// numbers that show if a routine changes one. The memory and the registers can be looked at after
+/// the run.
 /// </summary>
-internal static class PretendEcu
+internal sealed class PretendEcu
 {
-    public const uint StackTop = 0xFFFFFF00;
+    public const uint RamStart = EcuMemory.RamStart;
+    public const uint StackTop = EcuMemory.StackTop;
 
     /// <summary>Where a routine returns to. Nothing is there: the run stops before it.</summary>
     public const uint Caller = 0x0F00;
 
-    private const uint StackStart = 0xFFFFF000;
-    private const int StackLength = 0x1000;
-    private const byte StackFill = 0x99;
+    private readonly EcuMemory _memory;
 
-    public static PretendSh2e Make(byte[] rom, uint ramStart, int ramLength, byte ramFill)
+    /// <param name="ramFill">what every byte of the RAM holds</param>
+    public PretendEcu(byte[] rom, byte ramFill)
     {
-        var processor = new PretendSh2e();
-        processor.AddMemory(0, rom, canBeWritten: false);
-        processor.AddMemory(ramStart, Enumerable.Repeat(ramFill, ramLength).ToArray(), canBeWritten: true);
-        processor.AddMemory(StackStart, Enumerable.Repeat(StackFill, StackLength).ToArray(), canBeWritten: true);
-        processor.R[15] = StackTop;
-        processor.PR = Caller;
-        return processor;
+        Ram = new byte[EcuMemory.RamLength];
+        Array.Fill(Ram, ramFill);
+        _memory = new EcuMemory(rom, Ram);
+        Cpu = new Sh2eCpu(_memory) { PR = Caller };
+        for (int register = 8; register <= 14; register++)
+        {
+            Cpu.R[register] = Sentinel(register);
+        }
+        Cpu.R[15] = StackTop;
     }
+
+    public Sh2eCpu Cpu { get; }
+
+    /// <summary>All of the RAM, as it is now.</summary>
+    public byte[] Ram { get; }
+
+    /// <summary>What was written to the RAM, in order. The stack isn't in it.</summary>
+    public List<RomWrite> Writes => _memory.Writes;
+
+    /// <summary>Runs from an address until it goes back to the caller.</summary>
+    public void Run(uint from, int mostSteps = 100_000) => Cpu.Run(from, Caller, mostSteps);
+
+    public byte[] RamAt(uint address, int length) => Ram.AsSpan((int)(address - RamStart), length).ToArray();
+
+    /// <summary>The 4 bytes at an address, which may be in the stack.</summary>
+    public uint LongAt(uint address) => _memory.Read32(address);
 
     /// <summary>A number for each of R8 to R14, to see if one changes.</summary>
     public static uint Sentinel(int register) => 0xC0DE0000u + (uint)register;
 
-    public static void SetSavedRegisters(PretendSh2e processor)
+    /// <summary>Checks that R8 to R15 are as they were.</summary>
+    public void AssertRegistersKept()
     {
         for (int register = 8; register <= 14; register++)
         {
-            processor.R[register] = Sentinel(register);
+            Assert.Equal(Sentinel(register), Cpu.R[register]);
+        }
+        Assert.Equal(StackTop, Cpu.R[15]);
+    }
+
+    /// <summary>Checks that nothing was put on the stack from this address down.</summary>
+    public void AssertStackUnusedBelow(uint address)
+    {
+        const uint unused = EcuMemory.StackFill * 0x01010101u;
+        for (uint at = address - 4; at >= StackTop - 0x100; at -= 4)
+        {
+            Assert.Equal(unused, LongAt(at));
         }
     }
 
@@ -43,31 +74,4 @@ internal static class PretendEcu
         Convert.FromHexString(hex.Replace(" ", "")).CopyTo(rom, (int)address);
 
     public static void Put(byte[] rom, uint address, byte[] bytes) => bytes.CopyTo(rom, (int)address);
-
-    /// <summary>
-    /// A made-up function like the ECU's own that the start-up routine calls first: it clears the
-    /// RAM from <paramref name="clearFrom"/>, then fills R0 to R7 with junk, which a function may do.
-    /// It has to be at a multiple of 4. Written by hand: each line is one instruction.
-    /// </summary>
-    public static byte[] RamClearingFunction(uint clearFrom, uint clearLength)
-    {
-        byte[] code = Convert.FromHexString((
-            "D00B" +  // mov.l @(2030),R0   where to clear from
-            "D10C" +  // mov.l @(2034),R1   how many bytes
-            "E200" +  // mov #0,R2
-            "2020" +  // mov.b R2,@R0       the loop
-            "7001" +  // add #1,R0
-            "4110" +  // dt R1
-            "8BFB" +  // bf the loop
-            "E0F1" + "E1F2" + "E2F3" + "E3F4" + "E4F5" + "E5F6" + "E6F7" + "E7F8" + // junk in R0 to R7
-            "000B" +  // rts
-            "0009")); // nop
-        var function = new byte[0x38];
-        code.CopyTo(function, 0);
-        BinaryPrimitives.WriteUInt32BigEndian(function.AsSpan(0x30), clearFrom);
-        BinaryPrimitives.WriteUInt32BigEndian(function.AsSpan(0x34), clearLength);
-        return function;
-    }
-
-    public const int RamClearingFunctionLength = 0x38;
 }

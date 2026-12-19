@@ -5,19 +5,23 @@ using RomTrace.RomEditor;
 namespace RomTrace.PatchMaker;
 
 /// <summary>
-/// Makes the live tuning patch, and takes it out again. It works on copies of a ROM's bytes, so
-/// when something is refused nothing has changed.
+/// Makes the live tuning patch, tries it on a pretend processor, and takes it out again. It works
+/// on copies of a ROM's bytes, so when something is refused nothing has changed.
 /// </summary>
 public sealed class RomPatcher
 {
     private readonly string _dataFolder;
     private readonly IReadOnlyList<IPatchProcessor> _processors;
+    private readonly IReadOnlyList<IRomRunner> _runners;
 
     /// <param name="dataFolder">where the files with what's known about each ROM are</param>
-    public RomPatcher(string dataFolder, IReadOnlyList<IPatchProcessor> processors)
+    /// <param name="processors">the processors a patch can be made for</param>
+    /// <param name="runners">the processors a patch can be tried on. One that can't be tried isn't made</param>
+    public RomPatcher(string dataFolder, IReadOnlyList<IPatchProcessor> processors, IReadOnlyList<IRomRunner> runners)
     {
         _dataFolder = dataFolder;
         _processors = processors;
+        _runners = runners;
     }
 
     /// <summary>
@@ -28,7 +32,8 @@ public sealed class RomPatcher
     internal PatchData ReadData(string internalId) => PatchDataReader.Read(_dataFolder, internalId);
 
     /// <summary>
-    /// Why no patch can be made for this ROM, whichever tables are picked, or "" if one can.
+    /// Why no patch can be made for this ROM, whichever tables are picked, or "" if nothing is
+    /// against it. It's quick: a patch is only tried when it's made.
     /// </summary>
     internal string WhyNotMake(byte[] rom, PatchData data, ChecksumReport checksums)
     {
@@ -44,7 +49,8 @@ public sealed class RomPatcher
     }
 
     /// <summary>
-    /// The ROM with a new patch for these tables. If it has one already, that's taken out first.
+    /// The ROM with a new patch for these tables, which did what it should on a pretend processor.
+    /// If it has one already, that's taken out first. It can take seconds.
     /// </summary>
     /// <param name="checksums">what the ROM's checksums were like when it was opened</param>
     /// <param name="defined">the tables of the ROM's definition</param>
@@ -62,6 +68,8 @@ public sealed class RomPatcher
         {
             throw new PatchRefusedException("The patch that was made couldn't be taken out again, so nothing was changed.");
         }
+        RomPatch patch = PatchRecordFinder.Find(patched).Patch!; // there is one, or it couldn't have been taken out
+        new PatchRunCheck(clean, patched, data, patch, RunnerFor(data)).Run();
         return patched;
     }
 
@@ -87,10 +95,15 @@ public sealed class RomPatcher
         byte[] clean = PatchRemover.WithoutPatch(rom);
         RomChecks.Check(clean, data, ProcessorFor(data));
         RomChecks.CheckOldPatch(rom, clean, data);
+        RunnerFor(data); // so the user hears it before picking tables
         return clean;
     }
 
     private IPatchProcessor ProcessorFor(PatchData data) =>
         _processors.FirstOrDefault(processor => processor.Name == data.Processor)
         ?? throw new PatchRefusedException($"RomTrace can't make a patch for the processor \"{data.Processor}\".");
+
+    private IRomRunner RunnerFor(PatchData data) =>
+        _runners.FirstOrDefault(runner => runner.Processor == data.Processor)
+        ?? throw new PatchRefusedException($"RomTrace can't check a patch for the processor \"{data.Processor}\", so it can't make one.");
 }

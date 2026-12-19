@@ -1,5 +1,6 @@
 using RomTrace.Definitions.Json;
 using RomTrace.PatchMaker.Sh;
+using RomTrace.PatchMaker.ShRunner;
 using RomTrace.RomEditor;
 
 namespace RomTrace.PatchMaker.Tests;
@@ -22,7 +23,7 @@ public sealed class OpenRomPatchTests : IDisposable
         romSession = new RomSession(() => folder, [new JsonDefinitionFormat()]);
         romSession.RomMayHaveChanged += (_, opened) => rom = opened;
         romSession.Send += message => romState = message as RomStateMessage ?? romState;
-        patch = new OpenRomPatch(romSession, new RomPatcher(DataFolder, [new Sh2eProcessor()]));
+        patch = new OpenRomPatch(romSession, new RomPatcher(DataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
         patch.Changed += () => Interlocked.Increment(ref looks);
         Directory.CreateDirectory(DataFolder);
         WriteDataFile(PatchDataText.Good);

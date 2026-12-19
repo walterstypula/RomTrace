@@ -27,7 +27,7 @@ let listSignature = null;  // the tables in the list now, as text, so it's only 
 
 const waitingTexts = {
   look: "Looking at this ROM...",
-  make: "Putting the patch in the ROM...",
+  make: "Making the patch and trying it on a pretend processor. This can take some seconds...",
   takeOut: "Taking the patch out...",
 };
 
@@ -37,7 +37,8 @@ export function renderPatchState(message) {
   const wasMaking = waitingFor === "make";
   patchState = message;
   // If the ROM is changed elsewhere while waiting, that message ends the wait too. The buttons are
-  // then back a moment early, which does no harm: RomTrace does one thing at a time.
+  // then back early, which does no harm: a patch that was being made is refused, as the ROM isn't
+  // the same any more, and the user is told.
   waitingFor = null;
   const patchChanged = forgetOldChoices(message);
   render();

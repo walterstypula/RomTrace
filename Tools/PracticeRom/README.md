@@ -6,7 +6,7 @@ its patch data file, for trying RomTrace without a car or a real ROM. Built on .
 It's a supporting tool, kept apart from the app: it has its own solution, `PracticeRom.slnx`,
 and isn't part of `RomTrace.slnx`.
 
-**Never flash it to a car.** There's no working program in it.
+**Never flash it to a car.** There's no working engine program in it.
 
 ## Running it
 
@@ -46,7 +46,9 @@ so the Simulator can stand in for a car with this ROM.
 The patch is only its record, which says where the three tables' copies would be in the ECU's
 RAM, and the three pointers it changed. One that RomTrace makes has its machine code too, and can
 cover `Practice Idle`. The ROM has what RomTrace looks for to make it: a pointer to a description of
-each table, and a few bytes in place of the two functions a patch changes.
+each table, and the two functions a patch changes. They're short, but whole: RomTrace runs them to check
+a patch before it makes one. A practice ROM made before RomTrace did that has only their first bytes, and no
+patch can be made for it: delete the three files and run the tool again.
 
 Each time the tool runs, the patch gets a new random number, so two practice ROMs are two different
 patches.

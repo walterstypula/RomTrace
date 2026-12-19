@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
+    <!-- Only to run the machine code; the two projects never use each other. -->
+    <ProjectReference Include="..\..\src\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
   </ItemGroup>
 
 </Project>
