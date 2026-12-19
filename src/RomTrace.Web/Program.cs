@@ -13,6 +13,8 @@ using RomTrace.Definitions.RomRaider;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Dialogs.Windows;
 using RomTrace.LiveTuning;
+using RomTrace.PatchMaker;
+using RomTrace.PatchMaker.Sh;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
@@ -143,9 +145,11 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
-// Both before any page can connect, so before a ROM can be opened: the second only hears of ROMs from then on.
+// All before any page can connect, so before a ROM can be opened: the last two only hear of ROMs from then on.
 _ = new AgentOnPages(agentAccess, app.Services.GetRequiredService<ClientHub>());
 _ = new LiveOnPages(liveTuner, session, romSession, app.Services.GetRequiredService<ClientHub>());
+var patcher = new RomPatcher(Path.Combine(AppSettings.ConfigFolder, "patch-data"), [new Sh2eProcessor()]);
+_ = new PatchOnPages(new OpenRomPatch(romSession, patcher), app.Services.GetRequiredService<ClientHub>());
 
 try
 {

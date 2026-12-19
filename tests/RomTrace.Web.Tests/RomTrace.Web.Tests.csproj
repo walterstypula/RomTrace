@@ -35,6 +35,12 @@
     <None Include="..\RomTrace.RomEditor.Tests\TestData\sample-rom-defs.json" Link="TestData\sample-rom-defs.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Live tuning's made-up patched ROM, and the made-up logger.json. -->
     <Compile Include="..\RomTrace.LiveTuning.Tests\PatchedRom.cs" Link="Shared\PatchedRom.cs" />
+    <Compile Include="..\RomTrace.PatchMaker.Tests\MadeUpRom.cs" Link="Shared\MadeUpRom.cs" />
+    <Compile Include="..\RomTrace.PatchMaker.Tests\PatchDataText.cs" Link="Shared\PatchDataText.cs" />
+    <Compile Include="..\RomTrace.PatchMaker.Tests\TestFolder.cs" Link="Shared\TestFolder.cs" />
+    <!-- The pretend processor, to run the start-up routine of the patch that was made. -->
+    <Compile Include="..\RomTrace.PatchMaker.Sh.Tests\PretendSh2e.cs" Link="Shared\PretendSh2e.cs" />
+    <Compile Include="..\RomTrace.PatchMaker.Sh.Tests\PretendEcu.cs" Link="Shared\PretendEcu.cs" />
     <None Include="..\RomTrace.Tests\TestData\sample-logger.json" Link="TestData\sample-logger.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
