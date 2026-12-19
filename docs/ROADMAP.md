@@ -38,7 +38,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Step 1 (read only) built 2026-12-18, not yet tried on a car or in the real app. Steps 2 and 3 not started |
+| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, only with simulated cars and the page in a browser with made-up messages. Step 3 (making the patch) not started: until then nothing can go to a real car. Question 7 must be settled before any use on a car |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -76,16 +76,28 @@ RomTrace then writes that copy over SSM. RomTrace makes the patch itself. Undern
 a short loop that can be trusted: the table on screen and the table in the car must always be
 the same, and RomTrace must never think they differ because of a bad read.
 
-**Where it is (2026-12-18).** Step 1 (read only) is built: order-of-work items 1 to 7 are done,
-with tests, QA, an audit and two reviews. Steps 2 and 3 are not started. The entry stays In
-progress until all three are done.
+**Where it is (2026-12-18).** Steps 1 (read only) and 2 (writing, with read-back) are built:
+order-of-work items 1 to 11 are done, with tests, QA, an audit and reviews. Step 3 (making the
+patch) is next and not started. The entry stays In progress until it's done.
 - *Not checked:* anything on a real car or ECU. A real patched ECU can't exist until step 3
-  makes a patch, so step 1 has only met the Simulator and made-up ROMs.
+  makes a patch, so steps 1 and 2 have only met simulated cars and made-up ROMs. Until step 3,
+  nothing can go to a real car.
 - *Not checked:* the finished page in the real app with the Simulator. It was tried in a browser
   with pretend messages. To do under "Try the finished pages in the real app".
-- *Known limits to deal with in step 2:* a quick restart between two pieces of one table isn't
-  noticed until the session number is used; with every table read and no ECU values ticked, a
-  restart or another car isn't noticed at all. The README says both.
+- *To prove on a car:* that the write's answer is a real read of the memory written. The session
+  number, read separately at each check, gives some proof.
+- *Question 7 must be settled before any use on a car*, and covers 4-byte values too.
+- *Known limit, as before:* with every table read, no ECU values ticked and sending off, a
+  restart or another car isn't noticed. The README says so. While sending is on it's checked.
+- *How step 2 ended up, and where it differs from the design:*
+  - After the car takes the session number, everything is read from it again, so another car
+    with the same patch can't be given the first one's bytes.
+  - The marker is checked every 10 seconds, or every 30 while a log file is open (the design
+    said not while logging).
+  - A value the car refuses twice stays in the table, marked as differing, so undo doesn't get
+    stuck (the design only said it isn't sent again).
+  - A table is covered only if the patch's value size equals the definition's. The patch's RAM
+    is at most 64 KB.
 
 This is the first feature that writes to the car, and a wrong write goes straight into a running
 engine. A shop must be certain which customer's car and ROM it is writing to, and never leave one
@@ -138,7 +150,7 @@ customer's values in another's car. Home tuners want the quick loop with the lap
 - The Simulator pretends to have a patched ECU, so this can be tried without a car. The README
   says what it does and that nothing is written to the car.
 
-*Step 2: writing, with read-back.*
+*Step 2: writing, with read-back.* (Built 2026-12-18; see "Where it is".)
 - A change counts only once it's correct both in the table and on the car. A changed cell is *not
   checked* ("waiting for the car") until it is written and read back. If the car has the new
   value, it's *in step*; if it still has the old one, the table goes back too and says the car
@@ -330,11 +342,12 @@ patched ROM, so `Tools/PracticeRom` writes a made-up one with its definition.
 5. (Done) The Simulator's memory.
 6. (Done) `LiveTuner` reading: the states, a bad reply never a difference, another car's marker, order.
 7. (Done) Start from the car, as one undo step, and `LiveOnPages`; then the page and README.
-8. Step 2. `WriteBlock` on each connection: the exact bytes sent, and bad answers.
-9. `CheckChange`: a "no" leaves the ROM, undo and redo as they were.
-10. `LiveTuner` writing: only the last value sent, limits, axes, nothing outside the patch's RAM, a
+8. (Done) Step 2. `WriteBlock` on each connection: the exact bytes sent, and bad answers.
+9. (Done) `CheckChange`: a "no" leaves the ROM, undo and redo as they were.
+10. (Done) `LiveTuner` writing: only the last value sent, limits, axes, nothing outside the patch's RAM, a
     refusal put back once and not sent again, a cell changed since, a restart, a lost car.
-11. The two new Simulators and the messages; then the page and README.
+11. (Done) The two new Simulators and the messages; then the page and README.
+12. Step 3: the patch maker (not started).
 
 **Order.** The record and marker are designed first, since every step uses them. Then steps 1
 and 2 are built and tried on the Simulator, and step 3 last, most slowly. Steps 1 and 2 can only
@@ -365,7 +378,8 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
 6. *Where does what's known about the first ECU live (step 3)?* It's real data, so it can't be in
    the repository. Recommendation: a file in the user's own RomTrace folder, with a made-up one for
    the tests.
-7. *Is a half-written value a risk to the engine?* To find out from the ROM before step 2 is used on
+7. *Is a half-written value a risk to the engine?* Open, and must be settled before any use on a
+   car. It covers 4-byte values too, not only values split across a pause. To find out from the ROM before step 2 is used on
    a car: which tables are read by code that can interrupt a write. If it's a risk for some, the
    patch prevents it or those tables aren't written live.
 
