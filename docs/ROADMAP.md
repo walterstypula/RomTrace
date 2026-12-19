@@ -39,7 +39,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
 | [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, steps 3 (making the patch) and 4 (the processor check) built 2026-12-19. Checked only with made-up ROMs, the Simulator, the machine code on a pretend processor, and one trial on one real 32-bit ROM (patch made, then taken out, giving back the identical file; not flashed). Nothing has run on a real ECU. Left: the steps by hand, and the list under "Before a first real flash" |
-| [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
+| [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Done | 2026-12-19 | Never seen on a real cable: tested only with pretend drivers that hang |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
 | [Let an AI agent read logs and edit ROMs (MCP)](#let-an-ai-agent-read-logs-and-edit-roms-mcp) | Done | 2026-12-13 | Try it with a real agent app (Claude Desktop or Claude Code), and on Linux and Mac |
@@ -640,14 +640,31 @@ the page, but not in RomTrace itself with the simulator or a car.
 
 Smaller steps and ideas that came out of finished work. Not started.
 
-### A cable driver that hangs stops every logger command
-
-Stopping reading waits for the reader with no time limit, and later logger commands wait for that. So
-if a cable's driver never answers, they all wait until RomTrace is restarted. That includes Quit.
-Connecting waits for the driver in the same way. Found by reading the code, never seen. It needs a
-design: the connection can't safely be closed while its driver is still busy.
+Nothing at the moment.
 
 ## Done
+
+### A cable driver that hangs stops every logger command
+
+Done 2026-12-19. Tested with pretend drivers and a pretend device that hang. Never seen on a real cable.
+
+**The problem.** Each logger command waits for the one before it. If a cable's driver never came back
+from a call, every later command waited until RomTrace was restarted, Quit too. Found by reading the code.
+
+**What it does.** RomTrace waits at most 20 seconds for a driver, then says it stopped answering, and
+disconnects. Other cables and everything else still work. Quit doesn't wait its turn, though
+RomTrace can take about 20 seconds to finish closing while a driver is stuck.
+
+**Design**
+- Each connection through a real cable does its calls on a thread of its own (`TimeLimitedEcuConnection`
+  in `RomTrace.Core`), and the caller stops waiting after the limit. The kinds of cable know nothing of it.
+- A connection can't safely be closed while its driver is busy. So after giving up, nothing more is sent,
+  and the thread closes the connection when the driver comes back. If it never does, the thread stays
+  until RomTrace closes.
+- Until then the same cable isn't opened again, as a second connection in a stuck driver might hang too.
+- A write that was given up may still reach the car. Live tuning already treats a write with no answer
+  as unknown, and reads the car's table again after connecting.
+- A device's plugin has the same limit for connecting and closing.
 
 ### See an AI agent's changes live in the ROM tab
 
