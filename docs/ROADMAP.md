@@ -38,7 +38,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
-| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, only with simulated cars and the page in a browser with made-up messages. Step 3 (making the patch) not started: until then nothing can go to a real car. Question 7 must be settled before any use on a car |
+| [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, only with simulated cars and the page in a browser with made-up messages. Step 3 (making the patch) designed, not started: until then nothing can go to a real car |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Later | | A design |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -86,7 +86,7 @@ patch) is next and not started. The entry stays In progress until it's done.
   with pretend messages. To do under "Try the finished pages in the real app".
 - *To prove on a car:* that the write's answer is a real read of the memory written. The session
   number, read separately at each check, gives some proof.
-- *Question 7 must be settled before any use on a car*, and covers 4-byte values too.
+- *Half-written values (question 7) are a risk*, so step 3's patch must prevent them.
 - *Known limit, as before:* with every table read, no ECU values ticked and sending off, a
   restart or another car isn't noticed. The README says so. While sending is on it's checked.
 - *How step 2 ended up, and where it differs from the design:*
@@ -320,12 +320,94 @@ other difference: *differs*, and nothing is sent until the start-from question i
 - `LiveTuner` has one lock, never held while asking the ECU, calling the ROM editor or sending. The
   reader never waits for the ROM editor, whose Open window can be up for minutes.
 
-*The patch maker* (step 3; the detail waits until steps 1 and 2 are done). What's known about an
-ECU is data: ROM ID, processor, start-up pointer, free RAM and ROM, and each table's pointer, group
-and the tables it goes with. The processor's project makes the description copies and the routine.
-Injector scaling's pointer goes straight to its value in RAM, with no description. To change the
-choice, the old pointers are put back from the record, the ROM space is emptied, and a new patch is
-made. The cells in the ROM never move, so their values stay.
+*What's known about an ECU* (step 3) is a file the user supplies, one for each ROM ID, in
+`.romtrace/patch-data`. It's named after the ID text in the ROM that the definition gives
+(`internalIdString`), like `MADEUP01.json`. That text must be only letters and digits before it's
+used as a file name. With no file, RomTrace says it doesn't know this ROM's ECU and makes nothing.
+A broken or newer file is named, with why. Addresses and bytes are hex text (values made up):
+
+```json
+{ "formatVersion": 1, "internalId": "MADEUP01", "romId": "0102030405", "processor": "SH-2E",
+  "startUpPointer": { "address": "1000", "holds": "00002000" },
+  "blockWrite": { "address": "3002", "holds": "2FE62FD62FC6E500E601" },
+  "freeRam": { "start": "FFFF8000", "length": "1000" },
+  "freeRom": { "start": "8000", "length": "4000" },
+  "tables": [
+    { "name": "Test Timing", "group": "Timing", "picked": true, "goesWith": ["Test Timing B"],
+      "cells": "5000", "across": 5, "down": 3, "valueSize": 1,
+      "pointers": [{ "address": "1100", "holds": "00004000", "kind": "twoAxis" }] } ] }
+```
+
+- `kind` is `oneAxis`, `twoAxis` or `value` (the pointer goes straight to the cells, with no
+  description). Cells reached two ways are one table with two pointers.
+- `romId` is the one the ECU gives on connecting, for the record and marker. `picked` is the
+  starting choice. Tables in `goesWith` go in or out together.
+- A table can be picked only if the definition has one with the same cells, length and value size.
+  Otherwise it's listed with the reason, and so are those it goes with.
+
+*Making a patch* (`PatchMaker`) works on a copy of the open ROM's bytes:
+1. Take out a patch that's there: put back what the changed pointers held, and fill its ROM space
+   with 0xFF. A damaged, newer or doubled record is refused, as it can't be trusted for this.
+2. Check the data file against the bytes: every `holds` is there, each description has the
+   right counts and cells pointer, and the free ROM is all 0xFF. Anything else is refused by name.
+   A ROM whose checksums were wrong when opened is refused too, as it may be a bad read.
+3. Lay it out. ROM: the two routines, the marker's 16 bytes, the description copies, the record.
+   RAM: the marker, then the tables in the file's order. Each starts on a multiple of 4. Nothing
+   picked, or too much for the RAM or ROM, is refused, and says so.
+4. Build it, find its record with `PatchRecordFinder`, and compare that with what was meant.
+
+The runs of bytes that differ become one `RomImage.Apply`, called "the live tuning patch", through
+`EditOpenRomAsync`: one undo step, or nothing at all. Taking the patch out is step 1 alone. The
+cells in the ROM never move, so their values stay. Save As needs no change: it never overwrites a
+file, and fixes the checksums, or says it can't.
+
+*The processor's part* (`PatchMaker.Sh`, behind the one interface `PatchMaker` has) makes the
+machine code, from a few small methods named after the instructions. `PatchRecord` gets a public
+way to say where the record's table list starts. All code here is big-endian.
+- *Start-up routine.* The start-up pointer is changed to it. It calls what the pointer held before,
+  then copies each table in the record's list to RAM, then the marker, last. It copies byte by
+  byte, as a 4-byte read at an odd address crashes the processor. The filling zeros are there
+  already, as the RAM was just cleared.
+- *Description copies.* The first 20 bytes (one axis, cells pointer at +8) or 28 (two axes, at +12),
+  with the cells pointer changed to RAM. The type in them isn't reliable, so it isn't used.
+- *Block-write routine* (the answer to question 7). The start of the ECU's block-write function,
+  which writes up to 4 bytes a call, becomes a jump to this. It saves the interrupt mask and raises
+  it (`or #0xE0`, so never lowers it), runs the instructions the jump replaced and the rest of the
+  function, then puts the mask back. The function's answer in R0 is kept. It runs only when
+  something writes a block over SSM.
+- The jump is `mov.l @(disp,PC),R0`, `jmp @R0`, `nop`, the address: 10 bytes at 2 past a multiple
+  of 4. At a multiple of 4 it needs one more `nop`: 12. `holds` gives exactly those bytes. Only
+  `mov #n,Rn` and `mov.l Rm,@-R15` can be moved, and none using R0, which the jump uses.
+  Anything else is refused. The bytes fall in 3 whole groups of 4, recorded as three changed
+  pointers, so the record stays at version 1.
+
+*Checked by hand* by whoever writes a data file, as code can't. The README lists these, and the
+user goes through them before the first flash:
+- It has no fuel cut, rev or boost limit, knock detection or throttle table.
+- The start-up clearing covers all the free RAM, nothing clears it again later, and the stack isn't
+  in what it clears (or the routine's way back is lost and the car won't start).
+- The block-write function takes nothing from the stack, nothing jumps into the bytes replaced, and
+  between bytes it puts back the interrupt mask it found, not a fixed one.
+- No code that reads a live 4-byte value runs on a level 15 interrupt, which the mask doesn't stop.
+- The free RAM has been logged on the unpatched car, and never changed.
+
+*`LiveTuner` and a patch made in the open ROM.* Today it looks for the record only when a ROM is
+opened. It must look after every change, and when the record isn't the same one (made, taken out,
+undone), start again as for a new ROM, with writing off. While writing is on, `CheckChange` also
+refuses any change to the patch's ROM space or changed pointers. That covers making, taking out,
+undo and redo.
+
+*Messages.* `PatchOnPages` in Web, like `LiveOnPages`. A command's work isn't waited for, so the
+page's next command isn't held up, and the file is read before the ROM editor is asked for anything.
+- From the page, each with RomNumber: `patch.look`, `patch.make` (Tables, by name) and
+  `patch.takeOut`. An old number is refused.
+- To every page: `patchState`, with RomNumber, Problem, HasPatch, RamFree, Tables (Name, Group,
+  Picked, Bytes, GoesWith, Problem), Changes (a line each: what was changed where) and Checksums.
+  With a patch in the ROM, Picked is what it covers. It's sent again when the ROM changes.
+
+*The page.* A "Live tuning patch..." button in the ROM tab opens a window: the tables by group with
+checkboxes, those that go together ticked together, and the RAM left. Make or Take out, then the
+list of changes, the one warning, that it has to be flashed to take effect, and Save as.
 
 *The Simulator.* `SimulatedEcuConnection` gets memory: bytes put at an address are read back, and
 block writes change them. Web fills it on connecting from the open ROM as opened, as if just
@@ -347,7 +429,19 @@ patched ROM, so `Tools/PracticeRom` writes a made-up one with its definition.
 10. (Done) `LiveTuner` writing: only the last value sent, limits, axes, nothing outside the patch's RAM, a
     refusal put back once and not sent again, a cell changed since, a restart, a lost car.
 11. (Done) The two new Simulators and the messages; then the page and README.
-12. Step 3: the patch maker (not started).
+12. Step 3. The ECU data file: a good one reads; missing, broken, newer and wrong-ID ones say why.
+13. `LiveTuner` notices a patch made, taken out or undone in the open ROM, and refuses it while
+    writing is on.
+14. `PatchMaker.Sh`: the exact bytes, worked out by hand, for both routines, both jump lengths and
+    each description; every instruction that can't be moved is refused.
+15. `PatchMaker`, on a small made-up ROM in its tests: make, change the choice, take out (the same
+    bytes as before), edited values kept, one undo step, and every refusal leaves the ROM alone.
+16. `PatchOnPages` and its messages, and the README with the checks by hand.
+17. The page.
+18. `Tools/PracticeRom` also writes a data file, and puts what it needs in the ROM, so a patch can
+    be taken out and made again with the Simulator.
+
+Then the auditor, and the processor check (question 4), before any flash.
 
 **Order.** The record and marker are designed first, since every step uses them. Then steps 1
 and 2 are built and tried on the Simulator, and step 3 last, most slowly. Steps 1 and 2 can only
@@ -375,13 +469,13 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
    flashed.
 5. *May an AI agent's changes reach the car?* Taken as no: agents can't change a live table while
    writing is on, and the README goes on promising they can't reach the car.
-6. *Where does what's known about the first ECU live (step 3)?* It's real data, so it can't be in
-   the repository. Recommendation: a file in the user's own RomTrace folder, with a made-up one for
-   the tests.
-7. *Is a half-written value a risk to the engine?* Open, and must be settled before any use on a
-   car. It covers 4-byte values too, not only values split across a pause. To find out from the ROM before step 2 is used on
-   a car: which tables are read by code that can interrupt a write. If it's a risk for some, the
-   patch prevents it or those tables aren't written live.
+6. *Where does what's known about the first ECU live (step 3)?* Settled: it's real data, so never in
+   the repository. It's a file in the user's own `.romtrace/patch-data`, with made-up ones for the
+   tests and the practice ROM.
+7. *Is a half-written value a risk to the engine?* Answered from the ROM: yes. At least one table of
+   4-byte values is read by code that can interrupt a write between two bytes, so one calculation
+   could use a half old, half new value, which can be far off. The patch prevents it, with the
+   block-write routine in the design. Still to be seen working on a car.
 
 ## Planned
 
