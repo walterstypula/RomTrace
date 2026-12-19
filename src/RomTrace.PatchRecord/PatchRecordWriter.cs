@@ -7,6 +7,20 @@ namespace RomTrace.PatchRecord;
 /// </summary>
 public static class PatchRecordWriter
 {
+    // For code in the ECU that goes through the tables itself.
+
+    /// <summary>
+    /// Where the number of tables is, in bytes from the record's start. It's 2 bytes.
+    /// </summary>
+    public const int TableCountAt = RecordLayout.TableCountAt;
+
+    /// <summary>
+    /// Where the list of tables is, in bytes from the record's start. Each table has 16 bytes:
+    /// where it is in the ROM, where its copy is in RAM and its length (4 bytes each), then 4
+    /// that the ECU doesn't need.
+    /// </summary>
+    public const int TablesAt = RecordLayout.TablesAt;
+
     /// <summary>
     /// The record's bytes, to be put in the ROM on a multiple of 4. Whether the patch fits a ROM
     /// isn't checked here: find the record in the finished ROM to check that.
