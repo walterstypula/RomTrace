@@ -68,7 +68,8 @@ $solutions = @(
     (Join-Path $repo 'RomTrace.slnx'),
     (Join-Path $repo 'Tools/LoggerXmlToJson/LoggerXmlToJson.slnx'),
     (Join-Path $repo 'Tools/RomDefsXmlToJson/RomDefsXmlToJson.slnx'),
-    (Join-Path $repo 'Tools/PracticeRom/PracticeRom.slnx')
+    (Join-Path $repo 'Tools/PracticeRom/PracticeRom.slnx'),
+    (Join-Path $repo 'Tools/PatchDataFinder/PatchDataFinder.slnx')
 )
 
 # Runs a command-line program, and stops the script if it fails. PowerShell doesn't stop

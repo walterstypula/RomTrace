@@ -544,9 +544,11 @@ patch out**). Save and flash the ROM after that too.
 until it's been tried on that car. Do [the checks by hand](#check-by-hand-before-the-first-flash) first.
 
 It works only for a ROM it has a **patch data file** for, which says where things are in that ROM.
-RomTrace comes with none. The file goes in `.romtrace/patch-data` in your home folder, named after the ID
-text in the ROM (the definition's `internalIdString`), like `MADEUP01.json`. The processor can only be
-the `SH-2E` for now. Everything in this example is made up:
+RomTrace comes with none. The PatchDataFinder tool drafts one from your ROM and its definition
+([Tools/PatchDataFinder/README.md](Tools/PatchDataFinder/README.md)), and you check the draft by hand. The file goes
+in `.romtrace/patch-data` in your home folder, named after the ID text in the ROM (the definition's
+`internalIdString`), like `MADEUP01.json`. The processor can only be the `SH-2E` for now.
+Everything in this example is made up:
 
 ```json
 {

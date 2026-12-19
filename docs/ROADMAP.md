@@ -39,6 +39,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
 | [Live tuning: one table, kept the same in the ROM and on the car](#live-tuning-one-table-kept-the-same-in-the-rom-and-on-the-car) | In progress | | Steps 1 (read only) and 2 (writing) built 2026-12-18, steps 3 (making the patch) and 4 (the processor check) built 2026-12-19. Checked only with made-up ROMs, the Simulator, the machine code on a pretend processor, and one trial on one real 32-bit ROM (patch made, then taken out, giving back the identical file; not flashed). Nothing has run on a real ECU. Left: the steps by hand, and the list under "Before a first real flash" |
+| [A tool that drafts a patch data file](#a-tool-that-drafts-a-patch-data-file) | Done | 2026-12-19 | Log the free RAM on a car, and check a draft by hand |
 | [A cable driver that hangs stops every logger command](#a-cable-driver-that-hangs-stops-every-logger-command) | Done | 2026-12-19 | Never seen on a real cable: tested only with pretend drivers that hang |
 | [See an AI agent's changes live in the ROM tab](#see-an-ai-agents-changes-live-in-the-rom-tab) | Done | 2026-12-16 | Try it in the real app with a real agent, and on Linux and Mac |
 | [Let the agent see a log by table cell (MCP)](#let-the-agent-see-a-log-by-table-cell-mcp) | Done | 2026-12-16 | Try it with a Simulator log, in "Try the finished pages in the real app" |
@@ -643,6 +644,48 @@ Smaller steps and ideas that came out of finished work. Not started.
 Nothing at the moment.
 
 ## Done
+
+### A tool that drafts a patch data file
+
+Done 2026-12-19. Tried on real ROMs, never on a car.
+
+**The problem.** A live tuning patch needs a patch data file: where each table, its pointers, two of the
+program's functions and some unused ROM and RAM are. RomTrace comes with none, and working one out by hand
+is slow work with a disassembler. Without one, live tuning is out of reach for nearly everyone.
+
+**What it does.** `Tools/PatchDataFinder`, a command-line tool with its own solution, looks through a ROM with its
+definition and writes a draft. It's not in the app: the draft has to be checked by hand, so it shouldn't feel
+like a button that makes a patch safe.
+
+**Design.**
+- *Nothing uncertain is written.* Each function must be found exactly once, by how it starts. If one of them, the
+  free ROM or the free RAM isn't found, or no table is, there's no file, and it says what's missing.
+- *Tables come from a fixed list of names*, so no fuel cut, limit, knock detection or throttle table can get in.
+  A table is found by the address of its values: first the program's description of it, checked as the patch
+  maker does, then every pointer to that. If its address is also somewhere else, it's left out.
+- *Free RAM* is what the start-up function clears (run on the pretend processor), that no address in the
+  program points into. That can't prove nothing uses it, so it always says to log it on the car. It stays
+  away from the stack, so a ROM that doesn't say where the stack starts is refused.
+- *Addresses kept in 2 bytes count too*, but other numbers can look like the instruction that loads one. So
+  that only counts near a function, and not inside a 4-byte number the program loads.
+- *The patch maker's own reader reads the draft back*, so it never leaves one RomTrace refuses without saying so.
+- It changes nothing in RomTrace, and knows ROMs only by the instructions two functions start with.
+
+**Done means.** On a ROM whose file was made by hand, the draft has the same tables, pointers and functions, and
+RomTrace makes a patch from it. On other ROMs it writes a draft RomTrace accepts, or says what it can't find.
+
+**What was checked.**
+- Tests on a made-up ROM, with one thing changed at a time.
+- The one real ROM whose file was made by hand: all 20 tables, their pointers and both functions are the
+  same. The draft also has 7 tables for cruising that the file by hand didn't. The free RAM it picked is
+  inside the part picked by hand; the free ROM is another empty part.
+- 18 more real 32-bit ROMs. 6 from 2005 to 2007 gave a draft. The other 12 gave a reason: 4 from 2004 have no
+  empty ROM, 6 from 2008 on have a block write function the patch can't change, and 2 files don't have the
+  ECU's boot program, which says where the stack starts.
+- RomTrace made a patch from all 7 drafts (not saved, not flashed). In 4 of them the free RAM is too small
+  for every picked table: the fewest that fit, taken in order, was 2 of 17. The tool says to pick fewer.
+
+**Not checked.** Nothing was logged or flashed on a car, so no free RAM it picked is proven.
 
 ### A cable driver that hangs stops every logger command
 

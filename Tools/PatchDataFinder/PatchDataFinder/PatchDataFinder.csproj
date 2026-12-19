@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\RomTrace.Definitions.EcuFlash\RomTrace.Definitions.EcuFlash.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.Definitions.RomRaider\RomTrace.Definitions.RomRaider.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchRecord\RomTrace.PatchRecord.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.Profiles\RomTrace.Profiles.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+  </ItemGroup>
+
+</Project>

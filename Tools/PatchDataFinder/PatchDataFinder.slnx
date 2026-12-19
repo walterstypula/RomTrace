@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PatchDataFinder.Tests/PatchDataFinder.Tests.csproj" />
+  <Project Path="PatchDataFinder/PatchDataFinder.csproj" />
+</Solution>
