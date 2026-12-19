@@ -33,7 +33,11 @@ public sealed record PatchMarker(ushort Version, string RomId, uint PatchNumber,
     private const int RomIdAt = 2;
     private const int ZeroAt = 7;
     private const int PatchNumberAt = 8;
-    private const int SessionNumberAt = 12;
+
+    /// <summary>
+    /// Where the session number starts: the only part that is ever written to the car.
+    /// </summary>
+    public const int SessionNumberAt = 12;
 
     /// <summary>
     /// The marker this patch's start-up routine leaves in RAM when the key is turned on.

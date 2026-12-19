@@ -13,22 +13,37 @@ internal sealed class LiveSetup : IDisposable
 
     private int _filesWritten;
 
-    public LiveSetup()
+    /// <param name="realClock">the computer's own time, for a test with other threads; otherwise <see cref="Clock"/></param>
+    /// <param name="putBackWait">how long putting back a refused value waits for the ROM, or null for as long as usual</param>
+    public LiveSetup(bool realClock = false, bool fuelTwice = false, TimeSpan? putBackWait = null)
     {
-        File.WriteAllText(Path.Combine(Folder, "definition.json"), PatchedRom.Definition());
+        Tuner = new LiveTuner(realClock ? TimeProvider.System : Clock);
+        Car.State = () => Tuner.State;
+        File.WriteAllText(Path.Combine(Folder, "definition.json"), PatchedRom.Definition(fuelTwice));
         RomSession = new RomSession(() => Folder, [new JsonDefinitionFormat()]);
         RomSession.RomMayHaveChanged += (number, rom) =>
         {
             Rom = rom;
             Tuner.LookAtRom(number, rom);
         };
+        RomSession.CheckChange = Tuner.WhyNotChange;
+        RomSession.Send += message =>
+        {
+            if (message is RomStateMessage state)
+            {
+                Status = state.Status;
+            }
+        };
+        _ = new PutBackRefused(Tuner, RomSession, putBackWait);
     }
 
     public string Folder { get; } = Directory.CreateTempSubdirectory("RomTraceLive").FullName;
 
     public RomSession RomSession { get; }
 
-    public LiveTuner Tuner { get; } = new();
+    public LiveTuner Tuner { get; }
+
+    public TestClock Clock { get; } = new();
 
     public FakeCar Car { get; } = new();
 
@@ -36,6 +51,11 @@ internal sealed class LiveSetup : IDisposable
     /// The open ROM.
     /// </summary>
     public RomImage Rom { get; private set; } = null!;
+
+    /// <summary>
+    /// What the ROM editor last said it did.
+    /// </summary>
+    public string Status { get; private set; } = "";
 
     public void Dispose() => Directory.Delete(Folder, recursive: true);
 
@@ -55,8 +75,50 @@ internal sealed class LiveSetup : IDisposable
         await OpenAsync(PatchedRom.Make());
     }
 
-    public Task ChangeRomAsync(int address, byte value) =>
-        RomSession.EditOpenRomAsync(RomSession.OpenRomNumber, null, LongWait, open =>
+    /// <summary>
+    /// Opens a ROM that's the same in the car, reads it all and turns writing on.
+    /// </summary>
+    public async Task OpenAndWriteAsync()
+    {
+        await OpenWithTheSameInTheCarAsync();
+        ReadAll();
+        TurnOnWriting();
+    }
+
+    public void TurnOnWriting()
+    {
+        Tuner.TurnOnWriting(Command("live.allowWriting"));
+        ReadAll();
+        Assert.Equal("on", Tuner.State.Writing);
+        Car.Writes.Clear(); // so a test only sees its own
+    }
+
+    /// <summary>
+    /// Waits until quick changes are over, then lets the tuner do all it has to.
+    /// </summary>
+    public void SendAll()
+    {
+        Clock.Advance(TimeSpan.FromSeconds(0.3));
+        ReadAll();
+    }
+
+    /// <summary>
+    /// Waits for what happens on another thread.
+    /// </summary>
+    public static async Task WaitUntilAsync(Func<bool> happened)
+    {
+        DateTime giveUp = DateTime.UtcNow.AddSeconds(20);
+        while (!happened())
+        {
+            Assert.True(DateTime.UtcNow < giveUp, "It never happened.");
+            await Task.Delay(10);
+        }
+    }
+
+    public Task UndoAsync() => RomSession.RunAsync(new RomCommand("rom.undo"));
+
+    public Task ChangeRomAsync(int address, byte value, string? changedBy = null) =>
+        RomSession.EditOpenRomAsync(RomSession.OpenRomNumber, changedBy, LongWait, open =>
         {
             open.Rom.Apply([new ByteEdit(address, open.Rom.ReadBytes(address, 1), [value])], "a test");
             return new RomEdit<bool>(true);
@@ -91,6 +153,20 @@ internal sealed class LiveSetup : IDisposable
 
     public LiveTableInfo Table(string name) => Tuner.State.Tables.Single(table => table.Name == name);
 
-    public LiveCommand Command(string type, string table, string? from = null) =>
+    public LiveCommand Command(string type, string? table = null, string? from = null) =>
         new(type, RomSession.OpenRomNumber, Tuner.State.PatchNumber, table, from);
+}
+
+/// <summary>
+/// A clock that only moves when a test says so.
+/// </summary>
+internal sealed class TestClock : TimeProvider
+{
+    private long _now;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => Interlocked.Read(ref _now);
+
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _now, by.Ticks);
 }

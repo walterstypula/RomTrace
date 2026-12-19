@@ -141,8 +141,7 @@ public sealed class StartFromCarTests : IDisposable
         await OpenWithOtherTimingInTheCarAsync();
         LiveCommand good = FromCar(PatchedRom.Timing);
 
-        await AssertRefusedAsync(good with { From = "table" }, "can't write to the car yet");
-        await AssertRefusedAsync(good with { From = null }, "doesn't say to start from the car");
+        await AssertRefusedAsync(good with { From = null }, "doesn't say whether to start");
         await AssertRefusedAsync(good with { Table = PatchedRom.Idle }, "doesn't cover");
         await AssertRefusedAsync(good with { Table = PatchedRom.Boost }, "is the same in the car already");
     }

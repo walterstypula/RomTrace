@@ -26,19 +26,15 @@ public sealed class StartFromCar
     }
 
     /// <summary>
-    /// Does a live.startFrom command.
+    /// Does a live.startFrom command from "car".
     /// </summary>
     /// <exception cref="InvalidOperationException">nothing was changed; the message is for the user</exception>
     /// <exception cref="RomEditRefusedException">the same</exception>
     public async Task RunAsync(LiveCommand command)
     {
-        if (command.From == "table")
-        {
-            throw new InvalidOperationException("RomTrace can't write to the car yet. It can only copy the car's values into the ROM.");
-        }
         if (command.From != "car")
         {
-            throw new InvalidOperationException("The command doesn't say to start from the car, so nothing was changed.");
+            throw new InvalidOperationException("The command doesn't say whether to start from the car or from the table, so nothing was changed.");
         }
         if (command.RomNumber is null)
         {

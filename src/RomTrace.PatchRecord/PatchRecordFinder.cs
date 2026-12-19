@@ -32,6 +32,9 @@ public static class PatchRecordFinder
     // anywhere lower could not be reached: something else would be read or written instead.
     private const uint LowestRamAddress = 0xFF000000;
 
+    // More than a patch could find free in any of these ECUs, so a record that says so is wrong.
+    private const uint MostRam = 64 * 1024;
+
     public static FoundPatchRecord Find(ReadOnlySpan<byte> rom)
     {
         int first = FindText(rom, from: 0);
@@ -168,6 +171,10 @@ public static class PatchRecordFinder
         if (patch.Ram.Start < LowestRamAddress)
         {
             return $"the RAM it says it uses (at 0x{patch.Ram.Start:X}) can't be reached over SSM";
+        }
+        if (patch.Ram.Length > MostRam)
+        {
+            return "the RAM it says it uses is more than 64 KB";
         }
         if (patch.RomSpace.End > romLength)
         {

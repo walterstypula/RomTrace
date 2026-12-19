@@ -27,9 +27,13 @@ internal sealed class LiveOnPages
         session.Send += FollowLogFile;
         romSession.Send += FollowTableOnScreen;
         romSession.RomMayHaveChanged += tuner.LookAtRom;
+        romSession.CheckChange = tuner.WhyNotChange;
+        _ = new PutBackRefused(tuner, romSession); // works by itself from here
 
         hub.AddCommands<LiveCommand>("live.", Run);
         hub.PageJoined += SendState;
+        // Nobody may be looking any more, so nothing goes on being sent to a running engine.
+        hub.PageClosed += () => tuner.TurnOffWriting("Writing was turned off, as a RomTrace page was closed or lost its connection.");
         tuner.Changed += () => SendState(hub.SendToEveryPage);
     }
 
@@ -83,10 +87,18 @@ internal sealed class LiveOnPages
                 ReadAgain(command);
                 break;
 
+            case "live.allowWriting":
+                AllowWriting(command);
+                break;
+
+            case "live.startFrom" when command.From == "table":
+                StartFromTable(command);
+                break;
+
             case "live.startFrom":
                 // Not waited for: it queues behind any ROM command that's running, and this page's
                 // next command mustn't wait for that. It shows its own errors.
-                _ = StartFromAsync(command);
+                _ = StartFromCarAsync(command);
                 break;
 
             default:
@@ -107,7 +119,42 @@ internal sealed class LiveOnPages
         }
     }
 
-    private async Task StartFromAsync(LiveCommand command)
+    private void AllowWriting(LiveCommand command)
+    {
+        if (command.On == false)
+        {
+            _tuner.TurnOffWriting("");
+            return;
+        }
+        if (command.On is null)
+        {
+            SayItFailed("Couldn't turn on writing", "The command doesn't say whether to turn it on or off.");
+            return;
+        }
+
+        try
+        {
+            _tuner.TurnOnWriting(command);
+        }
+        catch (InvalidOperationException ex)
+        {
+            SayItFailed("Couldn't turn on writing", ex.Message);
+        }
+    }
+
+    private void StartFromTable(LiveCommand command)
+    {
+        try
+        {
+            _tuner.StartFromTable(command);
+        }
+        catch (InvalidOperationException ex)
+        {
+            SayItFailed("Couldn't start from this table", ex.Message);
+        }
+    }
+
+    private async Task StartFromCarAsync(LiveCommand command)
     {
         try
         {

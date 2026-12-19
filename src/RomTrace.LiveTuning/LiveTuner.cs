@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using RomTrace.Core;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
@@ -5,12 +6,16 @@ using RomTrace.RomEditor;
 namespace RomTrace.LiveTuning;
 
 /// <summary>
-/// Reads the car's copy of each table the open ROM's patch covers, a piece at a time, and says
-/// how each compares with the ROM. It only reads: nothing here writes to the car.
+/// Keeps the car's copy of each table the open ROM's patch covers the same as the ROM. It reads
+/// the copies, a piece at a time, and says how each compares. While the user has writing on, it
+/// also sends the changes made to them to the car.
 /// </summary>
 /// <remarks>
 /// Each table is read once and kept. It isn't read again by itself: once every table has been
-/// read, there's no more work and the live values run at full speed.
+/// read, there's little more work and the live values run at full speed.
+///
+/// The engine is running on what's written, so whenever it isn't certain what the car has, or
+/// which car it is, nothing is sent until that's found out.
 ///
 /// It's used from several threads: the one reading the car, the ones the ROM is changed on, and
 /// the pages' own. One lock guards everything. It's never held while asking the car or raising
@@ -18,21 +23,21 @@ namespace RomTrace.LiveTuning;
 /// </remarks>
 public sealed class LiveTuner : IEcuWork
 {
-    // Another marker isn't believed the first time, as it may be a bad answer.
-    private const int MarkersToBelieve = 2;
-
     private readonly Lock _lock = new();
+    private readonly TimeProvider _clock;
 
-    // About the open ROM.
-    private int _romNumber;                  // 0 until a ROM is opened
-    private FoundPatchRecord? _found;        // what was found when looking for its patch
-    private List<LiveTable> _tables = [];    // the ones the patch covers, in the definition's order
-    private List<RamBytes> _ramAtKeyOn = []; // what a car flashed with it, as it was opened, has in RAM
+    // The open ROM.
+    private LiveRom _rom = LiveRom.None;
+
+    // True from when a change of the ROM is allowed while writing is off until the change is seen.
+    // Writing may be turned on in between, and that change mustn't be sent.
+    private bool _changeOnItsWay;
 
     // About the car.
-    private string _markerProblem = "";      // why the car's marker isn't this ROM's, or "" as far as is known
-    private int _otherMarkersInARow;
-    private Request? _lastRequest;           // what the car was last asked for
+    private readonly MarkerWatch _marker;
+    private readonly WritingSwitch _writing = new();
+    private LiveTurn? _lastTurn;     // what the last turn was for
+    private BlockToSend? _blockSent; // what was sent in it, until the car's answer is used
 
     // Goes up whenever something read from the car is forgotten. An answer that was asked for
     // before that isn't used: it may be from another car.
@@ -42,8 +47,12 @@ public sealed class LiveTuner : IEcuWork
     private string? _tableOnScreen;
     private bool _logFileOpen;
 
-    // One piece of a table to ask the car for.
-    private sealed record Request(RomPatch Patch, LiveTable Table, int Piece, int Offset, int Length, int TimesForgotten);
+    /// <param name="clock">the time to go by; the computer's own unless a test gives another</param>
+    public LiveTuner(TimeProvider? clock = null)
+    {
+        _clock = clock ?? TimeProvider.System;
+        _marker = new MarkerWatch(_clock);
+    }
 
     /// <summary>
     /// Raised after <see cref="State"/> may have changed. Two can come at once from different
@@ -62,11 +71,20 @@ public sealed class LiveTuner : IEcuWork
             lock (_lock)
             {
                 var tables = new List<LiveTableInfo>();
-                foreach (LiveTable table in _tables)
+                foreach (LiveTable table in _rom.Tables)
                 {
-                    tables.Add(Describe(table));
+                    bool waitsForLogFile = _logFileOpen && !table.Has(_tableOnScreen);
+                    tables.AddRange(LiveStateMaker.Describe(table, _writing.IsOn, hasPatch: _marker.Problem == "", waitsForLogFile));
                 }
-                return new LiveStateMessage(_romNumber, _found?.Patch?.PatchNumber, PatchWord(), Problem(), "off", tables);
+                return new LiveStateMessage(
+                    _rom.Number,
+                    _rom.Patch?.RomId,
+                    _rom.Patch?.PatchNumber,
+                    LiveStateMaker.PatchWord(_rom.Found),
+                    LiveStateMaker.Problem(_rom.Found, _marker.Problem),
+                    LiveStateMaker.WritingWord(_writing.IsOn, isBeingTurnedOn: _writing.NumberToWrite is not null, canBeTurnedOn: _marker.IsSeen),
+                    _writing.Text,
+                    tables);
             }
         }
     }
@@ -80,23 +98,47 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
-            if (romNumber == _romNumber)
+            if (romNumber == _rom.Number)
             {
-                foreach (LiveTable table in _tables)
+                foreach (LiveTable table in _rom.Tables)
                 {
-                    table.UseRomBytes(rom.ReadBytes(table.Cells.Address, table.Length));
+                    table.LookAtRom(rom);
                 }
             }
             else
             {
-                StartWithRom(romNumber, rom);
+                _writing.ClearText(); // why it was turned off before was about the old ROM
+                StopWriting("Writing was turned off, as another ROM was opened.");
+                _rom = LiveRom.Look(romNumber, rom, _clock);
+                _timesForgotten++; // the old ROM's tables are gone, with what was read for them
+                _marker.Forget();
             }
+            _changeOnItsWay = false;
+            JoinTables();
         }
         Changed?.Invoke();
     }
 
     /// <summary>
-    /// Says which table the user is looking at, as it's read first. Null for none.
+    /// Why these changes of the open ROM may not be made now, for the user to read, or null if
+    /// they may. The ROM must be shown to <see cref="LookAtRom"/> afterwards, changed or not.
+    /// </summary>
+    /// <param name="changedBy">who makes them, or null for the user</param>
+    public string? WhyNotChange(IReadOnlyList<ByteEdit> edits, string? changedBy)
+    {
+        lock (_lock)
+        {
+            if (_writing.IsOn)
+            {
+                return LiveRules.WhyNotChange(_rom.Tables, edits, changedBy);
+            }
+            _changeOnItsWay = true;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Says which table the user is looking at, as it comes first. Null for none.
     /// </summary>
     public void ShowTable(string? name)
     {
@@ -113,7 +155,7 @@ public sealed class LiveTuner : IEcuWork
 
     /// <summary>
     /// Says whether a log file is being written. Reading leaves gaps in its rows, so meanwhile
-    /// only the table on screen is read.
+    /// only the table on screen and the ones being changed are read.
     /// </summary>
     public void SayIfLogFileIsOpen(bool isOpen)
     {
@@ -137,10 +179,76 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
-            LiveTable table = FindTable(command);
+            LiveTable table = _rom.FindTable(command);
             table.ForgetCar();
-            ForgetMarker();
+            table.ForgetRefusedValues();
+            if (_marker.Problem != "")
+            {
+                // Only then: while writing is on, the car must go on giving the same marker.
+                _marker.Forget();
+            }
             _timesForgotten++;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Starts turning on writing: from then on, the user's changes go to the car. It's on once
+    /// the car has taken a session number, and <see cref="State"/> says so.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">it can't be done; the message is for the user</exception>
+    public void TurnOnWriting(LiveCommand command)
+    {
+        lock (_lock)
+        {
+            _rom.CheckNumbers(command);
+            if (_writing.IsOn || _writing.NumberToWrite is not null)
+            {
+                return;
+            }
+            if (!_marker.IsSeen)
+            {
+                throw new InvalidOperationException("RomTrace hasn't seen this ROM's patch in the car, so nothing is sent to it.");
+            }
+            _writing.Start();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Turns writing off at once. Nothing more is sent, and changes still waiting are then just
+    /// differences.
+    /// </summary>
+    /// <param name="why">what the user is told, or "" when they asked for it</param>
+    public void TurnOffWriting(string why)
+    {
+        lock (_lock)
+        {
+            if (!_writing.IsOn && _writing.NumberToWrite is null)
+            {
+                return;
+            }
+            StopWriting(why);
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Sends what differs in a table to the car, and from then on its changes too.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">it can't be done; the message is for the user</exception>
+    public void StartFromTable(LiveCommand command)
+    {
+        lock (_lock)
+        {
+            LiveTable table = _rom.FindTable(command);
+            string? problem = LiveRules.WhyNotStartFromTable(table, command.Table, _writing.IsOn)
+                ?? LiveRules.WhyAskAgain(table, command.Table, command.Cells);
+            if (problem is not null)
+            {
+                throw new InvalidOperationException($"{problem} Nothing was sent to the car.");
+            }
+            table.Join();
         }
         Changed?.Invoke();
     }
@@ -153,13 +261,51 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
-            LiveTable table = FindTable(command);
+            LiveTable table = _rom.FindTable(command);
+            if (table.WaitingCells > 0)
+            {
+                throw new InvalidOperationException(
+                    $"\"{command.Table}\" has changes that haven't reached the car, so nothing was changed. Undo them to have the car's values.");
+            }
             if (table.State == LiveTableStates.NotChecked)
             {
                 throw new InvalidOperationException(
-                    $"\"{table.Name}\" hasn't all been read from the car and checked yet, so nothing was changed.");
+                    $"\"{command.Table}\" hasn't all been read from the car and checked yet, so nothing was changed.");
             }
-            return new CarCopy(table.Name, table.Cells, table.CarBytes());
+            NamedCells named = table.Names.First(name => name.Name == command.Table);
+            return new CarCopy(named.Name, named.Values, table.CarBytes());
+        }
+    }
+
+    /// <summary>
+    /// The tables with values the car refused that can be put back in the ROM now. A table that
+    /// still has changes to send isn't one yet, so all of its refused values go back in one step.
+    /// </summary>
+    internal RefusedTables TablesToPutBack()
+    {
+        lock (_lock)
+        {
+            var names = new List<string>();
+            foreach (LiveTable table in _rom.Tables)
+            {
+                if (table.RefusedCells > 0 && !table.IsCheckingAWrite && table.CellsStillToSend == 0)
+                {
+                    names.Add(table.Names[0].Name);
+                }
+            }
+            return new RefusedTables(_rom.Number, names);
+        }
+    }
+
+    /// <summary>
+    /// The edits that put back the values of a table the car refused, for the cells that still
+    /// have them.
+    /// </summary>
+    internal List<ByteEdit> EditsToPutBack(string tableName, RomImage rom)
+    {
+        lock (_lock)
+        {
+            return _rom.Find(tableName)?.EditsToPutBack(rom) ?? [];
         }
     }
 
@@ -169,14 +315,14 @@ public sealed class LiveTuner : IEcuWork
     /// </summary>
     public void FillSimulator(SimulatedEcuConnection simulator)
     {
-        List<RamBytes> ramAtKeyOn;
+        IReadOnlyList<MemoryBytes> memory;
         lock (_lock)
         {
-            ramAtKeyOn = _ramAtKeyOn; // the list itself is never changed, only replaced
+            memory = _rom.MemoryAtKeyOn;
         }
-        foreach (RamBytes ram in ramAtKeyOn)
+        foreach (MemoryBytes part in memory)
         {
-            simulator.PutInMemory(ram.Address, ram.Bytes);
+            simulator.PutInMemory(part.Address, part.Bytes);
         }
     }
 
@@ -186,38 +332,43 @@ public sealed class LiveTuner : IEcuWork
         {
             lock (_lock)
             {
-                return NextTable() is not null;
+                return NextTurn() is not null;
             }
         }
     }
 
     public void DoOneTurn(IEcuConnection ecu)
     {
-        Request? request;
+        LiveTurn? turn;
         lock (_lock)
         {
-            request = NextRequest();
-            _lastRequest = request;
+            turn = NextTurn();
+            _lastTurn = turn;
+            _blockSent = null;
         }
-        if (request is null)
+        if (turn is null)
         {
             return; // another ROM was opened, say, since it was asked whether there's work
         }
 
-        byte[] answer = ecu.ReadAddresses(AddressesOf(request));
-        int expected = PatchMarker.Size + request.Length;
-        if (answer.Length != expected)
-        {
-            throw new InvalidDataException($"The ECU gave {answer.Length} bytes of a table, not {expected}.");
-        }
-
+        byte[] answer = turn.Read(ecu);
+        BlockToSend? block;
         lock (_lock)
         {
-            if (request.TimesForgotten != _timesForgotten)
+            if (turn.TimesForgotten != _timesForgotten)
             {
                 return;
             }
-            UseAnswer(request, answer);
+            block = UseAnswer(turn, answer);
+            _blockSent = block;
+        }
+        if (block is not null)
+        {
+            byte[] readBack = block.Send(ecu);
+            lock (_lock)
+            {
+                UseReadBack(turn, block, readBack);
+            }
         }
         Changed?.Invoke();
     }
@@ -226,11 +377,25 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
-            if (_lastRequest is null || _lastRequest.TimesForgotten != _timesForgotten)
+            if (_blockSent?.Cells is CellsToSend sent)
+            {
+                // It may have reached the car all the same, with only the answer lost.
+                sent.Table.WriteFailed(sent, readBack: null);
+            }
+            if (_lastTurn is null || _lastTurn.TimesForgotten != _timesForgotten)
             {
                 return;
             }
-            _lastRequest.Table.AnswerWasBad();
+
+            _marker.AnswerFailed();
+            if (_lastTurn.Kind == TurnKind.SendSessionNumber)
+            {
+                _writing.TryFailed();
+            }
+            else if (_lastTurn.Piece is PieceToRead piece)
+            {
+                piece.Table.AnswerWasBad(piece);
+            }
         }
         Changed?.Invoke();
     }
@@ -239,181 +404,157 @@ public sealed class LiveTuner : IEcuWork
     {
         lock (_lock)
         {
+            StopWriting("Writing was turned off, as the connection to the car was lost or closed.");
             ForgetCar();
-            ForgetMarker();
+            _marker.Forget();
         }
         Changed?.Invoke();
     }
 
     // Everything below is only used while holding the lock.
 
-    private void StartWithRom(int romNumber, RomImage rom)
-    {
-        FoundPatchRecord found = PatchRecordFinder.Find(rom.ReadBytes(0, rom.Length));
-        _romNumber = romNumber;
-        _found = found;
-        _tables = [];
-        _ramAtKeyOn = [];
-        _timesForgotten++; // the old ROM's tables are gone, with what was read for them
-        ForgetMarker();
-        if (found.Patch is not null)
-        {
-            _tables = TablesCoveredBy(found.Patch, rom);
-            _ramAtKeyOn = EcuRam.AtKeyOn(found.Patch, rom);
-        }
-    }
-
-    /// <summary>
-    /// The definition's tables whose cells are exactly the ones the patch copies. Their names
-    /// don't count: another definition can call them something else.
-    /// </summary>
-    private static List<LiveTable> TablesCoveredBy(RomPatch patch, RomImage rom)
-    {
-        var tables = new List<LiveTable>();
-        foreach (TableDefinition definition in rom.Tables)
-        {
-            StoredValues? cells = definition.Cells;
-            if (cells is null)
-            {
-                continue; // a table without cells of numbers, like a switch
-            }
-            foreach (PatchedTable patched in patch.Tables)
-            {
-                if (patched.RomAddress == cells.Address && patched.Length == cells.ByteCount)
-                {
-                    byte[] inRom = rom.ReadBytes(cells.Address, cells.ByteCount);
-                    tables.Add(new LiveTable(definition.Name, cells, patched.RamAddress, inRom));
-                }
-            }
-        }
-        return tables;
-    }
-
     private void ForgetCar()
     {
-        foreach (LiveTable table in _tables)
-        {
-            table.ForgetCar();
-        }
+        _rom.ForgetCar();
         _timesForgotten++;
     }
 
-    private void ForgetMarker()
+    private void StopWriting(string why)
     {
-        _markerProblem = "";
-        _otherMarkersInARow = 0;
+        _writing.TurnOff(why);
+        _rom.UnjoinTables();
     }
 
-    private LiveTable FindTable(LiveCommand command)
+    private void JoinTables()
     {
-        uint? patchNumber = _found?.Patch?.PatchNumber;
-        if (patchNumber is null || command.RomNumber != _romNumber || command.PatchNumber != patchNumber)
+        if (_writing.IsOn && !_changeOnItsWay)
         {
-            throw new InvalidOperationException("That was for another ROM or patch than the one open now, so nothing was done.");
+            _rom.JoinTablesInStep();
         }
-        return _tables.Find(table => table.Name == command.Table)
-            ?? throw new InvalidOperationException($"The patch doesn't cover a table called \"{command.Table}\".");
     }
 
-    // The table to read from next, or null when there's nothing to read.
-    private LiveTable? NextTable()
+    // What to do next, or null when there's nothing to do. Changes go first, so the engine has
+    // them as soon as it can.
+    private LiveTurn? NextTurn()
     {
-        if (_markerProblem != "")
+        if (_rom.Patch is not RomPatch patch || _marker.Problem != "")
         {
             return null;
         }
-
-        LiveTable? onScreen = _tables.Find(table => table.Name == _tableOnScreen);
-        if (onScreen?.NextPiece() is not null)
+        if (_writing.NumberToWrite is not null)
         {
-            return onScreen;
+            return new LiveTurn(TurnKind.SendSessionNumber, patch, Piece: null, _timesForgotten);
         }
-        if (_logFileOpen)
+        if (_writing.IsOn && _rom.NextTableToSend(_tableOnScreen) is not null)
         {
-            return null;
+            return new LiveTurn(TurnKind.SendCells, patch, Piece: null, _timesForgotten);
         }
-        return _tables.Find(table => table.NextPiece() is not null);
+        if (_rom.NextPieceToRead(_tableOnScreen, axesToo: _writing.IsOn, onlyWhatTheUserNeeds: _logFileOpen) is PieceToRead piece)
+        {
+            return new LiveTurn(TurnKind.ReadPiece, patch, piece, _timesForgotten);
+        }
+        if (_writing.IsOn && (_marker.IsInDoubt || _marker.IsCheckDue(_logFileOpen)))
+        {
+            return new LiveTurn(TurnKind.CheckMarker, patch, Piece: null, _timesForgotten);
+        }
+        return null;
     }
 
-    private Request? NextRequest()
+    // Uses the marker, and what was read with it. Returns the block to send now, if any.
+    private BlockToSend? UseAnswer(LiveTurn turn, byte[] answer)
     {
-        LiveTable? table = NextTable();
-        int? piece = table?.NextPiece();
-        RomPatch? patch = _found?.Patch;
-        if (table is null || piece is null || patch is null)
+        MarkerVerdict verdict = _marker.Look(answer.AsSpan(0, PatchMarker.Size), turn.Patch, _writing.NumberToWrite);
+        if (verdict != MarkerVerdict.Right)
         {
+            UseOtherMarker(verdict);
             return null;
         }
-        return new Request(patch, table, piece.Value, table.OffsetOf(piece.Value), table.LengthOf(piece.Value), _timesForgotten);
+
+        BlockToSend? block = null;
+        switch (turn.Kind)
+        {
+            case TurnKind.ReadPiece:
+                turn.Piece!.Table.UseAnswer(turn.Piece, answer[PatchMarker.Size..]);
+                break;
+
+            // Looked up again in both cases: while the marker was read, writing may have been
+            // turned off, or the values changed once more.
+            case TurnKind.SendCells when _writing.IsOn:
+                block = _rom.NextTableToSend(_tableOnScreen)?.TakeNextBlock();
+                break;
+
+            case TurnKind.SendSessionNumber when _writing.NumberToWrite is uint number:
+                if (_marker.SessionNumber == number)
+                {
+                    UseNumberInCar(number); // it was written before, with only the answer lost
+                }
+                else
+                {
+                    block = WritingSwitch.BlockFor(number, turn.Patch);
+                }
+                break;
+        }
+        JoinTables();
+        return block;
     }
 
-    private void UseAnswer(Request request, byte[] answer)
+    private void UseOtherMarker(MarkerVerdict verdict)
     {
-        MarkerCheck check = PatchMarker.Check(answer.AsSpan(0, PatchMarker.Size), request.Patch);
-        if (check.Match == MarkerMatch.Matches)
+        // It may be another car now, so what was read before may not be this one's. With that
+        // forgotten, nothing can be sent either until it has all been read again.
+        ForgetCar();
+        if (verdict == MarkerVerdict.OtherSession)
         {
-            _otherMarkersInARow = 0;
-            request.Table.UseAnswer(request.Piece, answer[PatchMarker.Size..]);
+            StopWriting("Writing was turned off, as the car was restarted or it's another one. Its tables are being read again.");
+        }
+        else if (verdict == MarkerVerdict.OtherPatch)
+        {
+            StopWriting("Writing was turned off, as the car hasn't got this ROM's patch any more.");
+        }
+    }
+
+    private void UseReadBack(LiveTurn turn, BlockToSend block, byte[] readBack)
+    {
+        _blockSent = null;
+        if (turn.TimesForgotten != _timesForgotten)
+        {
+            if (block.Cells is CellsToSend lost)
+            {
+                // Its answer can't be used, but the car may well have what was sent.
+                lost.Table.WriteFailed(lost, readBack: null);
+            }
             return;
         }
+        if (block.Cells is CellsToSend sent)
+        {
+            sent.Table.UseReadBack(block, sent, readBack);
+        }
+        else if (readBack.SequenceEqual(block.Bytes))
+        {
+            UseNumberInCar(BinaryPrimitives.ReadUInt32BigEndian(readBack));
+        }
+        else
+        {
+            _writing.TryFailed();
+        }
+        JoinTables();
+    }
 
-        // It may be another car now, so what was read before may not be this one's.
+    private void UseNumberInCar(uint number)
+    {
+        _marker.NumberWasWritten(number);
+        if (!_writing.TurnOnWith(number))
+        {
+            return; // it was turned off again meanwhile
+        }
+        // What was read before may be from another car with the same patch, as only now does this
+        // one have a number of its own. With that forgotten, no table's changes are sent until
+        // it has been read again from this car.
         ForgetCar();
-        _otherMarkersInARow++;
-        if (_otherMarkersInARow >= MarkersToBelieve)
-        {
-            _markerProblem = check.Problem;
-        }
-    }
-
-    private LiveTableInfo Describe(LiveTable table)
-    {
-        string state = table.State;
-        int differing = state == LiveTableStates.Differs ? table.CountDifferingCells() : 0;
-        bool waitsForLogFile = _logFileOpen && table.Name != _tableOnScreen;
-        string text = LiveTableText.For(table, hasPatch: _markerProblem == "", waitsForLogFile);
-        return new LiveTableInfo(table.Name, state, text, differing, WaitingCells: 0);
-    }
-
-    private string PatchWord()
-    {
-        if (_found is null || _found.Status == PatchRecordStatus.None)
-        {
-            return "none";
-        }
-        return _found.Status == PatchRecordStatus.Ok ? "ok" : "damaged";
-    }
-
-    private string Problem()
-    {
-        if (_found is null)
-        {
-            return ""; // no ROM is open, which the page shows already
-        }
-        if (_found.Status == PatchRecordStatus.None)
-        {
-            return $"{_found.Problem} Live tuning needs one.";
-        }
-        return _found.Status == PatchRecordStatus.Ok ? _markerProblem : _found.Problem;
-    }
-
-    // These use nothing the lock guards.
-
-    // The marker is always asked for with the table's bytes, so they're known to be from a car
-    // with this ROM's patch.
-    private static List<int> AddressesOf(Request request)
-    {
-        var addresses = new List<int>();
-        AddAddresses(addresses, request.Patch.Ram.Start, PatchMarker.Size);
-        AddAddresses(addresses, request.Table.RamAddress + (uint)request.Offset, request.Length);
-        return addresses;
-    }
-
-    private static void AddAddresses(List<int> addresses, uint start, int count)
-    {
-        for (uint i = 0; i < count; i++)
-        {
-            addresses.Add(EcuRam.AddressToSend(start + i));
-        }
     }
 }
+
+/// <summary>
+/// The tables with values the car refused, each by one of its names.
+/// </summary>
+internal sealed record RefusedTables(int RomNumber, IReadOnlyList<string> Names);

@@ -50,11 +50,11 @@ public sealed class LiveTunerTests : IDisposable
         _setup.ReadAll();
 
         LiveStateMessage state = _tuner.State;
-        Assert.Equal((1, PatchedRom.PatchNumber, "ok", "", "off"), (state.RomNumber, state.PatchNumber, state.Patch, state.Problem, state.Writing));
+        Assert.Equal((1, PatchedRom.PatchNumber, "ok", "", "ask"), (state.RomNumber, state.PatchNumber, state.Patch, state.Problem, state.Writing));
         Assert.Equal([PatchedRom.Timing, PatchedRom.Fuel, PatchedRom.Boost], state.Tables.Select(table => table.Name));
         foreach (LiveTableInfo table in state.Tables)
         {
-            Assert.Equal(new LiveTableInfo(table.Name, InStep, "The same in the car and in this ROM.", 0, 0), table);
+            Assert.Equal(new LiveTableInfo(table.Name, InStep, "The same in the car and in this ROM.", 0, 0, 0, false), table);
         }
         Assert.Equal(5, _car.Requests.Count); // each piece once
         Assert.False(_tuner.HasWork);
@@ -67,7 +67,7 @@ public sealed class LiveTunerTests : IDisposable
         _car.Put(PatchedRom.TimingRamAt, 1, 2, 3);
 
         _setup.Turn();
-        Assert.Equal(new LiveTableInfo(PatchedRom.Timing, NotChecked, "Reading part of it once more, to be sure it differs.", 0, 0),
+        Assert.Equal(new LiveTableInfo(PatchedRom.Timing, NotChecked, "Reading part of it once more, to be sure it differs.", 0, 0, 0, false),
             _setup.Table(PatchedRom.Timing));
         _setup.Turn();
 

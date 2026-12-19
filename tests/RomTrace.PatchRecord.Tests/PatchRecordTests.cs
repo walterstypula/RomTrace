@@ -418,19 +418,32 @@ public sealed class PatchRecordTests
         Assert.Equal(PatchRecordStatus.Ok, FindWith(patch).Status);
     }
 
+    [Fact]
+    public void MoreThan64KbOfRam_IsDamaged()
+    {
+        var patch = SamplePatch.Patch with { Ram = new MemoryRange(0xFFFE0000, 64 * 1024), Tables = [] };
+
+        Assert.Equal(PatchRecordStatus.Ok, FindWith(patch).Status);
+        AssertDamaged(FindWith(patch with { Ram = new MemoryRange(0xFFFE0000, 64 * 1024 + 4) }), "more than 64 KB");
+    }
+
     // Comparing every one with every other would take far longer.
     [Fact]
     public void TheMostTablesAndPointers_AreQuick()
     {
         const int recordAt = 0x100000;
+        const uint ramLength = 64 * 1024;
         var tables = new List<PatchedTable>();
+        for (uint i = 0; i < (ramLength - 16) / 4; i++) // as many as fit after the marker
+        {
+            tables.Add(new PatchedTable(i * 4, 0xFF000010 + i * 4, 4, 4));
+        }
         var pointers = new List<ChangedPointer>();
         for (uint i = 0; i < ushort.MaxValue; i++)
         {
-            tables.Add(new PatchedTable(i * 4, 0xFF000010 + i * 4, 4, 4));
             pointers.Add(new ChangedPointer(0x80000 + i * 4, 0, 0));
         }
-        var patch = new RomPatch("0102030405", 1, new MemoryRange(0xFF000000, 0x100000), new MemoryRange(recordAt, 0x200000), tables, pointers);
+        var patch = new RomPatch("0102030405", 1, new MemoryRange(0xFF000000, ramLength), new MemoryRange(recordAt, 0x200000), tables, pointers);
         var rom = new byte[0x300000];
         PatchRecordWriter.Write(patch).CopyTo(rom, recordAt);
         Stopwatch clock = Stopwatch.StartNew();

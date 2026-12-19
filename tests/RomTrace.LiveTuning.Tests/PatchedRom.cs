@@ -15,6 +15,7 @@ internal static class PatchedRom
 
     public const string Timing = "Test Timing"; // 15 cells of 1 byte
     public const string Fuel = "Test Fuel";     // 40 cells of 2 bytes, so it takes three requests
+    public const string FuelToo = "Test Fuel Too"; // the same cells as fuel, with a lower limit, when asked for
     public const string Boost = "Test Boost";   // 8 cells of 4 bytes
     public const string Idle = "Test Idle";     // 4 cells the patch doesn't cover
 
@@ -31,7 +32,7 @@ internal static class PatchedRom
     private const uint RamLength = 16 + 16 + 80 + 32;
 
     private const int IdTextAt = 0x2000;
-    private const int AxisAt = 0x3000; // all the tables' axes are the same numbers
+    public const int AxisAt = 0x3000; // all the tables' axes are the same numbers
     private const int PointersAt = 0x4000;
     private const int RecordAt = 0x8000;
 
@@ -95,7 +96,7 @@ internal static class PatchedRom
         return rom;
     }
 
-    public static string Definition() => $$"""
+    public static string Definition(bool fuelTwice = false) => $$"""
         {
           "formatVersion": 1,
           "roms": [
@@ -104,6 +105,7 @@ internal static class PatchedRom
               "tables": [
                 {{Table(Timing, "uint8", 5, 3, TimingAt, "x/2-10", "(x+10)*2", 50)}},
                 {{Table(Fuel, "uint16", 8, 5, FuelAt, "x/1000", "x*1000", 20)}},
+                {{(fuelTwice ? Table(FuelToo, "uint16", 8, 5, FuelAt, "x/1000", "x*1000", 16) + "," : "")}}
                 {{Table(Boost, "float", 4, 2, BoostAt, "x", "x", 15)}},
                 {{Table(Idle, "uint8", 2, 2, IdleAt, "x*10", "x/10", 2000)}}
               ]
