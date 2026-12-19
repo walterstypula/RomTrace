@@ -458,6 +458,11 @@ public sealed class LoggerSession : IDisposable
             {
                 cables.Add(new Cable($"Simulator: {drive.Name}", _ => OpenSimulator(drive)));
             }
+            // Two that go wrong, on the first drive, to try out what happens when writing fails.
+            cables.Add(new Cable("Simulator: refuses every fifth write",
+                _ => new SimulatedEcuConnection(writes: SimulatedWrites.RefusesEveryFifth)));
+            cables.Add(new Cable("Simulator: stops answering at the tenth write",
+                _ => new SimulatedEcuConnection(writes: SimulatedWrites.StopsAnsweringAtTheTenth)));
         }
 
         _cables = cables;

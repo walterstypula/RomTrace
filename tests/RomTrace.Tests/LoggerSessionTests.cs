@@ -143,6 +143,44 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSimulatorsThatGoWrong_AreCables_ThatEachDoWhatTheyreCalled()
+    {
+        using LoggerSession session = CreateSession();
+        SimulatedEcuConnection? connected = null;
+        session.SimulatorConnected += simulator => connected = simulator;
+        await session.RunAsync(new Command("refreshCables"));
+
+        await session.RunAsync(new Command("connect", Cable: "Simulator: refuses every fifth write"));
+        connected!.PutInMemory(0x200, [0]);
+        Assert.Equal([1, 2, 3, 4, 4], WriteOneToFive(connected));
+
+        await session.RunAsync(new Command("connect", Cable: "Simulator: stops answering at the tenth write"));
+        connected.PutInMemory(0x200, [0]);
+        Assert.Equal([1, 2, 3, 4, 5], WriteOneToFive(connected));
+        WriteOneToFourAgain(connected);
+        Assert.Throws<TimeoutException>(() => connected.WriteBlock(0x200, [10]));
+    }
+
+    // What the pretend ECU answers to each of five blocks.
+    private static List<byte> WriteOneToFive(SimulatedEcuConnection ecu)
+    {
+        var answers = new List<byte>();
+        for (byte value = 1; value <= 5; value++)
+        {
+            answers.Add(ecu.WriteBlock(0x200, [value])[0]);
+        }
+        return answers;
+    }
+
+    private static void WriteOneToFourAgain(SimulatedEcuConnection ecu)
+    {
+        for (byte value = 1; value <= 4; value++)
+        {
+            ecu.WriteBlock(0x200, [value]);
+        }
+    }
+
+    [Fact]
     public async Task Connect_WithoutLoggerJson_SaysWhereToPutIt()
     {
         File.Delete(Path.Combine(_folder, "logger.json"));
@@ -1516,6 +1554,12 @@ public sealed class LoggerSessionTests : IDisposable
             return _simulator.ReadAddresses(addresses);
         }
 
+        public byte[] WriteBlock(int address, byte[] bytes)
+        {
+            ThrowIfNotAnswering();
+            return _simulator.WriteBlock(address, bytes);
+        }
+
         public void StartFastPolling(IReadOnlyList<int> addresses) => _simulator.StartFastPolling(addresses);
 
         public byte[] ReadNextFastPoll()
@@ -1559,6 +1603,8 @@ public sealed class LoggerSessionTests : IDisposable
             Remember(addresses);
             return _simulator.ReadAddresses(addresses);
         }
+
+        public byte[] WriteBlock(int address, byte[] bytes) => _simulator.WriteBlock(address, bytes);
 
         public void StartFastPolling(IReadOnlyList<int> addresses)
         {

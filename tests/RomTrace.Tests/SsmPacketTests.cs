@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using RomTrace.Core;
 
 namespace RomTrace.Tests;
@@ -101,18 +102,53 @@ public class SsmPacketTests
         response[^1]++;
         var stream = new MemoryStream([.. request, .. response]);
 
-        var error = Assert.Throws<InvalidDataException>(() => SsmPacket.ReadResponse(stream, request));
-        Assert.Contains(SsmPacket.ToHex(response), error.Message); // so the application log shows the bad bytes
+        Assert.Throws<InvalidDataException>(() => SsmPacket.ReadResponse(stream, request));
+    }
+
+    // What the cable gives after a request, and which of it is wrong.
+    public static TheoryData<byte[], byte[]> BadAnswers()
+    {
+        byte[] echo = SsmPacket.CreateReadAddressesRequest([0x000102]);
+        byte[] otherEcho = SsmPacket.CreateReadAddressesRequest([0x000103]);
+        byte[] badChecksum = BuildResponse(0xE8, 0x7A);
+        badChecksum[^1]++;
+        byte[] otherCommand = BuildResponse(0xFF, 0x7A);
+        byte[] badHeader = [0x80, 0xF1, 0x10, 0x02];
+        return new TheoryData<byte[], byte[]>
+        {
+            { otherEcho, otherEcho },
+            { [.. echo, .. badChecksum], badChecksum },
+            { [.. echo, .. otherCommand], otherCommand },
+            { [.. echo, .. badHeader], badHeader },
+        };
+    }
+
+    // The message ends up in the application log, which is always on.
+    [Theory]
+    [MemberData(nameof(BadAnswers))]
+    public void ABadAnswersBytes_AreOnlyInThePacketLog(byte[] received, byte[] bad)
+    {
+        byte[] request = SsmPacket.CreateReadAddressesRequest([0x000102]);
+        using var logs = new TestLoggerFactory();
+
+        var error = Assert.Throws<InvalidDataException>(
+            () => SsmPacket.ReadResponse(new MemoryStream(received), request, logs.CreateLogger("packets")));
+
+        Assert.DoesNotMatch("[0-9A-F]{2}", error.Message);
+        TestLoggerFactory.Entry entry = Assert.Single(logs.Entries);
+        Assert.Equal((LogLevel.Debug, $"Received {SsmPacket.ToHex(bad)}"), (entry.Level, entry.Message));
     }
 
     [Fact]
-    public void ParseResponse_WrongCommand_ThrowsWithTheBytes()
+    public void AGoodAnswer_IsInThePacketLogWhole()
     {
         byte[] request = SsmPacket.CreateReadAddressesRequest([0x000102]);
-        byte[] response = BuildResponse(0xFF, 0x7A); // the answer to an init request, not to a read
+        byte[] response = BuildResponse(0xE8, 0x7A);
+        using var logs = new TestLoggerFactory();
 
-        var error = Assert.Throws<InvalidDataException>(() => SsmPacket.ParseResponse(response, request));
-        Assert.Contains(SsmPacket.ToHex(response), error.Message);
+        SsmPacket.ReadResponse(new MemoryStream([.. request, .. response]), request, logs.CreateLogger("packets"));
+
+        Assert.Equal($"Received {SsmPacket.ToHex(response)}", Assert.Single(logs.Entries).Message);
     }
 
     [Fact]
@@ -154,7 +190,8 @@ public class SsmPacketTests
         byte[] request = SsmPacket.CreateReadAddressesRequest([0x000102]);
         byte[] response = [.. BuildResponse(0xE8, 0x7A), 0x00];
 
-        Assert.Throws<InvalidDataException>(() => SsmPacket.ParseResponse(response, request));
+        var error = Assert.Throws<InvalidDataException>(() => SsmPacket.ParseResponse(response, request));
+        Assert.DoesNotMatch("[0-9A-F]{2}", error.Message);
     }
 
     [Fact]

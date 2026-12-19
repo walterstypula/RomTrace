@@ -35,22 +35,9 @@ public sealed class SerialEcuConnection : IEcuConnection
         return EcuInfo.FromInitResponse(response);
     }
 
-    public byte[] ReadAddresses(IReadOnlyList<int> addresses)
-    {
-        // One request can only hold so many addresses, so a long list is split into several requests.
-        var values = new List<byte>(addresses.Count);
-        foreach (int[] chunk in addresses.Chunk(SsmPacket.MaxAddressesPerRequest))
-        {
-            byte[] response = SendRequest(SsmPacket.CreateReadAddressesRequest(chunk));
-            if (response.Length != chunk.Length)
-            {
-                throw new InvalidDataException($"Asked for {chunk.Length} bytes but the ECU sent {response.Length}.");
-            }
-            values.AddRange(response);
-        }
+    public byte[] ReadAddresses(IReadOnlyList<int> addresses) => SsmRequests.ReadAddresses(SendRequest, addresses);
 
-        return values.ToArray();
-    }
+    public byte[] WriteBlock(int address, byte[] bytes) => SsmRequests.WriteBlock(SendRequest, address, bytes);
 
     public void StartFastPolling(IReadOnlyList<int> addresses)
     {
@@ -58,11 +45,11 @@ public sealed class SerialEcuConnection : IEcuConnection
 
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _port.DiscardInBuffer();
-        LogPacket("Sent", request);
+        LogSent(request);
         _port.Write(request, 0, request.Length);
         try
         {
-            SsmPacket.ReadEcho(_port.BaseStream, request);
+            SsmPacket.ReadEcho(_port.BaseStream, request, _packetLogger);
         }
         catch (TimeoutException ex)
         {
@@ -81,14 +68,12 @@ public sealed class SerialEcuConnection : IEcuConnection
         byte[] response;
         try
         {
-            response = SsmPacket.ReadResponseWithoutEcho(_port.BaseStream, request);
+            response = SsmPacket.ReadResponseWithoutEcho(_port.BaseStream, request, _packetLogger);
         }
         catch (TimeoutException ex)
         {
             throw EcuDidNotAnswer(ex);
         }
-
-        LogPacket("Received data", response);
 
         if (response.Length != _fastPollAddressCount)
         {
@@ -126,31 +111,27 @@ public sealed class SerialEcuConnection : IEcuConnection
 
     public void Dispose() => _port.Dispose();
 
+    // Sends it once, and never again: a write mustn't be repeated without the caller knowing.
     private byte[] SendRequest(byte[] request)
     {
         // Throw away anything left over from an earlier failed request, so we start in sync.
         _port.DiscardInBuffer();
-        LogPacket("Sent", request);
+        LogSent(request);
         _port.Write(request, 0, request.Length);
 
-        byte[] response;
         try
         {
-            response = SsmPacket.ReadResponse(_port.BaseStream, request);
+            return SsmPacket.ReadResponse(_port.BaseStream, request, _packetLogger);
         }
         catch (TimeoutException ex)
         {
             throw EcuDidNotAnswer(ex);
         }
-
-        LogPacket("Received data", response);
-        return response;
     }
 
-    // Only the data from the ECU's answers is logged: SsmPacket reads and checks the rest.
-    private void LogPacket(string sentOrReceived, byte[] bytes)
+    private void LogSent(byte[] request)
     {
-        _packetLogger?.LogDebug("{SentOrReceived} {Packet}", sentOrReceived, SsmPacket.ToHex(bytes));
+        _packetLogger?.LogDebug("Sent {Packet}", SsmPacket.ToHex(request));
     }
 
     // A timeout, saying in plain words what it usually means.

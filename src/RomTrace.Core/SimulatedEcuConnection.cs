@@ -12,13 +12,23 @@ namespace RomTrace.Core;
 /// address gives a slow wave, so its number still moves on screen.
 ///
 /// It can be given memory too (<see cref="PutInMemory"/>): those addresses give back the bytes
-/// put there.
+/// put there, and take the blocks written to them. An address with no memory doesn't take a write.
 /// </remarks>
 public sealed class SimulatedEcuConnection : IEcuConnection
 {
+    // Which blocks go wrong, counted from 1, for the ECUs that don't take them all.
+    private const int RefusedEvery = 5;
+    private const int FirstUnanswered = 10;
+
+    // How long a real cable waits for an ECU that doesn't answer.
+    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(1);
+
     private readonly SimulatedDrive _drive;
+    private readonly SimulatedWrites _writes;
     private readonly Func<double> _secondsSinceStart;
     private int[]? _fastPollAddresses; // null unless fast polling
+    private int _blocksWritten;        // every block asked for, taken or not
+    private bool _silent;              // it has stopped answering, for good
 
     // The parameter each address belongs to, for the parameters the drive has a value for.
     // Replaced as a whole by Describe, before reading starts, so the reading thread never sees
@@ -31,9 +41,11 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     private readonly object _memoryLock = new();
 
     /// <param name="drive">the pretend drive to follow; the one around town if none is given</param>
-    public SimulatedEcuConnection(SimulatedDrive? drive = null)
+    /// <param name="writes">what it does with the blocks written to its memory</param>
+    public SimulatedEcuConnection(SimulatedDrive? drive = null, SimulatedWrites writes = SimulatedWrites.TakesAll)
     {
         _drive = drive ?? SimulatedDrive.AroundTown;
+        _writes = writes;
         Stopwatch clock = Stopwatch.StartNew();
         _secondsSinceStart = () => clock.Elapsed.TotalSeconds;
     }
@@ -42,14 +54,16 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     /// For tests: a pretend ECU whose time is whatever <paramref name="secondsSinceStart"/> says,
     /// so a test can look at any moment of the drive.
     /// </summary>
-    public SimulatedEcuConnection(Func<double> secondsSinceStart, SimulatedDrive? drive = null)
+    public SimulatedEcuConnection(Func<double> secondsSinceStart, SimulatedDrive? drive = null, SimulatedWrites writes = SimulatedWrites.TakesAll)
     {
         _drive = drive ?? SimulatedDrive.AroundTown;
+        _writes = writes;
         _secondsSinceStart = secondsSinceStart;
     }
 
     public EcuInfo ReadEcuInfo()
     {
+        ThrowIfSilent();
         // A real SSM ID and ROM ID (2F12785206 has extended parameters in logger.json), then every "supported" bit set.
         byte[] data = [0xA2, 0x10, 0x11, 0x2F, 0x12, 0x78, 0x52, 0x06, .. Enumerable.Repeat((byte)0xFF, 48)];
         return EcuInfo.FromInitResponse(data);
@@ -107,10 +121,35 @@ public sealed class SimulatedEcuConnection : IEcuConnection
 
     public byte[] ReadAddresses(IReadOnlyList<int> addresses)
     {
+        ThrowIfSilent();
         // Be about as slow as the real thing: at 4800 baud each byte takes ~2 ms, and a
         // request plus its response is about 13 bytes plus 4 per address.
         Thread.Sleep(2 * (13 + 4 * addresses.Count));
         return MakeValues(addresses);
+    }
+
+    public byte[] WriteBlock(int address, byte[] bytes)
+    {
+        // Not sent anywhere: this refuses the blocks a real cable would.
+        SsmPacket.CreateWriteBlockRequest(address, bytes);
+
+        _blocksWritten++;
+        if (_writes == SimulatedWrites.StopsAnsweringAtTheTenth && _blocksWritten == FirstUnanswered)
+        {
+            _silent = true;
+        }
+        ThrowIfSilent();
+
+        // About as slow as the real thing: the block goes out and comes back again, with about
+        // 15 bytes around it, ~2 ms each.
+        Thread.Sleep(2 * (15 + 2 * bytes.Length));
+
+        bool refused = _writes == SimulatedWrites.RefusesEveryFifth && _blocksWritten % RefusedEvery == 0;
+        if (!refused)
+        {
+            ChangeMemory(address, bytes);
+        }
+        return MakeValues(Enumerable.Range(address, bytes.Length).ToArray());
     }
 
     public void StartFastPolling(IReadOnlyList<int> addresses)
@@ -121,6 +160,7 @@ public sealed class SimulatedEcuConnection : IEcuConnection
     public byte[] ReadNextFastPoll()
     {
         int[] addresses = _fastPollAddresses ?? throw new InvalidOperationException("Call StartFastPolling first.");
+        ThrowIfSilent();
 
         // Only the ECU's answer travels now: about 6 bytes plus 1 per address, ~2 ms each.
         Thread.Sleep(2 * (6 + addresses.Length));
@@ -134,6 +174,30 @@ public sealed class SimulatedEcuConnection : IEcuConnection
 
     public void Dispose()
     {
+    }
+
+    private void ThrowIfSilent()
+    {
+        if (_silent)
+        {
+            Thread.Sleep(AnswerTimeout);
+            throw new TimeoutException("The simulator has stopped answering. Connect again to start it afresh.");
+        }
+    }
+
+    // Only where there's memory: the other addresses stay as they are.
+    private void ChangeMemory(int address, byte[] bytes)
+    {
+        lock (_memoryLock)
+        {
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                if (_memory.ContainsKey(address + i))
+                {
+                    _memory[address + i] = bytes[i];
+                }
+            }
+        }
     }
 
     private byte[] MakeValues(IReadOnlyList<int> addresses)

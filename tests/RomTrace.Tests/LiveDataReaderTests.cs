@@ -269,6 +269,8 @@ public class LiveDataReaderTests
             return answer(addresses);
         }
 
+        public byte[] WriteBlock(int address, byte[] bytes) => throw new NotSupportedException();
+
         public void StartFastPolling(IReadOnlyList<int> addresses)
         {
             FastPollStarts++;

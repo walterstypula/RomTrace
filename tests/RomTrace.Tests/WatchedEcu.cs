@@ -25,11 +25,14 @@ internal sealed class WatchedEcu : IEcuConnection
 
     public byte[] ReadAddresses(IReadOnlyList<int> addresses)
     {
-        if (_fastPolling)
-        {
-            Mistakes.Enqueue("a request while fast polling");
-        }
+        NoteARequestWhileFastPolling();
         return Use(() => _simulator.ReadAddresses(addresses));
+    }
+
+    public byte[] WriteBlock(int address, byte[] bytes)
+    {
+        NoteARequestWhileFastPolling();
+        return Use(() => _simulator.WriteBlock(address, bytes));
     }
 
     public void StartFastPolling(IReadOnlyList<int> addresses) => Use(() =>
@@ -50,6 +53,14 @@ internal sealed class WatchedEcu : IEcuConnection
     });
 
     public void Dispose() => Use(() => _closed = true);
+
+    private void NoteARequestWhileFastPolling()
+    {
+        if (_fastPolling)
+        {
+            Mistakes.Enqueue("a request while fast polling");
+        }
+    }
 
     private T Use<T>(Func<T> call)
     {

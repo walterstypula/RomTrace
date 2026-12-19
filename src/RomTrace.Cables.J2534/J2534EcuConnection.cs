@@ -70,22 +70,9 @@ public sealed class J2534EcuConnection : IEcuConnection
         return EcuInfo.FromInitResponse(response);
     }
 
-    public byte[] ReadAddresses(IReadOnlyList<int> addresses)
-    {
-        // One request can only hold so many addresses, so a long list is split into several requests.
-        var values = new List<byte>(addresses.Count);
-        foreach (int[] chunk in addresses.Chunk(SsmPacket.MaxAddressesPerRequest))
-        {
-            byte[] response = SendRequest(SsmPacket.CreateReadAddressesRequest(chunk));
-            if (response.Length != chunk.Length)
-            {
-                throw new InvalidDataException($"Asked for {chunk.Length} bytes but the ECU sent {response.Length}.");
-            }
-            values.AddRange(response);
-        }
+    public byte[] ReadAddresses(IReadOnlyList<int> addresses) => SsmRequests.ReadAddresses(SendRequest, addresses);
 
-        return values.ToArray();
-    }
+    public byte[] WriteBlock(int address, byte[] bytes) => SsmRequests.WriteBlock(SendRequest, address, bytes);
 
     public void StartFastPolling(IReadOnlyList<int> addresses)
     {
@@ -158,6 +145,7 @@ public sealed class J2534EcuConnection : IEcuConnection
         _api.Dispose();
     }
 
+    // Sends it once, and never again: a write mustn't be repeated without the caller knowing.
     private byte[] SendRequest(byte[] request)
     {
         uint channelId = _channelId!.Value;

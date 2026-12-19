@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using RomTrace.Core;
 
 namespace RomTrace.Tests;
@@ -169,5 +170,76 @@ public class SimulatedEcuConnectionTests
         ecu.StartFastPolling([0x100, 0x101]);
 
         Assert.Equal([0x12, 0x34], ecu.ReadNextFastPoll());
+    }
+
+    [Fact]
+    public void ABlockWritten_ChangesOnlyAddressesWithMemory_AndIsReadBack()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0);
+        ecu.PutInMemory(0x200, [1, 2, 3]);
+        byte before = ecu.ReadAddresses([0x203])[0]; // no memory there
+
+        byte[] readBack = ecu.WriteBlock(0x201, [8, 9, 200]);
+
+        Assert.Equal([8, 9, before], readBack);
+        Assert.Equal([1, 8, 9, before], ecu.ReadAddresses([0x200, 0x201, 0x202, 0x203]));
+    }
+
+    [Fact]
+    public void AWrite_TakesAboutAsLongAsTheRealThing()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0);
+        var stopwatch = Stopwatch.StartNew();
+
+        ecu.WriteBlock(0x200, new byte[32]);
+
+        // 79 bytes there and back, 2 ms each. Never less, though a busy computer can take longer.
+        Assert.True(stopwatch.ElapsedMilliseconds >= 150, $"It took {stopwatch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public void ABlockARealCableWouldRefuse_IsRefused()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0);
+
+        Assert.ThrowsAny<ArgumentException>(() => ecu.WriteBlock(0x200, []));
+        Assert.ThrowsAny<ArgumentException>(() => ecu.WriteBlock(0x200, new byte[SsmPacket.MaxBytesPerWrite + 1]));
+    }
+
+    [Fact]
+    public void TheOneThatRefusesEveryFifthWrite_KeepsTheOldBytesEachTime_AndAnswersWithThem()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0, writes: SimulatedWrites.RefusesEveryFifth);
+        ecu.PutInMemory(0x200, [0]);
+
+        var answers = new List<byte>();
+        for (byte value = 1; value <= 11; value++)
+        {
+            answers.Add(ecu.WriteBlock(0x200, [value])[0]);
+        }
+
+        Assert.Equal([1, 2, 3, 4, 4, 6, 7, 8, 9, 9, 11], answers);
+        Assert.Equal([11], ecu.ReadAddresses([0x200]));
+    }
+
+    [Fact]
+    public void TheOneThatStopsAnswering_AnswersNineWrites_ThenNothingAtAll()
+    {
+        var ecu = new SimulatedEcuConnection(() => 0, writes: SimulatedWrites.StopsAnsweringAtTheTenth);
+        ecu.PutInMemory(0x200, [0]);
+        for (byte value = 1; value <= 9; value++)
+        {
+            Assert.Equal([value], ecu.WriteBlock(0x200, [value]));
+        }
+        Assert.Equal([9], ecu.ReadAddresses([0x200]));
+
+        Assert.Throws<TimeoutException>(() => ecu.WriteBlock(0x200, [10]));
+
+        Assert.Throws<TimeoutException>(() => ecu.WriteBlock(0x200, [11]));
+        Assert.Throws<TimeoutException>(() => ecu.ReadAddresses([0x200]));
+        Assert.Throws<TimeoutException>(() => ecu.ReadEcuInfo());
+        ecu.StartFastPolling([0x200]);
+        Assert.Throws<TimeoutException>(() => ecu.ReadNextFastPoll());
+        ecu.StopFastPolling(); // nothing to wait for, so this still works
     }
 }
