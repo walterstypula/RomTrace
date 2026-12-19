@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using RomTrace.Core;
 using RomTrace.Definitions.Json;
 using RomTrace.Replay;
 using RomTrace.RomEditor;
@@ -24,6 +25,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTraceWeb").FullName;
     private readonly WaitingFileDialogs _dialogs = new();
     private readonly ManualResetEventSlim _replayCanCarryOn = new(initialState: true);
+    private readonly ManualResetEventSlim _cableAnswers = new();
     private LoggerSession _session = null!;
     private WebApplication _app = null!;
 
@@ -32,7 +34,7 @@ public sealed class ClientHubTests : IAsyncLifetime
         // Settings of its own, so the test never touches the user's .romtrace folder.
         string settingsPath = Path.Combine(_folder, "settings.json");
         new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [] }.Save(settingsPath);
-        _session = new LoggerSession(settingsPath);
+        _session = new LoggerSession(settingsPath, cableFinders: [new SlowCable(_cableAnswers)]);
         var romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()], _dialogs);
 
         // The same setup as Program.cs, but in memory.
@@ -56,6 +58,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _dialogs.UserCancels.Set(); // closes any window a test left open
+        _cableAnswers.Set();
         _replayCanCarryOn.Set(); // and finishes any replay command a test held up
         await _app.StopAsync();
         await _app.DisposeAsync();
@@ -455,6 +458,39 @@ public sealed class ClientHubTests : IAsyncLifetime
         Assert.True(ClientHub.CanSkip(new RomTraceMessage(1, "Timing", null, [], [])));
         Assert.False(ClientHub.CanSkip(new ErrorMessage("Title", "Text")));
         Assert.False(ClientHub.CanSkip(new RomErrorMessage("Title", "Text")));
+    }
+
+    [Fact]
+    public async Task Quit_DoesNotWaitForTheSamePagesStuckConnect()
+    {
+        // Connecting needs a logger.json.
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "sample-logger.json"), Path.Combine(_folder, "logger.json"));
+        var quit = new TaskCompletionSource();
+        _session.QuitRequested += () => quit.TrySetResult();
+        _session.QuitRequested += _app.Lifetime.StopApplication; // as in Program.cs
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        await SendAsync(socket, "{\"type\":\"connect\",\"cable\":\"Slow cable\"}");
+        Assert.Contains("\"busy\":true", await ReceiveAsync(socket)); // it's connecting now
+        await SendAsync(socket, "{\"type\":\"quit\"}");
+
+        await quit.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // RomTrace is closing, so the page is forgotten while its connect is still stuck.
+        await WaitUntilAsync(() => Hub.PageCount == 0);
+        Assert.False(_cableAnswers.IsSet);
+    }
+
+    /// <summary>
+    /// A cable that doesn't come back from connecting until the test lets it.
+    /// </summary>
+    private sealed class SlowCable(ManualResetEventSlim answers) : ICableFinder
+    {
+        public IReadOnlyList<Cable> FindCables() => [new Cable("Slow cable", _ =>
+        {
+            answers.Wait();
+            throw new IOException("Nothing answered.");
+        })];
     }
 
     private async Task<WebSocket> ConnectAsync(string origin)

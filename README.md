@@ -78,6 +78,9 @@ picked Table, Tiles or Gauges.
 If the ECU stops answering, RomTrace stops reading and disconnects from it. Click **Connect**
 to carry on: the same parameters are still ticked.
 
+If the cable's driver itself hangs, RomTrace gives up on it after 20 seconds and says so. Unplug the
+cable, plug it in again, and connect. If it says the driver is still stuck, restart RomTrace.
+
 When it connects, RomTrace leaves out any parameter whose formula or format in `logger.json`
 it can't use. The status says how many, and the application log says which.
 If a value can't be worked out while reading, reading stops, but everything stays connected.
@@ -1113,6 +1116,7 @@ list, never by file name.
 | `SerialEcuConnection.cs`    | Sends packets through a COM port at 4800 baud.                       |
 | `ICableFinder.cs`           | Finds one kind of cable. A kind that isn't for every computer implements it in its own project. |
 | `Cable.cs`                  | One entry in the Cable list: its name, and how to connect through it. |
+| `TimeLimitedEcuConnection.cs` | Gives up on a cable's driver that never comes back, so it can't stop everything else. |
 | `SimulatedEcuConnection.cs` | A fake ECU for testing at your desk.                                 |
 | `SimulatedDrive.cs`         | The fake ECU's pretend drives, second by second.                     |
 | `SimulatedValues.cs`        | Matches a parameter to the pretend drive by its name, in its units.  |

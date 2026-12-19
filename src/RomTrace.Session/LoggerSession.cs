@@ -43,12 +43,15 @@ public sealed class LoggerSession : IDisposable
     private List<Cable> _cables = [];
     private string[] _ports = [];
     private bool _busy;
+    private volatile bool _closing;                 // Dispose has begun, so nothing new may start reading
     private string _status = "Pick your cable (or the simulator) and click Connect.";
 
     private IEcuConnection? _ecu;                   // null until connected
+    private readonly Dictionary<string, TimeLimitedEcuConnection> _lastConnections = []; // the last one through each real cable, by its name
     private string? _ecuDescription;
     private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
     private readonly List<ConnectedDevice> _devices = [];
+    private readonly Dictionary<string, Task> _stuckPorts = []; // closing a device that didn't connect or close in time, by its port
     private readonly ProfileManager _profiles;      // which parameters are ticked, and the profiles they're saved in
     private readonly List<OpenRomTable> _romTables = []; // the open ROM tables that asked for values to be ticked, in that order
 
@@ -195,6 +198,14 @@ public sealed class LoggerSession : IDisposable
     /// </summary>
     public async Task RunAsync(Command command)
     {
+        // Quitting doesn't wait its turn, as the command before it may be the one that's stuck.
+        // Dispose waits for that one, for a while.
+        if (command.Type == "quit")
+        {
+            QuitRequested?.Invoke();
+            return;
+        }
+
         await _gate.WaitAsync();
         try
         {
@@ -218,6 +229,7 @@ public sealed class LoggerSession : IDisposable
     public void Dispose()
     {
         // We're closing, so each wait below gives up after a while rather than hang.
+        _closing = true;
 
         // Wait for any command that's still running (a slow connect, say) to finish, so nothing
         // gets connected after it's all been disconnected below.
@@ -236,17 +248,17 @@ public sealed class LoggerSession : IDisposable
         _stopTurns = null; // the same, for DisconnectWhenTheTurnsFailAsync
 
         StopLogFile();
-        // A thread that didn't stop is stuck inside the cable's driver. Closing the connection
-        // would unload the driver under it and crash RomTrace, so leave it: RomTrace is closing
-        // anyway, and the system closes everything when it does.
-        if (readerStopped && turnsStopped)
+        // A thread that didn't stop is stuck inside a driver, and a command that didn't finish is
+        // still using the connections. Closing one under them could crash RomTrace, so leave them:
+        // RomTrace is closing anyway, and the system closes everything when it does.
+        if (haveGate && readerStopped && turnsStopped)
         {
             DisconnectEcu();
             DisconnectDevices();
         }
         else
         {
-            _logger.LogWarning("Reading didn't stop within 5 seconds, so the connections are left for the system to close");
+            _logger.LogWarning("A command or the reading didn't stop in time, so the connections are left for the system to close");
         }
         if (haveGate)
         {
@@ -284,6 +296,12 @@ public sealed class LoggerSession : IDisposable
     /// that stops answering.
     /// </summary>
     internal Func<SimulatedDrive, IEcuConnection> OpenSimulator { get; set; } = drive => new SimulatedEcuConnection(drive);
+
+    /// <summary>
+    /// How long one call to a cable's driver, or connecting or closing a device, may take. Far longer
+    /// than any should: the ECU's own time limits are a second or two. Tests make it shorter.
+    /// </summary>
+    internal TimeSpan LongestDriverWait { get; set; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// Does one command. Only RunAsync calls this, while it holds _gate.
@@ -354,9 +372,6 @@ public sealed class LoggerSession : IDisposable
                     string? tableReadingNote = await UpdateReadingAsync();
                     _status = WithNote(tableNote, tableReadingNote ?? ReadingStatus());
                 }
-                break;
-            case "quit":
-                QuitRequested?.Invoke();
                 break;
             default:
                 SendError("Unknown command", $"RomTrace doesn't know the command \"{command.Type}\".");
@@ -456,13 +471,13 @@ public sealed class LoggerSession : IDisposable
             // One for each pretend drive, so the one to log is picked like a cable.
             foreach (SimulatedDrive drive in SimulatedDrive.All)
             {
-                cables.Add(new Cable($"Simulator: {drive.Name}", _ => OpenSimulator(drive)));
+                cables.Add(new Cable($"Simulator: {drive.Name}", _ => OpenSimulator(drive), IsSimulator: true));
             }
             // Two that go wrong, on the first drive, to try out what happens when writing fails.
             cables.Add(new Cable("Simulator: refuses every fifth write",
-                _ => new SimulatedEcuConnection(writes: SimulatedWrites.RefusesEveryFifth)));
+                _ => new SimulatedEcuConnection(writes: SimulatedWrites.RefusesEveryFifth), IsSimulator: true));
             cables.Add(new Cable("Simulator: stops answering at the tenth write",
-                _ => new SimulatedEcuConnection(writes: SimulatedWrites.StopsAnsweringAtTheTenth)));
+                _ => new SimulatedEcuConnection(writes: SimulatedWrites.StopsAnsweringAtTheTenth), IsSimulator: true));
         }
 
         _cables = cables;
@@ -519,7 +534,7 @@ public sealed class LoggerSession : IDisposable
         string? leftOutNote = null; // parameters that couldn't be used
         try
         {
-            IEcuConnection ecu = await Task.Run(() => cable.Open(PacketLogs()));
+            IEcuConnection ecu = await Task.Run(() => Open(cable));
             _ecu = ecu;
 
             EcuInfo ecuInfo = await Task.Run(ecu.ReadEcuInfo);
@@ -563,6 +578,32 @@ public sealed class LoggerSession : IDisposable
         }
 
         _status = WithNote(WithNote(message, savedNote), readingNote);
+    }
+
+    /// <summary>
+    /// Connects through a cable. The connection through a real one gives up on its driver when that
+    /// doesn't come back from a call. A cable whose driver is still stuck from last time isn't opened
+    /// again until it comes back: a second connection in the same driver might get stuck too, or
+    /// crash RomTrace.
+    /// </summary>
+    private IEcuConnection Open(Cable cable)
+    {
+        ILoggerFactory? packetLogs = PacketLogs();
+        if (cable.IsSimulator)
+        {
+            return cable.Open(packetLogs);
+        }
+
+        if (_lastConnections.TryGetValue(cable.Name, out TimeLimitedEcuConnection? last) && !last.IsClosed)
+        {
+            throw new IOException(
+                $"The driver of the cable \"{cable.Name}\" is still stuck from the last connection. {TimeLimitedEcuConnection.WhatToDo}");
+        }
+
+        var connection = new TimeLimitedEcuConnection(cable.Name, LongestDriverWait, _logger);
+        _lastConnections[cable.Name] = connection; // before opening it, as that can get stuck too
+        connection.Open(() => cable.Open(packetLogs));
+        return connection;
     }
 
     private void SaySimulatorConnected(SimulatedEcuConnection simulator)
@@ -644,7 +685,7 @@ public sealed class LoggerSession : IDisposable
         try
         {
             // Connecting runs the plugin's code, which may be slow, so keep it on the thread pool.
-            ConnectedDevice connected = await Task.Run(() => CreateAndConnect(deviceType, portName));
+            ConnectedDevice connected = await ConnectWithTimeLimitAsync(deviceType, portName);
 
             _devices.Add(connected);
             _status = $"{deviceType.Name} connected on {portName}. Its {connected.Parameters.Count} values are in the parameter list.";
@@ -664,6 +705,45 @@ public sealed class LoggerSession : IDisposable
         finally
         {
             _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Connects a device, giving up if its plugin doesn't come back in time. If it connects after
+    /// that, it's closed again, so its port is free for another try. Until then the port isn't
+    /// tried again, as that would only get stuck too.
+    /// </summary>
+    private async Task<ConnectedDevice> ConnectWithTimeLimitAsync(DeviceType deviceType, string portName)
+    {
+        if (_stuckPorts.TryGetValue(portName, out Task? stuck) && !stuck.IsCompleted)
+        {
+            throw new IOException(
+                $"The last device on {portName} is still stuck. Unplug its adapter and plug it in again. If that doesn't help, restart RomTrace.");
+        }
+
+        Task<ConnectedDevice> connecting = Task.Run(() => CreateAndConnect(deviceType, portName));
+        Task first = await Task.WhenAny(connecting, Task.Delay(LongestDriverWait));
+        if (first != connecting)
+        {
+            _stuckPorts[portName] = CloseWhenItConnectsAsync(connecting);
+            throw new IOException(
+                $"{deviceType.Name} didn't answer on {portName}. Unplug its adapter, plug it in again, and try once more.");
+        }
+
+        return await connecting;
+    }
+
+    private async Task CloseWhenItConnectsAsync(Task<ConnectedDevice> connecting)
+    {
+        try
+        {
+            ConnectedDevice connected = await connecting;
+            connected.Device.Dispose();
+        }
+        catch (Exception ex)
+        {
+            // The user has been told it didn't connect, so this is only for the log.
+            _logger.LogWarning(ex, "A device that was too slow to connect then failed");
         }
     }
 
@@ -737,7 +817,13 @@ public sealed class LoggerSession : IDisposable
         {
             try
             {
-                connected.Device.Dispose();
+                // The plugin may never come back from this, so don't wait for ever.
+                Task closing = Task.Run(connected.Device.Dispose);
+                if (!closing.Wait(LongestDriverWait))
+                {
+                    _stuckPorts[connected.PortName] = closing;
+                    _logger.LogWarning("Device {Device} didn't close in time, so it's left to itself", connected.Device.Name);
+                }
             }
             catch (Exception ex)
             {
@@ -823,7 +909,11 @@ public sealed class LoggerSession : IDisposable
         // file has fixed columns, so different parameters need a file of their own.
         string? savedNote = await StopReadingAsync();
         string? loggingNote = null;
-        if (wanted.Count > 0)
+        if (_closing)
+        {
+            // This command was stuck, and Dispose has stopped waiting for it. Start nothing.
+        }
+        else if (wanted.Count > 0)
         {
             loggingNote = StartReading(wanted);
         }
@@ -992,7 +1082,7 @@ public sealed class LoggerSession : IDisposable
     /// </summary>
     private void StartTurnsIfNeeded()
     {
-        if (_ecuWork is null || _ecu is null || _stopTurns is not null || IsReadingFromTheEcu())
+        if (_closing || _ecuWork is null || _ecu is null || _stopTurns is not null || IsReadingFromTheEcu())
         {
             return;
         }

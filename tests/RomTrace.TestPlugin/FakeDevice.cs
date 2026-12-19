@@ -5,6 +5,8 @@ namespace RomTrace.TestPlugin;
 /// <summary>
 /// A pretend device for RomTrace's tests. After connecting, its one value always reads 42.5.
 /// Two port names make it fail: NOWHERE when connecting, and UNPLUGGED when it's disposed.
+/// Two more make it never come back: STUCK from connecting, and STUCKCLOSING from being disposed.
+/// SLOW takes three seconds to connect.
 /// </summary>
 public sealed class FakeDevice : IExternalDataSource
 {
@@ -21,6 +23,16 @@ public sealed class FakeDevice : IExternalDataSource
             throw new IOException("Nothing answered on NOWHERE.");
         }
 
+        if (portName == "SLOW")
+        {
+            Thread.Sleep(3000);
+        }
+
+        if (portName == "STUCK")
+        {
+            Thread.Sleep(Timeout.Infinite);
+        }
+
         _portName = portName;
     }
 
@@ -33,6 +45,11 @@ public sealed class FakeDevice : IExternalDataSource
         if (_portName == "UNPLUGGED")
         {
             throw new IOException("The port has gone.");
+        }
+
+        if (_portName == "STUCKCLOSING")
+        {
+            Thread.Sleep(Timeout.Infinite);
         }
 
         _portName = null;

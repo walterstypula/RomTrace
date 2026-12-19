@@ -251,7 +251,13 @@ public sealed class ClientHub
             else
             {
                 Command? command = JsonSerializer.Deserialize<Command>(json, IncomingJson);
-                if (command is not null)
+                if (command is { Type: "quit" })
+                {
+                    // Not queued, as the command before it may be stuck in a cable's driver. Any
+                    // others still waiting behind that one are dropped when the page closes.
+                    _ = _session.RunAsync(command);
+                }
+                else if (command is not null)
                 {
                     loggerCommands.TryWrite(command);
                 }

@@ -21,8 +21,9 @@ calls what. In short:
 
 - A **public** class with a **public constructor that takes no parameters**. Don't open
   anything in the constructor.
-- `Connect` blocks until the device is connected, and throws if it isn't there. The user
-  sees the exception's message, so make it say what went wrong.
+- `Connect` blocks until the device is connected, and throws if it isn't there. RomTrace
+  gives up on it after 20 seconds. The user sees the exception's message, so make it say what
+  went wrong.
 - `GetLatestValue` returns straight away, from values you've already read. Return null when
   there's no recent reading (the value shows blank, and is left empty in the CSV file).
   Don't throw; if it does, RomTrace treats that as null.
