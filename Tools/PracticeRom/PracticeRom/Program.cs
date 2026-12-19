@@ -11,13 +11,17 @@ public static class Program
     public const string RomName = "practice-rom.bin";
     public const string DefinitionName = "practice-rom.json";
 
+    // RomTrace finds it by this name: the ID text in the ROM.
+    public const string PatchDataName = RomLayout.RomId + ".json";
+
     private const string Usage = $"""
-        Writes a made-up patched ROM and its definition, for trying RomTrace without a car.
+        Writes a made-up patched ROM, its definition and its patch data file, for trying RomTrace
+        without a car.
 
         Usage: PracticeRom <folder>
 
-        Makes {RomName} and {DefinitionName} in the folder, and the folder too if it isn't
-        there. It never writes over a file.
+        Makes {RomName}, {DefinitionName} and {PatchDataName} in the folder, and the
+        folder too if it isn't there. It never writes over a file.
         """;
 
     public static int Main(string[] args) => Run(args, Console.Out, Console.Error);
@@ -35,10 +39,11 @@ public static class Program
 
         string romPath = Path.Combine(args[0], RomName);
         string definitionPath = Path.Combine(args[0], DefinitionName);
+        string patchDataPath = Path.Combine(args[0], PatchDataName);
 
-        // Both are looked for before either is written, so a new ROM isn't left beside an old
+        // All are looked for before any is written, so a new ROM isn't left beside an old
         // definition.
-        foreach (string path in (string[])[romPath, definitionPath])
+        foreach (string path in (string[])[romPath, definitionPath, patchDataPath])
         {
             if (File.Exists(path))
             {
@@ -63,6 +68,12 @@ public static class Program
                 return AlreadyThere(definitionPath, error);
             }
             output.WriteLine($"Wrote {definitionPath}");
+
+            if (!SafeFile.WriteNewText(patchDataPath, PatchDataText.Make()))
+            {
+                return AlreadyThere(patchDataPath, error);
+            }
+            output.WriteLine($"Wrote {patchDataPath}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

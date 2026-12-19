@@ -22,6 +22,8 @@
     <ProjectReference Include="..\PracticeRom\PracticeRom.csproj" />
     <ProjectReference Include="..\..\..\src\RomTrace.Core\RomTrace.Core.csproj" />
     <ProjectReference Include="..\..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
+    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
     <ProjectReference Include="..\..\..\src\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
   </ItemGroup>
 

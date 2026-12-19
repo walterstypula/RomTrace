@@ -6,7 +6,7 @@ namespace PracticeRom;
 
 /// <summary>
 /// Makes the bytes of the practice ROM: made-up tables, and the record of a patch that covers
-/// all of them but one. There's no program in it.
+/// all of them but one. There's no program in it, only what a new patch would look for.
 /// </summary>
 public static class RomBuilder
 {
@@ -18,6 +18,8 @@ public static class RomBuilder
         Encoding.ASCII.GetBytes(RomLayout.RomId).CopyTo(rom, RomLayout.IdTextAt);
 
         WriteTables(rom);
+        WriteDescriptions(rom);
+        WriteProgramPlaces(rom);
         WritePatch(rom, patchNumber);
         return rom;
     }
@@ -60,19 +62,54 @@ public static class RomBuilder
         idle.CopyTo(rom, RomLayout.IdleAt);
     }
 
+    private static void WriteDescriptions(byte[] rom)
+    {
+        WriteTwoAxisDescription(rom, RomLayout.TimingDescriptionAt, across: 5, down: 3, RomLayout.TimingLoadsAt, RomLayout.TimingSpeedsAt, RomLayout.TimingAt);
+        WriteTwoAxisDescription(rom, RomLayout.FuelDescriptionAt, across: 4, down: 3, RomLayout.FuelLoadsAt, RomLayout.FuelSpeedsAt, RomLayout.FuelAt);
+        WriteTwoAxisDescription(rom, RomLayout.BoostDescriptionAt, across: 4, down: 2, RomLayout.BoostSpeedsAt, RomLayout.BoostThrottlesAt, RomLayout.BoostAt);
+
+        // With one axis: how many cells, the axis, the cells, then how the values are scaled (none).
+        WriteUInt16s(rom, RomLayout.IdleDescriptionAt, [4, 0]);
+        WriteAddresses(rom, RomLayout.IdleDescriptionAt + 4, [RomLayout.IdleTemperaturesAt, RomLayout.IdleAt, 0, 0]);
+
+        WriteAddresses(rom, RomLayout.PointersAt,
+        [
+            RomLayout.TimingDescriptionAt,
+            RomLayout.FuelDescriptionAt,
+            RomLayout.BoostDescriptionAt,
+            RomLayout.IdleDescriptionAt,
+        ]);
+    }
+
+    // How many across and down, the two axes, the cells, then how the values are scaled (none).
+    private static void WriteTwoAxisDescription(byte[] rom, int address, ushort across, ushort down, int acrossAt, int downAt, int cellsAt)
+    {
+        WriteUInt16s(rom, address, [across, down]);
+        WriteAddresses(rom, address + 4, [acrossAt, downAt, cellsAt, 0, 0, 0]);
+    }
+
+    private static void WriteProgramPlaces(byte[] rom)
+    {
+        WriteAddresses(rom, RomLayout.StartUpPointerAt, [RomLayout.StartUpFunctionAt]);
+        WriteUInt16s(rom, RomLayout.StartUpFunctionAt, [0x000B, 0x0009]); // return, and do nothing
+        Convert.FromHexString(RomLayout.BlockWriteStart).CopyTo(rom, RomLayout.BlockWriteAt);
+    }
+
     private static void WritePatch(byte[] rom, uint patchNumber)
     {
         List<PatchedTable> tables = PatchedTables();
         PatchedTable lastTable = tables[^1];
         uint ramLength = (uint)(lastTable.RamAddress + lastTable.LengthInRam - RomLayout.RamAt);
 
-        // Each pointer led to its table in the ROM, and now leads to the copy in RAM.
+        // Each pointer led to its table's description, and now goes straight to the copy in RAM. A
+        // real patch would lead to a description of the copy, but nothing here reads either.
         var pointers = new List<ChangedPointer>();
         foreach (PatchedTable table in tables)
         {
             uint address = (uint)(RomLayout.PointersAt + pointers.Count * 4);
-            BinaryPrimitives.WriteUInt32BigEndian(rom.AsSpan((int)address), table.RamAddress);
-            pointers.Add(new ChangedPointer(address, Before: table.RomAddress, Now: table.RamAddress));
+            Span<byte> pointer = rom.AsSpan((int)address, 4);
+            pointers.Add(new ChangedPointer(address, Before: BinaryPrimitives.ReadUInt32BigEndian(pointer), Now: table.RamAddress));
+            BinaryPrimitives.WriteUInt32BigEndian(pointer, table.RamAddress);
         }
 
         var patch = new RomPatch(
@@ -113,6 +150,14 @@ public static class RomBuilder
         for (int i = 0; i < values.Length; i++)
         {
             BinaryPrimitives.WriteUInt16BigEndian(rom.AsSpan(address + i * 2), values[i]);
+        }
+    }
+
+    private static void WriteAddresses(byte[] rom, int address, int[] values)
+    {
+        for (int i = 0; i < values.Length; i++)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(rom.AsSpan(address + i * 4), values[i]);
         }
     }
 

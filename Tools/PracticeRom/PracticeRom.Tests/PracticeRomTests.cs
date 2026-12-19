@@ -1,5 +1,7 @@
 using RomTrace.Core;
 using RomTrace.Definitions.Json;
+using RomTrace.PatchMaker;
+using RomTrace.PatchMaker.Sh;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
@@ -131,6 +133,34 @@ public sealed class PracticeRomTests : IDisposable
 
         Assert.Equal(PatchRecordStatus.None, PatchRecordFinder.Find(rom).Status);
         Assert.All(rom[0x8000..], b => Assert.Equal(0xFF, b));
+    }
+
+    // Every table can be in it, also the one the first patch leaves out.
+    [Fact]
+    public async Task ThePatch_CanBeTakenOut_AndMadeAgain()
+    {
+        File.WriteAllText(Path.Combine(folder, Program.PatchDataName), PatchDataText.Make());
+        string[] tables = ["Practice Timing", "Practice Fuel", "Practice Boost", "Practice Idle"];
+        var session = new RomSession(() => folder, [new JsonDefinitionFormat()]);
+        var patch = new OpenRomPatch(session, new RomPatcher(folder, [new Sh2eProcessor()]));
+        await session.RunAsync(new RomCommand("rom.open", File: Path.Combine(folder, Program.RomName)));
+        int romNumber = session.OpenRomNumber;
+
+        await patch.LookAsync(new PatchCommand("patch.look", romNumber));
+        Assert.Equal("", patch.State.Problem);
+        Assert.Equal(tables, patch.State.Tables.Select(table => table.Name));
+        Assert.Equal([true, true, true, false], patch.State.Tables.Select(table => table.Picked));
+        Assert.All(patch.State.Tables, table => Assert.Equal("", table.Problem));
+
+        await patch.TakeOutAsync(new PatchCommand("patch.takeOut", romNumber));
+        await patch.LookAsync(new PatchCommand("patch.look", romNumber));
+        Assert.Equal("", patch.State.Problem);
+        Assert.False(patch.State.HasPatch);
+
+        await patch.MakeAsync(new PatchCommand("patch.make", romNumber, tables));
+        await patch.LookAsync(new PatchCommand("patch.look", romNumber));
+        Assert.True(patch.State.HasPatch);
+        Assert.All(patch.State.Tables, table => Assert.True(table.Picked));
     }
 
     // The simulator is the "car" the practice ROM is in.

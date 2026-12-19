@@ -34,9 +34,23 @@ internal static class RomLayout
     public const int IdleTemperaturesAt = 0x3300;
     public const int IdleAt = 0x3320;
 
-    // A pointer to each of the three patched tables, one after another.
+    // A pointer to the description of each table, one after another: Timing, Fuel, Boost, Idle.
     public const int PointersAt = 0x4000;
 
+    // How an ECU describes a table to its own program: its size, its axes and its cells.
+    public const int TimingDescriptionAt = 0x4100;
+    public const int FuelDescriptionAt = 0x4120;
+    public const int BoostDescriptionAt = 0x4140;
+    public const int IdleDescriptionAt = 0x4160;
+
+    // The places in a program that a patch changes. There is no program here, only enough to
+    // stand in for one: a function that just returns, and the first instructions of another.
+    public const int StartUpPointerAt = 0x5000;
+    public const int StartUpFunctionAt = 0x5010;
+    public const int BlockWriteAt = 0x5102;
+    public const string BlockWriteStart = "2FE62FD62FC6E500E601";
+
+    // From here on the ROM is free, for a patch. The record is the first thing in it.
     public const int RecordAt = 0x8000;
 
     /// <summary>

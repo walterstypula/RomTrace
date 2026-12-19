@@ -1,12 +1,12 @@
 # PracticeRom
 
-A command-line tool that writes a made-up ROM with a RomTrace patch in it, and its definition,
-for trying RomTrace without a car or a real ROM. Built on .NET 10.
+A command-line tool that writes a made-up ROM with a RomTrace patch in it, its definition and
+its patch data file, for trying RomTrace without a car or a real ROM. Built on .NET 10.
 
 It's a supporting tool, kept apart from the app: it has its own solution, `PracticeRom.slnx`,
 and isn't part of `RomTrace.slnx`.
 
-**Never flash it to a car.** There's no program in it, only tables.
+**Never flash it to a car.** There's no working program in it.
 
 ## Running it
 
@@ -16,15 +16,20 @@ From this folder:
 dotnet run --project PracticeRom -- path\to\folder
 ```
 
-It makes the folder if it isn't there, and writes two files in it:
+It makes the folder if it isn't there, and writes three files in it:
 
 - `practice-rom.bin`: the ROM, 64 KB.
 - `practice-rom.json`: its definition, in RomTrace's JSON format.
+- `2F12785206.json`: its patch data file, which RomTrace needs to make a new patch for it.
 
-It never writes over a file: if either is there already, it says so and writes nothing.
+It never writes over a file: if one of them is there already, it says so and writes nothing.
 
 To open the ROM in RomTrace, put `practice-rom.json` in your ECU definitions folder, or pick the
-folder you gave as the ECU definitions folder in Settings.
+folder you gave as the ECU definitions folder in Settings. To make a patch, put `2F12785206.json` in
+`.romtrace/patch-data` in your home folder.
+
+Connect to the Simulator after making a patch, or disconnect and connect again: it's filled from the
+open ROM when it connects.
 
 ## What's in it
 
@@ -39,8 +44,12 @@ so the Simulator can stand in for a car with this ROM.
 | `Practice Idle`   | 4, one byte each   | No           |
 
 The patch is only its record, which says where the three tables' copies would be in the ECU's
-RAM, and the three pointers it changed. Each time the tool runs, the patch gets a new random
-number, so two practice ROMs are two different patches.
+RAM, and the three pointers it changed. One that RomTrace makes has its machine code too, and can
+cover `Practice Idle`. The ROM has what RomTrace looks for to make it: a pointer to a description of
+each table, and a few bytes in place of the two functions a patch changes.
+
+Each time the tool runs, the patch gets a new random number, so two practice ROMs are two different
+patches.
 
 The ROM has no checksums, and its definition has no checksum table, so RomTrace says it didn't
 check or fix them.
@@ -57,6 +66,7 @@ check or fix them.
 | `Program.cs`        | The command line.                                                  |
 | `RomLayout.cs`      | Where everything is in the ROM.                                    |
 | `RomBuilder.cs`     | Makes the ROM's bytes: the tables, the pointers and the record.    |
+| `PatchDataText.cs`  | The patch data file's text.                                        |
 | `DefinitionText.cs` | The definition's text.                                             |
 
 From this folder:

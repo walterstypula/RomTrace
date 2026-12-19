@@ -13,7 +13,7 @@ public sealed class ProgramTests : IDisposable
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
     [Fact]
-    public void Run_WritesTheRomAndItsDefinition_AndMakesTheFolder()
+    public void Run_WritesTheThreeFiles_AndMakesTheFolder()
     {
         string newFolder = Path.Combine(folder, "new", "practice");
 
@@ -24,7 +24,8 @@ public sealed class ProgramTests : IDisposable
         byte[] rom = File.ReadAllBytes(Path.Combine(newFolder, Program.RomName));
         Assert.Equal(PatchRecordStatus.Ok, PatchRecordFinder.Find(rom).Status);
         Assert.Equal(DefinitionText.Make(), File.ReadAllText(Path.Combine(newFolder, Program.DefinitionName)));
-        Assert.Equal(2, Directory.GetFiles(newFolder).Length);
+        Assert.Equal(PatchDataText.Make(), File.ReadAllText(Path.Combine(newFolder, Program.PatchDataName)));
+        Assert.Equal(3, Directory.GetFiles(newFolder).Length);
         Assert.Contains("Never flash it", output.ToString());
     }
 
@@ -43,7 +44,8 @@ public sealed class ProgramTests : IDisposable
     [Theory]
     [InlineData(Program.RomName)]
     [InlineData(Program.DefinitionName)]
-    public void Run_NeverWritesOverAFile_NorLeavesTheOtherOne(string name)
+    [InlineData(Program.PatchDataName)]
+    public void Run_NeverWritesOverAFile_NorLeavesTheOthers(string name)
     {
         string path = Path.Combine(folder, name);
         File.WriteAllText(path, "mine");
