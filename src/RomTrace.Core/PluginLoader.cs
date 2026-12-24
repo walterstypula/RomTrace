@@ -36,7 +36,18 @@ public static class PluginLoader
 
         foreach (string pluginsFolder in pluginFolders.Where(Directory.Exists))
         {
-            foreach (string folder in Directory.GetDirectories(pluginsFolder).Order())
+            string[] folders;
+            try
+            {
+                folders = Directory.GetDirectories(pluginsFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"Couldn't look in {pluginsFolder}: {ex.Message}");
+                continue;
+            }
+
+            foreach (string folder in folders.Order())
             {
                 string pluginName = Path.GetFileName(folder);
                 string dllPath = Path.Combine(folder, pluginName + ".dll");

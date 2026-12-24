@@ -27,6 +27,12 @@
     <ProjectReference Include="..\RomTrace.TestPlugin\RomTrace.TestPlugin.csproj" />
   </ItemGroup>
 
+  <!-- For the test of a plugin folder that can't be read. -->
+  <ItemGroup>
+    <Compile Include="..\RomTrace.RomEditor.Tests\LockedFolder.cs" />
+    <Compile Include="..\RomTrace.RomEditor.Tests\NotAsRootFactAttribute.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="TestData\sample-logger.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

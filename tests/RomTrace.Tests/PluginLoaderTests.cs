@@ -1,5 +1,6 @@
 using RomTrace.Core;
 using RomTrace.PluginApi;
+using RomTrace.RomEditor.Tests;
 
 namespace RomTrace.Tests;
 
@@ -93,6 +94,24 @@ public sealed class PluginLoaderTests : IDisposable
 
         Assert.Equal("Fake Device", Assert.Single(scan.DeviceTypes).Name);
         Assert.Contains(scan.Problems, problem => problem.StartsWith("Couldn't load") && problem.Contains("Broken.dll"));
+    }
+
+    [NotAsRootFact]
+    public void Load_AFolderThatCantBeRead_IsSaid_AndTheNextOneStillLoads()
+    {
+        string locked = Path.Combine(_pluginsFolder, "locked");
+        string good = Path.Combine(_pluginsFolder, "good");
+        Directory.CreateDirectory(locked);
+        InstallTestPlugin(good);
+
+        PluginScan scan;
+        using (LockedFolder.Lock(locked))
+        {
+            scan = PluginLoader.Load(locked, good);
+        }
+
+        Assert.Equal("Fake Device", Assert.Single(scan.DeviceTypes).Name);
+        Assert.Contains(scan.Problems, problem => problem.StartsWith($"Couldn't look in {locked}"));
     }
 
     [Fact]

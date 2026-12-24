@@ -104,7 +104,10 @@ public sealed class LoggerSession : IDisposable
             _notices.Add($"Couldn't read {settingsPath}, so RomTrace is using the default settings. {ex.Message}{copyNote}");
         }
 
-        PluginScan scan = PluginLoader.Load(_settings.PluginFolders.Select(AppSettings.ExpandPath));
+        // A settings file edited by hand can have an empty entry (null) in the list.
+        PluginScan scan = PluginLoader.Load(_settings.PluginFolders
+            .Where(folder => !string.IsNullOrWhiteSpace(folder))
+            .Select(AppSettings.ExpandPath));
         _deviceTypes = scan.DeviceTypes;
         _notices.AddRange(scan.Problems.Select(problem => $"A device plugin couldn't be loaded. {problem}"));
 
@@ -1231,7 +1234,7 @@ public sealed class LoggerSession : IDisposable
     /// Untick "Log to CSV file" and tell the user, after a failed write. This runs alongside
     /// the reader, which mustn't wait for the gate, so the reader doesn't await it.
     /// </summary>
-    private async Task LoggingFailedAsync(string failedPath, IOException error)
+    private async Task LoggingFailedAsync(string failedPath, Exception error)
     {
         await _gate.WaitAsync();
         try

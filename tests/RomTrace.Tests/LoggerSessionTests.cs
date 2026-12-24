@@ -62,6 +62,17 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.False(LastState().Busy);
     }
 
+    [Fact]
+    public async Task AnEmptyEntryInThePluginFolders_IsSkipped()
+    {
+        new AppSettings { LogFolder = _folder, DefinitionFolders = [_folder], PluginFolders = [null!, ""], ShowSimulator = true }.Save(SettingsPath);
+
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("connect", Cable: Simulator));
+
+        Assert.Equal("ROM ID: 2F12785206", LastState().Ecu);
+    }
+
     /// <summary>
     /// Finds a cable that isn't there at all, as a finder with a mistake in it could.
     /// </summary>
