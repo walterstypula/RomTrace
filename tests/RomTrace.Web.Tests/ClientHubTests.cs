@@ -425,6 +425,22 @@ public sealed class ClientHubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhenAPageCloses_EveryoneIsTold_EvenIfTheFirstToldFails()
+    {
+        bool secondWasTold = false;
+        Hub.PageClosed += () => throw new InvalidOperationException("Made to fail.");
+        Hub.PageClosed += () => secondWasTold = true;
+        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        await ReceiveFirstMessagesAsync(socket);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
+
+        // The hub answers the close only after telling everyone.
+        Assert.True(secondWasTold);
+    }
+
+    [Fact]
     public void ASlowPage_SkipsRows_ButNotOtherMessages()
     {
         var outbox = Hub.AddOutbox(); // a page that never reads its messages

@@ -170,8 +170,12 @@ public sealed class ClientHub
         }
         finally
         {
-            // First, as what follows can take a while.
-            RunSafely(() => PageClosed?.Invoke());
+            // First, as what follows can take a while. Each is told on its own, so one that fails
+            // doesn't stop the next, which may be the one that turns off writing to the car.
+            foreach (Action tellPageClosed in Delegate.EnumerateInvocationList(PageClosed))
+            {
+                RunSafely(tellPageClosed);
+            }
             // These loops aren't waited for: an Open window left showing, or a long analysis,
             // mustn't stop the page closing, or RomTrace quitting. Each ends once it has run the
             // commands it was sent already.
