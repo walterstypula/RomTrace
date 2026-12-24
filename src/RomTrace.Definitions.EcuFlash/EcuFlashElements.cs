@@ -12,7 +12,7 @@ namespace RomTrace.Definitions.EcuFlash;
 /// <remarks>
 /// A table names its scaling, and the scaling says how the numbers are stored and shown.
 /// A base gives each table in full, without an address. A ROM gives the table's address, and
-/// its axes' as child tables named "X" and "Y":
+/// its axes' as child tables named "X" and "Y", or by the names the base gives them:
 /// <code>
 /// &lt;table name="Made Grid" address="100"&gt; &lt;table name="X" address="80"/&gt; &lt;table name="Y" address="90"/&gt; &lt;/table&gt;
 /// </code>
@@ -40,8 +40,9 @@ internal static class EcuFlashElements
     /// </summary>
     /// <param name="file">the file it's in, for a message about a value that can't be read</param>
     /// <param name="scalings">the scalings of the ROM and the files it includes, that the tables name</param>
+    /// <param name="bases">the bases the ROM builds on, already read, the nearest first</param>
     /// <exception cref="RomDefinitionException">it includes more than one file</exception>
-    public static DefinitionRom ReadRom(XElement rom, string file, NamedScalings scalings)
+    public static DefinitionRom ReadRom(XElement rom, string file, NamedScalings scalings, IReadOnlyList<DefinitionRom> bases)
     {
         var tables = new List<DefinitionTable>();
 
@@ -62,7 +63,7 @@ internal static class EcuFlashElements
 
             if (name is null)
             {
-                tables.Add(ReadTable(table, file, scalings));
+                tables.Add(ReadTable(table, file, scalings, bases));
                 continue;
             }
 
@@ -70,7 +71,7 @@ internal static class EcuFlashElements
             {
                 firstWithName[name] = table;
                 indexOfName[name] = tables.Count;
-                tables.Add(ReadTable(table, file, scalings));
+                tables.Add(ReadTable(table, file, scalings, bases));
             }
             else if (!SameElements.HaveSameContents(first, table))
             {
@@ -155,7 +156,7 @@ internal static class EcuFlashElements
     /// <summary>
     /// A table, with its axes.
     /// </summary>
-    private static DefinitionTable ReadTable(XElement table, string file, NamedScalings scalings)
+    private static DefinitionTable ReadTable(XElement table, string file, NamedScalings scalings, IReadOnlyList<DefinitionRom> bases)
     {
         // If there's more than one problem, the one kept is the first one found: the table's
         // own attributes, then its scaling.
@@ -171,7 +172,7 @@ internal static class EcuFlashElements
         int? sizeY = null;
         foreach (XElement axisElement in table.Elements("table"))
         {
-            DefinitionTable axis = ReadAxis(axisElement, file, scalings);
+            DefinitionTable axis = ReadAxis(axisElement, table.Attribute("name")?.Value, file, scalings, bases);
             axes.Add(axis);
             if (IsAxisOfDirection(axis.Type, "X"))
             {
@@ -226,9 +227,12 @@ internal static class EcuFlashElements
     /// <summary>
     /// One of a table's axes. A child table named "X" or "Y" with no type is a ROM giving
     /// where its base's axis is: it gets the axis's type and no name, so the base's name stays.
+    /// With any other name and no type, it's the base's axis of that name.
     /// </summary>
-    private static DefinitionTable ReadAxis(XElement axis, string file, NamedScalings scalings)
+    private static DefinitionTable ReadAxis(
+        XElement axis, string? tableName, string file, NamedScalings scalings, IReadOnlyList<DefinitionRom> bases)
     {
+        var problem = new FirstProblem();
         string? name = axis.Attribute("name")?.Value;
         string? type = axis.Attribute("type")?.Value;
         if (type is null && (name == "X" || name == "Y"))
@@ -236,8 +240,17 @@ internal static class EcuFlashElements
             type = name + " Axis";
             name = null;
         }
+        else if (type is null)
+        {
+            type = BaseAxisType(tableName, name, bases);
+            if (type is null && axis.Attribute("elements") is not null)
+            {
+                // Passed over, the size it gives would be lost, and the table's cells could be
+                // read from the wrong bytes. With no size, only the axis itself is missing.
+                problem.Note(AtLine(axis, file, "it has no type, and which of its base's axes it is can't be told."));
+            }
+        }
 
-        var problem = new FirstProblem();
         CheckLayout(axis, problem);
         CheckUnreadAttributes(axis, problem);
         string? address = Address(axis, file, problem);
@@ -266,6 +279,52 @@ internal static class EcuFlashElements
             Data = AllBlank(labels) ? null : labels,
             Problem = problem.Text,
         };
+    }
+
+    /// <summary>
+    /// The type of the axis with this name in the bases' table of this name, like "X Axis".
+    /// Null if there isn't one, or if both an X and a Y axis have the name.
+    /// </summary>
+    private static string? BaseAxisType(string? tableName, string? axisName, IReadOnlyList<DefinitionRom> bases)
+    {
+        if (tableName is null || axisName is null)
+        {
+            return null;
+        }
+
+        string? xType = null;
+        string? yType = null;
+        foreach (DefinitionRom rom in bases)
+        {
+            foreach (DefinitionTable table in rom.Tables)
+            {
+                if (!string.Equals(table.Name, tableName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                foreach (DefinitionTable axis in table.Tables ?? [])
+                {
+                    if (!string.Equals(axis.Name, axisName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (IsAxisOfDirection(axis.Type, "X"))
+                    {
+                        xType ??= axis.Type;
+                    }
+                    else if (IsAxisOfDirection(axis.Type, "Y"))
+                    {
+                        yType ??= axis.Type;
+                    }
+                }
+            }
+        }
+
+        if (xType is not null && yType is not null)
+        {
+            return null;
+        }
+        return xType ?? yType;
     }
 
     // True for "X Axis" and "Static X Axis" when direction is "X", and the same for "Y".

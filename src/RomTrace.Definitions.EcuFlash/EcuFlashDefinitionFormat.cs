@@ -156,11 +156,13 @@ public sealed class EcuFlashDefinitionFormat : IRomDefinitionFormat
             return EcuFlashElements.ReadRomHeader(baseElement, baseFile);
         });
 
+        // The last base is read first, as a ROM can place an axis by the name its base gives it.
         NamedScalings scalings = NamedScalings.From(romsInChain);
         var chain = new List<DefinitionRom>();
-        foreach (RomInFile rom in romsInChain)
+        for (int i = romsInChain.Count - 1; i >= 0; i--)
         {
-            chain.Add(EcuFlashElements.ReadRom(rom.Element, rom.File, scalings));
+            RomInFile rom = romsInChain[i];
+            chain.Insert(0, EcuFlashElements.ReadRom(rom.Element, rom.File, scalings, bases: chain));
         }
         return chain;
     }

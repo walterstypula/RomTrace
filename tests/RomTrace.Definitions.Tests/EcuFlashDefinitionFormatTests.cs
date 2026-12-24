@@ -1276,6 +1276,83 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.Contains("\"madebyte\" isn't in this file", Assert.Single(resolved.LeftOut));
     }
 
+    [Theory]
+    [InlineData("made across")]
+    [InlineData("Made Across")]
+    public void AnAxisTheRomPlacesByItsBasesName_IsThatAxis(string name)
+    {
+        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
+            romTables: $"""
+                <table name="Made Grid" address="100">
+                  <table name="{name}" address="80" elements="4" />
+                  <table name="Made Down" address="90" />
+                </table>
+                """,
+            baseTables: """
+                <table name="Made Grid" type="3D" scaling="MadeByte">
+                  <table name="Made Across" type="X Axis" elements="2" scaling="MadeByte" />
+                  <table name="Made Down" type="Y Axis" elements="3" scaling="MadeByte" />
+                </table>
+                """);
+
+        TableDefinition grid = Assert.Single(TableResolver.Resolve(chain, 1024).Tables);
+
+        Assert.Equal(4, grid.SizeX);
+        Assert.Equal(3, grid.SizeY);
+        Assert.Equal(0x80, grid.XAxis!.Values!.Address);
+        Assert.Equal(4, grid.XAxis.Values.Count);
+        Assert.Equal(0x90, grid.YAxis!.Values!.Address);
+    }
+
+    [Theory]
+    [InlineData("Made Other", "Made Down")] // the base has no axis of this name
+    [InlineData("Made Across", "Made Across")] // both of the base's axes have this name
+    public void AnAxisTheRomPlacesByAName_ThatIsntOneOfItsBasesAxes_LeavesTheTableOut(string name, string downName)
+    {
+        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
+            romTables: $"""
+                <table name="Made Grid" address="100">
+                  <table name="{name}" address="80" elements="4" />
+                </table>
+                """,
+            baseTables: $"""
+                <table name="Made Grid" type="3D" scaling="MadeByte">
+                  <table name="Made Across" type="X Axis" elements="2" scaling="MadeByte" />
+                  <table name="{downName}" type="Y Axis" elements="3" scaling="MadeByte" />
+                </table>
+                """);
+
+        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
+
+        Assert.Empty(resolved.Tables);
+        string leftOut = Assert.Single(resolved.LeftOut);
+        Assert.StartsWith($"Made Grid: its axis \"{name}\": ", leftOut);
+        Assert.Contains("which of its base's axes it is can't be told", leftOut);
+    }
+
+    [Fact]
+    public void AnAxisTheRomPlacesByAnUnknownName_WithNoSize_OnlyLeavesThatAxisOut()
+    {
+        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
+            romTables: """
+                <table name="Made Grid" address="100">
+                  <table name="Made Other" address="80" />
+                </table>
+                """,
+            baseTables: """
+                <table name="Made Grid" type="3D" scaling="MadeByte">
+                  <table name="Made Across" type="X Axis" elements="2" scaling="MadeByte" />
+                  <table name="Made Down" type="Y Axis" elements="3" scaling="MadeByte" />
+                </table>
+                """);
+
+        TableDefinition grid = Assert.Single(TableResolver.Resolve(chain, 1024).Tables);
+
+        Assert.Equal(2, grid.SizeX);
+        Assert.Equal(3, grid.SizeY);
+        Assert.Null(grid.XAxis);
+    }
+
     [Fact]
     public void AnAxisPlacementTheBaseHasNoAxisFor_DoesNotStopTheTableOpening()
     {
