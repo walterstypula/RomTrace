@@ -101,7 +101,7 @@ internal sealed class CsvLogging
                 _rowCount++;
                 return null;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // The disk is full, or the USB drive was pulled out. Stop logging, but the
                 // caller keeps the live values coming.
@@ -190,7 +190,7 @@ internal sealed class CsvLogging
             _file?.Dispose();
             return true;
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The caller tells the user. This keeps the reason, for the application log.
             _logger.LogWarning(ex, "Couldn't close {Path}", _path);
@@ -206,7 +206,7 @@ internal sealed class CsvLogging
 /// <summary>
 /// A row that couldn't be written to the log file at <paramref name="Path"/>, which is now closed.
 /// </summary>
-internal sealed record FailedWrite(string Path, IOException Error);
+internal sealed record FailedWrite(string Path, Exception Error);
 
 /// <summary>
 /// A log file that was closed: how many rows went into it, and whether it closed cleanly (if

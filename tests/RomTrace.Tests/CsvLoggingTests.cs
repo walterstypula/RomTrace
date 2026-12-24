@@ -177,25 +177,33 @@ public sealed class CsvLoggingTests : IDisposable
         Assert.False(Directory.Exists(_logFolder));
     }
 
-    [Fact]
-    public void WriteThatFails_ClosesTheFile_AndSaysWhichFileAndWhy()
+    public static TheoryData<Exception> WaysTheDiskFails => new()
     {
-        _logging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterTheHeader(), parameters);
+        new IOException("The disk failed."),
+        new UnauthorizedAccessException("The disk failed."),
+    };
+
+    [Theory]
+    [MemberData(nameof(WaysTheDiskFails))]
+    public void WriteThatFails_ClosesTheFile_AndSaysWhichFileAndWhy(Exception error)
+    {
+        _logging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsAfterTheHeader(error), parameters);
         string? path = _logging.Start(_logFolder, [TestSpeed]);
 
         FailedWrite? failed = _logging.Write(new LogRow(DateTime.Now, TimeSpan.Zero, [3000]));
 
         Assert.NotNull(failed);
         Assert.Equal(path, failed.Path);
-        Assert.Equal("The disk is full.", failed.Error.Message);
+        Assert.Same(error, failed.Error);
         Assert.False(_logging.IsOpen);
         Assert.Null(_logging.Stop()); // already closed, so nothing to say
     }
 
-    [Fact]
-    public void FileThatCantBeClosed_SaysSo_AndLogsWhy()
+    [Theory]
+    [MemberData(nameof(WaysTheDiskFails))]
+    public void FileThatCantBeClosed_SaysSo_AndLogsWhy(Exception error)
     {
-        _logging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsWhenClosed(), parameters);
+        _logging.CreateLogFile = (_, parameters) => new CsvLogWriter(new FailsWhenClosed(error), parameters);
         string? path = _logging.Start(_logFolder, [TestSpeed]);
         _logging.Write(new LogRow(DateTime.Now, TimeSpan.Zero, [3000]));
 
@@ -220,9 +228,9 @@ public sealed class CsvLoggingTests : IDisposable
     }
 
     /// <summary>
-    /// Stands in for a log file on a disk that fills up just after the header.
+    /// Stands in for a log file on a disk that fails just after the header.
     /// </summary>
-    private sealed class FailsAfterTheHeader : StringWriter
+    private sealed class FailsAfterTheHeader(Exception error) : StringWriter
     {
         private bool _headerWritten;
 
@@ -230,7 +238,7 @@ public sealed class CsvLoggingTests : IDisposable
         {
             if (_headerWritten)
             {
-                throw new IOException("The disk is full.");
+                throw error;
             }
 
             _headerWritten = true;
@@ -241,12 +249,12 @@ public sealed class CsvLoggingTests : IDisposable
     /// <summary>
     /// Stands in for a log file whose last rows can't be written when it's closed.
     /// </summary>
-    private sealed class FailsWhenClosed : StringWriter
+    private sealed class FailsWhenClosed(Exception error) : StringWriter
     {
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            throw new IOException("The USB drive was pulled out.");
+            throw error;
         }
     }
 }
