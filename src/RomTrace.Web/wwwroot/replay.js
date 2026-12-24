@@ -146,4 +146,9 @@ export function setUpReplay() {
     clearTrail();
     send("replay.seek", { amount: Number($("replaySlider").value) });
   });
+  // Dragged back to where it began, the slider gives no "change". On the whole document, as the
+  // pointer can be let go away from the slider.
+  for (const type of ["pointerup", "pointercancel"]) {
+    document.addEventListener(type, () => { sliding = false; });
+  }
 }

@@ -101,7 +101,7 @@ export function makeGrid(table, showGraphs) {
 }
 
 // A switch is on or off (or one of a few states): one radio button for each. onPick is called
-// with the state the user picks.
+// with the state the user picks, and gives true if the change was sent.
 export function makeSwitchStates(table, onPick) {
   const list = document.createElement("div");
   list.className = "switch-states";
@@ -109,9 +109,16 @@ export function makeSwitchStates(table, onPick) {
     const input = document.createElement("input");
     input.type = "radio";
     input.name = "switchState";
+    input.value = state;
     input.checked = state === table.state;
     input.disabled = !table.editable;
-    input.onchange = () => onPick(state);
+    input.onchange = () => {
+      if (onPick(state)) return;
+      // Not sent, so no new table comes to put the buttons right: show the ROM's state again.
+      for (const button of list.querySelectorAll("input")) {
+        button.checked = button.value === table.state;
+      }
+    };
     const label = document.createElement("label");
     label.append(input, " ", state);
     list.append(label);

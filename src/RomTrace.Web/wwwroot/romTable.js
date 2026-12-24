@@ -63,13 +63,13 @@ export function setRomTableBusy(isBusy) {
   }
 }
 
-// Sends a command that changes the ROM, unless RomTrace is busy.
+// Sends a command that changes the ROM, unless RomTrace is busy. Gives true if it was sent.
 function sendChange(type, fields) {
   if (busy) {
     sayWaitUntilFinished();
-    return;
+    return false;
   }
-  send(type, { romNumber: table.romNumber, ...fields });
+  return send(type, { romNumber: table.romNumber, ...fields });
 }
 
 export function renderRomTable(message) {
