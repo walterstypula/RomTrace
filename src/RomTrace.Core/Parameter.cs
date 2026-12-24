@@ -23,6 +23,12 @@ public sealed record Parameter(
     string Format)      // .NET number format, e.g. "0.00"
     : ILogParameter
 {
+    // Whether the bytes hold a whole number that can be below zero.
+    public bool IsSigned { get; init; }
+
+    // Whether the least significant byte comes first. ECUs nearly always send the most significant first.
+    public bool IsLittleEndian { get; init; }
+
     // Where a gauge for this value starts and ends, from logger.json. Null when it doesn't say.
     public double? GaugeMin { get; init; }
     public double? GaugeMax { get; init; }
@@ -44,12 +50,22 @@ public sealed record Parameter(
             return (raw[0] >> bit) & 1;
         }
 
-        // The ECU stores multi-byte numbers big-endian (most significant byte first).
+        if (IsLittleEndian)
+        {
+            // Turned round, the bytes can be read as big-endian (most significant byte first).
+            byte[] turnedRound = raw.ToArray();
+            Array.Reverse(turnedRound);
+            raw = turnedRound;
+        }
+
         double x = Length switch
         {
+            1 when IsSigned => (sbyte)raw[0],
             1 => raw[0],
+            2 when IsSigned => BinaryPrimitives.ReadInt16BigEndian(raw),
             2 => BinaryPrimitives.ReadUInt16BigEndian(raw),
             4 when IsFloat => BinaryPrimitives.ReadSingleBigEndian(raw),
+            4 when IsSigned => BinaryPrimitives.ReadInt32BigEndian(raw),
             4 => BinaryPrimitives.ReadUInt32BigEndian(raw),
             _ => throw new NotSupportedException($"{DisplayName} is {Length} bytes long, which is not supported."),
         };

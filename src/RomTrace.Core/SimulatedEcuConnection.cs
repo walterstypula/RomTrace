@@ -286,15 +286,24 @@ public sealed class SimulatedEcuConnection : IEcuConnection
             // A float could be anything, but no car value is anywhere near 100,000 either way.
             float raw = (float)FindRaw(parameter.Expression, value, -100_000, 100_000, wholeNumbers: false);
             BinaryPrimitives.WriteSingleBigEndian(bytes, raw);
-            return bytes;
+        }
+        else
+        {
+            // Half of a signed number's range is below zero.
+            double howMany = Math.Pow(256, parameter.Length);
+            double smallest = parameter.IsSigned ? -howMany / 2 : 0;
+            double largest = smallest + howMany - 1;
+            long whole = (long)FindRaw(parameter.Expression, value, smallest, largest, wholeNumbers: true);
+            for (int i = parameter.Length - 1; i >= 0; i--)
+            {
+                bytes[i] = (byte)(whole & 0xFF); // big-endian: the last byte is the lowest
+                whole >>= 8;
+            }
         }
 
-        double largest = Math.Pow(256, parameter.Length) - 1;
-        long whole = (long)FindRaw(parameter.Expression, value, 0, largest, wholeNumbers: true);
-        for (int i = parameter.Length - 1; i >= 0; i--)
+        if (parameter.IsLittleEndian)
         {
-            bytes[i] = (byte)(whole & 0xFF); // big-endian: the last byte is the lowest
-            whole >>= 8;
+            Array.Reverse(bytes);
         }
         return bytes;
     }

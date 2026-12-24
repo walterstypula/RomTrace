@@ -93,6 +93,21 @@ public class SimulatedEcuConnectionTests
     }
 
     [Fact]
+    public void ASignedLittleEndianNumber_IsWrittenTheWayItsRead()
+    {
+        // The formula takes 5000 off the engine speed, so at idle the raw number is below zero.
+        var signed = new Parameter("T13", "Engine Speed", "rpm", 0x170, 2, false, null, "x+5000", "0")
+        {
+            IsSigned = true,
+            IsLittleEndian = true,
+        };
+        var ecu = new SimulatedEcuConnection(() => 0);
+        ecu.Describe([signed]);
+
+        Assert.Equal(SimulatedDrive.AroundTown.At(0).EngineSpeed, ReadValue(ecu, signed), tolerance: 1);
+    }
+
+    [Fact]
     public void AFloatShorterThanFourBytes_IsLeftToTheWave()
     {
         var shortFloat = new Parameter("T10", "Engine Speed", "rpm", 0x150, 2, true, null, "x", "0");

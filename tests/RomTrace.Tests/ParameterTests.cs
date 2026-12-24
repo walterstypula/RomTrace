@@ -119,6 +119,43 @@ public class ParameterTests
         Assert.Null(speed.GaugeMax);
     }
 
+    [Theory]
+    [InlineData("uint8", null, new byte[] { 0xFE }, 254)]
+    [InlineData("int8", null, new byte[] { 0xFE }, -2)]
+    [InlineData("uint16", null, new byte[] { 0xFF, 0xFE }, 65534)]
+    [InlineData("uint16", "little", new byte[] { 0xFE, 0xFF }, 65534)]
+    [InlineData("int16", null, new byte[] { 0xFF, 0xFE }, -2)]
+    [InlineData("int16", "big", new byte[] { 0xFF, 0xFE }, -2)]
+    [InlineData("int16", "little", new byte[] { 0xFE, 0xFF }, -2)]
+    [InlineData("uint32", "little", new byte[] { 0x00, 0x00, 0x00, 0x80 }, 2147483648)]
+    [InlineData("int32", null, new byte[] { 0xFF, 0xFF, 0xFF, 0xFE }, -2)]
+    [InlineData("float", "little", new byte[] { 0x00, 0x00, 0xC0, 0x3F }, 1.5)]
+    [InlineData(null, null, new byte[] { 0xFF, 0xFE }, 65534)]
+    public void Load_StorageTypeAndEndian_SayHowTheBytesAreRead(string? storageType, string? endian, byte[] raw, double expected)
+    {
+        string storageTypeJson = storageType is null ? "" : $", \"storageType\": \"{storageType}\"";
+        string endianJson = endian is null ? "" : $", \"endian\": \"{endian}\"";
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""
+                { "formatVersion": 1, "protocols": [ { "id": "SSM", "parameters": [
+                  { "id": "P1", "name": "Made Up", "ecuByteIndex": 8, "ecuBit": 0, "addresses": ["0x000001"], "length": {{raw.Length}},
+                    "conversions": [ { "units": "u", "expression": "x", "format": "0"{{storageTypeJson}}{{endianJson}} } ] }
+                ] } ] }
+                """);
+            byte[] initData = [0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, .. Enumerable.Repeat((byte)0xFF, 48)];
+
+            Parameter parameter = Assert.Single(ParameterDatabase.Load(path, EcuInfo.FromInitResponse(initData)));
+
+            Assert.Equal(expected, parameter.Convert(raw));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Load_GaugeRangeThatGoesBackwards_IsIgnored()
     {

@@ -183,6 +183,8 @@ public static class ParameterDatabase
                 Expression: conversion.Expression ?? "x",
                 Format: conversion.Format ?? "0.00")
             {
+                IsSigned = conversion.StorageType is "int8" or "int16" or "int32",
+                IsLittleEndian = conversion.Endian == "little",
                 GaugeMin = hasGaugeRange ? conversion.GaugeMin : null,
                 GaugeMax = hasGaugeRange ? conversion.GaugeMax : null,
             };
@@ -209,5 +211,6 @@ public static class ParameterDatabase
     private sealed record SwitchEntry(string Id, string? Name, string? Byte, int? Bit);
 
     private sealed record ConversionEntry(
-        string? Units, string? Expression, string? Format, string? StorageType, double? GaugeMin, double? GaugeMax);
+        string? Units, string? Expression, string? Format, string? StorageType, string? Endian,
+        double? GaugeMin, double? GaugeMax);
 }
