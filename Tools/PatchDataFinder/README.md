@@ -52,7 +52,7 @@ It doesn't work for every 32-bit ROM:
 - **The tables.** Check that each is the one its name says. The tool trusts the definition. It also can't see a
   program that gets to a table by counting on from another table's description, or reads something else by
   counting on from this one. That matters most for a single value, like the injector flow scaling.
-- The list "Check by hand before the first flash" in [RomTrace's README](../../README.md#check-by-hand-before-the-first-flash).
+- The list "Check by hand before the first flash" in [RomTrace's live tuning guide](../../docs/LIVE-TUNING.md#step-3-check-by-hand-before-the-first-flash).
 
 ## Projects
 

@@ -140,6 +140,11 @@ function New-SystemPackage {
     foreach ($document in @('README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt')) {
         Copy-Item (Join-Path $repo $document) $folder
     }
+    # The guides the README links to.
+    New-Item -ItemType Directory -Force (Join-Path $folder 'docs') | Out-Null
+    foreach ($guide in @('USER-GUIDE.md', 'LIVE-TUNING.md', 'AI-AGENT.md')) {
+        Copy-Item (Join-Path $repo (Join-Path 'docs' $guide)) (Join-Path $folder 'docs')
+    }
     # Version 3 of the GPL. A package as a whole is under it, because of Serilog's licence,
     # and whoever gets the package must get a copy.
     Copy-Item (Join-Path $repo 'packaging/LICENSE-GPL-3.0.txt') $folder
