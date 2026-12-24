@@ -1,0 +1,42 @@
+#!/bin/sh
+# Keeps the code lean: stops a commit that makes it much bigger, unless the commit message says why.
+# Turn it on once in each copy of the repository: git config core.hooksPath .githooks
+
+max_file=500    # a file longer than this may shrink, but not grow
+max_added=400   # the most lines one commit may add to src and Tools, less those it removes
+
+# The reason: a line in the commit message like "Lean: the new cable needs its own driver".
+if grep -Eq '^Lean: *[^ ]' "$1"; then exit 0; fi
+# What a merge brings in was checked when it was committed.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null; then exit 0; fi
+
+problems=$(
+  # One line for each file: lines added, lines removed, path.
+  git diff --cached --numstat --no-renames -- '*.cs' '*.js' '*.css' '*.html' |
+  {
+    total=0
+    while read -r added removed path; do
+      grew=$((added - removed))
+      case $path in src/*|Tools/*) total=$((total + grew)) ;; esac
+      if [ "$grew" -gt 0 ]; then
+        lines=$(git show ":$path" | wc -l)
+        if [ "$lines" -gt "$max_file" ]; then
+          echo "- $path grows by $grew to $((lines)) lines. Over $max_file, a file may only shrink."
+        fi
+      fi
+    done
+    if [ "$total" -gt "$max_added" ]; then
+      echo "- It adds $total lines to src and Tools. The most is $max_added."
+    fi
+  }
+  git diff --cached --name-only --no-renames --diff-filter=A -- '*.csproj' | sed 's/^/- A new project: /'
+)
+if [ -z "$problems" ]; then exit 0; fi
+
+cat >&2 <<END
+Not committed: this makes the code base bigger.
+$problems
+First look for what can be deleted, reused or made plainer.
+If it's really needed, add a line to the commit message saying why: "Lean: <reason>"
+END
+exit 1
