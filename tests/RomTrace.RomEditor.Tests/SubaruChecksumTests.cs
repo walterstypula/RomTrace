@@ -100,6 +100,25 @@ public class SubaruChecksumTests
     }
 
     [Fact]
+    public void Check_ATableTooSmallForOneEntry_IsNoTable()
+    {
+        TableDefinition tooSmall = Table with { SwitchSize = 11 };
+
+        Assert.Equal(ChecksumStatus.NoTable, SubaruChecksum.Check(TinyRom(), [tooSmall]).Status);
+    }
+
+    [Fact]
+    public void Check_ATableTooSmallForOneEntry_DoesntHideTheOthers()
+    {
+        TableDefinition tooSmall = Table with { SwitchSize = 11 };
+        byte[] bytes = TinyRom();
+
+        Assert.Equal(ChecksumStatus.Wrong, SubaruChecksum.Check(bytes, [tooSmall, Table]).Status);
+        SubaruChecksum.Fix(bytes, Table);
+        Assert.Equal(ChecksumStatus.Good, SubaruChecksum.Check(bytes, [tooSmall, Table]).Status);
+    }
+
+    [Fact]
     public void ARangeOutsideTheRom_IsWrong_AndCantBeFixed()
     {
         byte[] bytes = TinyRom(secondStart: 0x10, secondEnd: 0x100);

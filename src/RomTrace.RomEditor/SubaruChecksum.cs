@@ -37,21 +37,23 @@ public static class SubaruChecksum
 
     public static ChecksumReport Check(byte[] bytes, IReadOnlyList<TableDefinition> checksumTables)
     {
-        if (checksumTables.Count == 0)
+        // A table too small for even one entry has no checksum in it to check.
+        List<TableDefinition> usableTables = checksumTables.Where(table => table.SwitchSize >= EntrySize).ToList();
+        if (usableTables.Count == 0)
         {
             return new ChecksumReport(ChecksumStatus.NoTable, "This ROM's definition has no checksum table, so RomTrace didn't check or fix its checksums. Your flashing tool must fix them.");
         }
 
         bool anyOn = false;
-        foreach (TableDefinition table in checksumTables)
+        foreach (TableDefinition table in usableTables)
         {
-            int entries = table.SwitchSize / EntrySize;
-            if (entries > 0 && IsTurnedOff(bytes, table.SwitchAddress))
+            if (IsTurnedOff(bytes, table.SwitchAddress))
             {
                 continue;
             }
 
             anyOn = true;
+            int entries = table.SwitchSize / EntrySize;
             for (int i = 0; i < entries; i++)
             {
                 if (!IsRight(bytes, table.SwitchAddress + i * EntrySize))
