@@ -131,6 +131,18 @@ public sealed class TestRom : IDisposable
         File.WriteAllText(Path.Combine(DefinitionFolder, fileName), json);
     }
 
+    /// <summary>
+    /// Changes the recipes for combined tables by hand while a ROM is open, then removes one of
+    /// them, which has the session read the file and work the combined tables out again.
+    /// </summary>
+    public Task UseRecipesAsync(RomSession session, params string[] recipes)
+    {
+        string extra = """{ "name": "Extra", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] }""";
+        string all = string.Join(", ", [.. recipes, extra]);
+        File.WriteAllText(Path.Combine(Folder, Recipes.FileName), $$"""{ "formatVersion": 2, "stacks": [ {{all}} ] }""");
+        return session.RunAsync(new RomCommand("rom.removeCombined", Table: "Extra"));
+    }
+
     // The memModel as one more property, to go straight after another, or "" for none.
     private static string MemModelJson(string? memModel) => memModel is null ? "" : $", \"memModel\": \"{memModel}\"";
 

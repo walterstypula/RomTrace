@@ -44,6 +44,14 @@ public sealed class CombinedCompareSessionTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.openTable", Table: table));
     }
 
+    private async Task UseRecipesAsync(params string[] recipes)
+    {
+        await _testRom.UseRecipesAsync(_session, recipes);
+        Assert.Null(LastError);
+    }
+
+    private Task RemoveAsync(string table) => _session.RunAsync(new RomCommand("rom.removeCombined", Table: table));
+
     private async Task CompareWithAsync(byte[] bytes)
     {
         _testRom.Write("other.bin", bytes);
@@ -255,14 +263,10 @@ public sealed class CombinedCompareSessionTests : IDisposable
     {
         await OpenAsync("Sample Total");
         await CompareWithAsync(TestRom.Bytes());
-        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
-            { "formatVersion": 2, "stacks": [
-              { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] },
-              { "name": "More", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Scalar"], "way": "add" } ] }
-            ] }
-            """);
 
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync(
+            """{ "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] }""",
+            """{ "name": "More", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Scalar"], "way": "add" } ] }""");
 
         Assert.Null(LastError);
         Assert.Equal("same", InTheList("Sample Total").Compare);
@@ -277,23 +281,13 @@ public sealed class CombinedCompareSessionTests : IDisposable
         Assert.Equal("missing", InTheList("Sample Total").Compare);
 
         // Now it needs only tables the other ROM has.
-        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
-            { "formatVersion": 2, "stacks": [
-              { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }
-            ] }
-            """);
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync("""{ "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Row"], "way": "add" } ] }""");
 
         Assert.Equal("same", InTheList("Sample Total").Compare);
         Assert.Null(InTheList("Sample Total").CompareProblem);
 
         // And back to one it can't.
-        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """
-            { "formatVersion": 2, "stacks": [
-              { "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] }
-            ] }
-            """);
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync("""{ "name": "Sample Total", "base": ["Sample Timing"], "advance": ["Sample Advance"] }""");
 
         Assert.Equal("missing", InTheList("Sample Total").Compare);
         Assert.NotNull(InTheList("Sample Total").CompareProblem);
@@ -304,9 +298,8 @@ public sealed class CombinedCompareSessionTests : IDisposable
     {
         await OpenAsync("Plus");
         await CompareWithAsync(TestRom.Bytes());
-        File.WriteAllText(Path.Combine(_testRom.Folder, Recipes.FileName), """{ "formatVersion": 2, "stacks": [] }""");
 
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync();
 
         Assert.DoesNotContain(LastState.Tables, t => t.Name == "Plus");
         Assert.DoesNotContain(LastState.Tables, t => t.Compare is not null && t.Combined);
@@ -339,7 +332,7 @@ public sealed class CombinedCompareSessionTests : IDisposable
         await CompareWithAsync(TestRom.Bytes());
         await _session.RunAsync(new RomCommand("rom.closeCompare"));
 
-        await _session.ReadRecipesAgainAsync();
+        await RemoveAsync("Plus");
 
         Assert.Null(LastError);
         Assert.Null(InTheList("Sample Total").Compare);

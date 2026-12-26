@@ -79,47 +79,6 @@ public sealed partial class RomSession
     }
 
     /// <summary>
-    /// For tests: reads the recipes again and works out the open ROM's combined tables with
-    /// them, as saving or removing a combined table does. Open combined tables that can't be
-    /// worked out any more are closed, and the status says why.
-    /// </summary>
-    internal async Task ReadRecipesAgainAsync()
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            ReadRecipesAgain();
-        }
-        finally
-        {
-            try
-            {
-                SendState();
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }
-    }
-
-    // Only while holding _gate.
-    private void ReadRecipesAgain()
-    {
-        RomImage rom = OpenRom();
-        // Worked out before anything is changed, so if it fails, the old lists stay together.
-        WorkedOutRecipes recipes = WorkOutRecipes(rom);
-        UseRecipes(recipes);
-        FollowTheOpenTablesNames();
-        _status = "The combined tables were worked out again." + recipes.Problem;
-        List<string> closed = CloseTablesThatCantBeShown(rom, removed: null);
-        if (closed.Count > 0)
-        {
-            _status = string.Join(" ", closed);
-        }
-    }
-
-    /// <summary>
     /// Checks a recipe being made in the builder against the open ROM, and answers with what it
     /// would be. Changes nothing.
     /// </summary>

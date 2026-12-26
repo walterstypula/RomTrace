@@ -59,6 +59,14 @@ public sealed class CombinedTableShowingTests : IDisposable
         await _session.RunAsync(new RomCommand("rom.openTable", Table: table));
     }
 
+    private async Task UseRecipesAsync(params string[] recipes)
+    {
+        await _testRom.UseRecipesAsync(_session, recipes);
+        Assert.Null(LastError);
+    }
+
+    private Task RemoveAsync(string table) => _session.RunAsync(new RomCommand("rom.removeCombined", Table: table));
+
     private Task SetTypedValueAsync(string key, double amount) =>
         _session.RunAsync(new RomCommand("rom.setTypedValue", Key: key, Amount: amount));
 
@@ -368,14 +376,11 @@ public sealed class CombinedTableShowingTests : IDisposable
     public async Task TheOpenCombinedTable_IsClosed_WhenItCantBeWorkedOutAnyMore()
     {
         await OpenAsync("Sample Total");
-        File.WriteAllText(_recipesPath, """
-            { "formatVersion": 2, "stacks": [ { "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Nope"], "way": "add" } ] } ] }
-            """);
 
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync("""{ "name": "Sample Total", "base": ["Sample Timing"], "parts": [ { "tables": ["Nope"], "way": "add" } ] }""");
 
         Assert.Null(LastState.OpenTable);
-        Assert.Equal("Sample Total was closed, as it can't be worked out on this ROM any more. This ROM hasn't got Nope.", LastState.Status);
+        Assert.Equal("Removed Extra. The ROM wasn't changed. Sample Total was closed, as it can't be worked out on this ROM any more. This ROM hasn't got Nope.", LastState.Status);
         Assert.Equal("This ROM hasn't got Nope.", LastState.Tables.Single(t => t.Name == "Sample Total").Unavailable);
     }
 
@@ -383,12 +388,11 @@ public sealed class CombinedTableShowingTests : IDisposable
     public async Task TheOpenCombinedTable_IsClosed_WhenItsRecipeHasGone()
     {
         await OpenAsync("Sample Plus");
-        File.WriteAllText(_recipesPath, """{ "formatVersion": 2, "stacks": [] }""");
 
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync();
 
         Assert.Null(LastState.OpenTable);
-        Assert.Equal("Sample Plus was closed: there's no combined table called that any more.", LastState.Status);
+        Assert.Equal("Removed Extra. The ROM wasn't changed. Sample Plus was closed: there's no combined table called that any more.", LastState.Status);
     }
 
     [Fact]
@@ -397,7 +401,7 @@ public sealed class CombinedTableShowingTests : IDisposable
         await OpenAsync("Sample Total");
         int before = LastTable.CombinedNumber!.Value;
 
-        await _session.ReadRecipesAgainAsync();
+        await RemoveAsync("Sample Plus");
 
         Assert.Equal("Sample Total", LastState.OpenTable);
         Assert.True(LastTable.CombinedNumber > before);
@@ -568,7 +572,7 @@ public sealed class CombinedTableShowingTests : IDisposable
         // As if another tab saved a recipe after this tab's change was sent.
         await OpenAsync("Sample Total");
         int sentWith = LastTable.CombinedNumber!.Value;
-        await _session.ReadRecipesAgainAsync();
+        await RemoveAsync("Sample Plus");
 
         await _session.RunAsync(new RomCommand("rom.set", Table: "Sample Total", Part: "cells", Indexes: [1], Value: "10", CombinedNumber: sentWith));
 
@@ -596,11 +600,8 @@ public sealed class CombinedTableShowingTests : IDisposable
     {
         await OpenRomAsync();
         Assert.Equal("This ROM hasn't got Nope.", LastState.Tables.Single(t => t.Combined && t.Name == "Missing Part").Unavailable);
-        File.WriteAllText(_recipesPath, """
-            { "formatVersion": 2, "stacks": [ { "name": "Missing Part", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] } ] }
-            """);
 
-        await _session.ReadRecipesAgainAsync();
+        await UseRecipesAsync("""{ "name": "Missing Part", "base": ["Sample Timing"], "parts": [ { "tables": ["Sample Advance"], "way": "add" } ] }""");
         RomTableInfo fixedOne = LastState.Tables.Single(t => t.Combined && t.Name == "Missing Part");
         Assert.Null(fixedOne.Unavailable);
 

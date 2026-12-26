@@ -1264,7 +1264,7 @@ public sealed class CombinedTableBuilderTests : IDisposable
         await SaveAsync(CruiseCopy("TOTAL TIMING CRUISE"), oldName: "Total Timing Cruise");
         File.WriteAllText(_recipesPath, RecipesJson); // the copy taken out by hand
 
-        await _session.ReadRecipesAgainAsync();
+        await RemoveAsync("Sample Total"); // has the file read again
 
         Assert.Equal("Total Timing Cruise", LastState.OpenTable);
         Assert.Equal("Total Timing Cruise", LastTable.Name);
