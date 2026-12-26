@@ -444,6 +444,26 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         Assert.Equal(["Made: line 5 of badlimit.xml: max=\"lots\" isn't a number."], resolved.LeftOut);
     }
 
+    [Fact]
+    public void LoadChain_ALongLimitThatIsntANumber_IsShownWholeInTheReason()
+    {
+        string longText = new('z', 50);
+        string file = WriteFile("longlimit.xml", $"""
+            <roms>
+              <rom>
+                <romid><xmlid>MADE0001</xmlid></romid>
+                <table type="2D" name="Made" storageaddress="0" sizey="2">
+                  <scaling units="made" max="{longText}" />
+                </table>
+              </rom>
+            </roms>
+            """);
+
+        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
+
+        Assert.Equal([$"Made: line 5 of longlimit.xml: max=\"{longText}\" isn't a number."], resolved.LeftOut);
+    }
+
     [Theory]
     [InlineData("fineincrement=\"1e999\"")]
     [InlineData("coarseincrement=\"NaN\"")]

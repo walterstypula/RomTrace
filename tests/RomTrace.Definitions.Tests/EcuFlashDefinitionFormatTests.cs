@@ -222,6 +222,17 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
     }
 
     [Fact]
+    public void ReadRomIds_AnEmptyRomId_StopsThereToo()
+    {
+        string file = WriteFile("empty.xml", "<rom><romid/><table name=\"Made\" <<< not xml");
+
+        FileRoms roms = _ecuFlash.ReadRomIds(file);
+
+        Assert.Null(roms.Problem);
+        Assert.Null(Assert.Single(roms.RomIds).XmlId);
+    }
+
+    [Fact]
     public void ReadRomIds_AFileWithNoRomId_HasAProblem()
     {
         string file = WriteFile("noid.xml", "<rom><table name=\"Made\" /></rom>");
@@ -1077,6 +1088,21 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
 
         Assert.Empty(resolved.Tables);
         Assert.Equal("Made Value: line 4 of base.xml: min=\"none\" isn't a number.", Assert.Single(resolved.LeftOut));
+    }
+
+    [Fact]
+    public void ALongLimitThatIsntANumber_IsCutShortInTheReason()
+    {
+        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
+            romTables: """<table name="Made Value" address="20" />""",
+            baseTables: $"""
+                <scaling name="MadeLimited" units="u" toexpr="x" frexpr="x" max="{new string('z', 50)}" storagetype="uint8" />
+                <table name="Made Value" type="1D" scaling="MadeLimited" />
+                """);
+
+        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
+
+        Assert.Equal($"Made Value: line 4 of base.xml: max=\"{new string('z', 40)}...\" isn't a number.", Assert.Single(resolved.LeftOut));
     }
 
     [Theory]

@@ -52,6 +52,7 @@
     <Project Path="src/RomTrace.Definitions.EcuFlash/RomTrace.Definitions.EcuFlash.csproj" />
     <Project Path="src/RomTrace.Definitions.Json/RomTrace.Definitions.Json.csproj" />
     <Project Path="src/RomTrace.Definitions.RomRaider/RomTrace.Definitions.RomRaider.csproj" />
+    <Project Path="src/RomTrace.Definitions.Xml/RomTrace.Definitions.Xml.csproj" />
     <Project Path="tests/RomTrace.Definitions.Tests/RomTrace.Definitions.Tests.csproj" />
     <Project Path="src/RomTrace.RomEditor/RomTrace.RomEditor.csproj" />
     <Project Path="tests/RomTrace.RomEditor.Tests/RomTrace.RomEditor.Tests.csproj" />

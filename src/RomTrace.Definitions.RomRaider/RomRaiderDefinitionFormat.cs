@@ -1,5 +1,6 @@
 using System.Xml;
 using System.Xml.Linq;
+using RomTrace.Definitions.Xml;
 using RomTrace.RomEditor;
 
 namespace RomTrace.Definitions.RomRaider;
@@ -22,28 +23,10 @@ namespace RomTrace.Definitions.RomRaider;
 /// </remarks>
 public sealed class RomRaiderDefinitionFormat : IRomDefinitionFormat
 {
-    // Some files start with a DOCTYPE line, which the XML reader refuses unless told to skip it.
-    // Nothing a file names is ever fetched, from the disk or the internet. The character limit
-    // stops a huge file from filling the memory. Every character takes at least one byte, so a
-    // file small enough to be read never reaches it, and a file too big gets the plainer
-    // "too big" message first.
-    private static readonly XmlReaderSettings ReaderSettings = new()
-    {
-        DtdProcessing = DtdProcessing.Ignore,
-        XmlResolver = null,
-        MaxCharactersInDocument = LargestFileBytes,
-    };
-
     // The biggest file read. Real definition files are tens of megabytes. The limit is this
     // low because RomTrace runs as a 32-bit program on Windows, with under 2 GB of memory to
     // use, and a loaded file takes several times its size on disk.
     private const long LargestFileBytes = 150L * 1024 * 1024;
-
-    // The most levels one element is read inside another. A real file has a ROM, a table, an
-    // axis and a scaling, only a few levels. A file nested far deeper is refused before it's
-    // loaded: loading it would take minutes, and reading tables inside tables that deep could
-    // run out of stack.
-    private const int DeepestNesting = 32;
 
     private readonly long _largestFileBytes;
 
@@ -70,11 +53,11 @@ public sealed class RomRaiderDefinitionFormat : IRomDefinitionFormat
         try
         {
             using FileStream stream = File.OpenRead(file);
-            using XmlReader reader = XmlReader.Create(stream, ReaderSettings);
+            using XmlReader reader = DefinitionXmlFile.CreateReader(stream, _largestFileBytes);
             reader.MoveToContent();
             return IsRomRaiderRoot(reader.LocalName, reader.GetAttribute("base"));
         }
-        catch (Exception ex) when (IsReadProblem(ex))
+        catch (Exception ex) when (DefinitionXmlFile.IsReadProblem(ex))
         {
             // An .xml file whose start can't be read is taken as this format's, so that it's
             // named to the user as a file that couldn't be read, rather than passed over quietly.
@@ -87,9 +70,9 @@ public sealed class RomRaiderDefinitionFormat : IRomDefinitionFormat
         XDocument document;
         try
         {
-            document = LoadDocument(file);
+            document = DefinitionXmlFile.LoadDocument(file, _largestFileBytes);
         }
-        catch (Exception ex) when (IsReadProblem(ex))
+        catch (Exception ex) when (DefinitionXmlFile.IsReadProblem(ex))
         {
             // A broken file is skipped, the same as a file without the ROM wanted.
             return new FileRoms([], DefinitionFileProblem.Describe(ex));
@@ -118,7 +101,7 @@ public sealed class RomRaiderDefinitionFormat : IRomDefinitionFormat
         // One file often holds a ROM and several of its bases, so each file is read only once.
         var documentsByFile = new Dictionary<string, XDocument>();
 
-        XDocument currentDocument = DocumentForChain(file, documentsByFile);
+        XDocument currentDocument = DefinitionXmlFile.DocumentForChain(file, documentsByFile, _largestFileBytes);
         string currentFile = file;
         XElement romElement = RomElementIn(currentDocument, xmlId)
             ?? throw new RomDefinitionException($"{Path.GetFileName(file)} has no ROM {xmlId}.");
@@ -137,81 +120,13 @@ public sealed class RomRaiderDefinitionFormat : IRomDefinitionFormat
                 {
                     return null;
                 }
-                currentDocument = DocumentForChain(otherFile, documentsByFile);
+                currentDocument = DefinitionXmlFile.DocumentForChain(otherFile, documentsByFile, _largestFileBytes);
                 currentFile = otherFile;
                 baseElement = RomElementIn(currentDocument, baseId);
             }
             return baseElement is null ? null : RomRaiderElements.ReadRom(baseElement, currentFile);
         });
     }
-
-    /// <summary>
-    /// The whole file, for reading a ROM's tables: from <paramref name="documentsByFile"/> if
-    /// it's been read already, otherwise read now and kept there.
-    /// </summary>
-    /// <exception cref="RomDefinitionException">the file can't be read</exception>
-    private XDocument DocumentForChain(string file, Dictionary<string, XDocument> documentsByFile)
-    {
-        if (documentsByFile.TryGetValue(file, out XDocument? document))
-        {
-            return document;
-        }
-
-        try
-        {
-            document = LoadDocument(file);
-        }
-        catch (Exception ex) when (IsReadProblem(ex))
-        {
-            throw new RomDefinitionException($"Couldn't read {Path.GetFileName(file)}: {DefinitionFileProblem.Describe(ex)}");
-        }
-        documentsByFile[file] = document;
-        return document;
-    }
-
-    /// <summary>
-    /// The whole file. Line numbers are kept, so a value that can't be read can be pointed out.
-    /// </summary>
-    /// <exception cref="XmlException">it isn't XML, or it's too big or nested too deep</exception>
-    private XDocument LoadDocument(string file)
-    {
-        using FileStream stream = File.OpenRead(file);
-        if (stream.Length > _largestFileBytes)
-        {
-            throw new XmlException($"it's over {_largestFileBytes / (1024 * 1024)} MB, too big for a definition file.");
-        }
-
-        // The nesting is checked in a quick first pass, before the file is loaded: loading a
-        // very deeply nested file takes far longer than reading through it.
-        CheckNesting(stream);
-        stream.Position = 0;
-
-        using XmlReader reader = XmlReader.Create(stream, ReaderSettings);
-        return XDocument.Load(reader, LoadOptions.SetLineInfo);
-    }
-
-    /// <summary>
-    /// Reads through the whole file, without keeping any of it, to check how deep it's nested.
-    /// </summary>
-    /// <exception cref="XmlException">
-    /// an element is more than <see cref="DeepestNesting"/> levels down, or the file isn't XML
-    /// </exception>
-    private static void CheckNesting(Stream stream)
-    {
-        using XmlReader reader = XmlReader.Create(stream, ReaderSettings);
-        while (reader.Read())
-        {
-            if (reader.NodeType == XmlNodeType.Element && reader.Depth > DeepestNesting)
-            {
-                throw new XmlException($"it's nested more than {DeepestNesting} levels deep, deeper than any definition file.");
-            }
-        }
-    }
-
-    // The ways reading a file can fail that mean the file is the problem, not RomTrace: it's
-    // gone or locked, it isn't XML, or it's in an encoding .NET doesn't have.
-    private static bool IsReadProblem(Exception ex) =>
-        ex is XmlException or IOException or UnauthorizedAccessException;
 
     /// <summary>
     /// True for the first element of a RomRaider file: &lt;roms&gt;, or a single &lt;rom&gt;

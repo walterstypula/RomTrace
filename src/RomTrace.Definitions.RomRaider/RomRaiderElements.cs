@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Xml;
 using System.Xml.Linq;
+using RomTrace.Definitions.Xml;
 using RomTrace.RomEditor;
 
 namespace RomTrace.Definitions.RomRaider;
@@ -58,18 +58,18 @@ internal static class RomRaiderElements
     /// </summary>
     public static DefinitionRomId ReadRomId(XElement romId) => new()
     {
-        XmlId = ChildText(romId, "xmlid"),
-        InternalIdAddress = ChildText(romId, "internalidaddress"),
-        InternalIdString = ChildText(romId, "internalidstring"),
-        Year = ChildText(romId, "year"),
-        Market = ChildText(romId, "market"),
-        Make = ChildText(romId, "make"),
-        Model = ChildText(romId, "model"),
-        SubModel = ChildText(romId, "submodel"),
-        Transmission = ChildText(romId, "transmission"),
-        FileSize = ChildText(romId, "filesize"),
-        MemModel = ChildText(romId, "memmodel"),
-        ChecksumModule = ChildText(romId, "checksummodule"),
+        XmlId = DefinitionElements.ChildText(romId, "xmlid"),
+        InternalIdAddress = DefinitionElements.ChildText(romId, "internalidaddress"),
+        InternalIdString = DefinitionElements.ChildText(romId, "internalidstring"),
+        Year = DefinitionElements.ChildText(romId, "year"),
+        Market = DefinitionElements.ChildText(romId, "market"),
+        Make = DefinitionElements.ChildText(romId, "make"),
+        Model = DefinitionElements.ChildText(romId, "model"),
+        SubModel = DefinitionElements.ChildText(romId, "submodel"),
+        Transmission = DefinitionElements.ChildText(romId, "transmission"),
+        FileSize = DefinitionElements.ChildText(romId, "filesize"),
+        MemModel = DefinitionElements.ChildText(romId, "memmodel"),
+        ChecksumModule = DefinitionElements.ChildText(romId, "checksummodule"),
     };
 
     /// <summary>
@@ -95,7 +95,7 @@ internal static class RomRaiderElements
                 continue;
             }
 
-            string xmlId = ChildText(romId, "xmlid") ?? "(no ID)";
+            string xmlId = DefinitionElements.ChildText(romId, "xmlid") ?? "(no ID)";
             throw new RomDefinitionException(
                 $"ROM {xmlId} in {Path.GetFileName(file)} gives ramoffset \"{text}\", which moves the address of " +
                 "every table. RomTrace can't read a ROM like that yet, so it isn't opened.");
@@ -129,7 +129,7 @@ internal static class RomRaiderElements
 
         // Labels that are all blank, like a lone <data />, say nothing. They're taken as not
         // given, so they don't hide the base's labels.
-        if (AllBlank(data))
+        if (DefinitionElements.AllBlank(data))
         {
             data.Clear();
         }
@@ -148,9 +148,9 @@ internal static class RomRaiderElements
         // own attributes, then its scalings.
         var problem = new FirstProblem();
         CheckLayout(table, problem);
-        int? sizeX = WholeNumber(table, "sizex", file, problem);
-        int? sizeY = WholeNumber(table, "sizey", file, problem);
-        int? elements = WholeNumber(table, "elements", file, problem);
+        int? sizeX = DefinitionElements.WholeNumber(table, "sizex", file, problem, shortenValue: false);
+        int? sizeY = DefinitionElements.WholeNumber(table, "sizey", file, problem, shortenValue: false);
+        int? elements = DefinitionElements.WholeNumber(table, "elements", file, problem, shortenValue: false);
         List<DefinitionScaling> scalings = Scalings(table, file, problem);
 
         return new DefinitionTable
@@ -166,7 +166,7 @@ internal static class RomRaiderElements
             LogParam = table.Attribute("logparam")?.Value,
             StorageAddress = table.Attribute("storageaddress")?.Value,
             Scalings = NullIfEmpty(scalings),
-            Description = ChildText(table, "description"),
+            Description = DefinitionElements.ChildText(table, "description"),
             Tables = NullIfEmpty(axes),
             Data = NullIfEmpty(data),
             States = NullIfEmpty(states),
@@ -206,8 +206,8 @@ internal static class RomRaiderElements
         Format = scaling.Attribute("format")?.Value,
         FineIncrement = Step(scaling, "fineincrement", file, problem),
         CoarseIncrement = Step(scaling, "coarseincrement", file, problem),
-        Min = Limit(scaling, "min", file, problem),
-        Max = Limit(scaling, "max", file, problem),
+        Min = DefinitionElements.Limit(scaling, "min", file, problem, shortenValue: false),
+        Max = DefinitionElements.Limit(scaling, "max", file, problem, shortenValue: false),
     };
 
     /// <summary>
@@ -234,61 +234,6 @@ internal static class RomRaiderElements
         }
     }
 
-    // The trimmed text of the first child element with this name, like <xmlid>MADE0001</xmlid>,
-    // or null if there isn't one.
-    private static string? ChildText(XElement parent, string name) => parent.Element(name)?.Value.Trim();
-
-    /// <summary>
-    /// The attribute as a whole number, or null if the element doesn't have it, or if it's
-    /// there but isn't a whole number. Then a problem is noted.
-    /// </summary>
-    private static int? WholeNumber(XElement element, string name, string file, FirstProblem problem)
-    {
-        string? text = element.Attribute(name)?.Value;
-        if (text is null)
-        {
-            return null;
-        }
-        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
-        {
-            return value;
-        }
-
-        // A size read wrongly would put the table's cells over the wrong bytes, so it's never
-        // guessed at or passed over: the table is left out.
-        problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a whole number."));
-        return null;
-    }
-
-    /// <summary>
-    /// A scaling's min or max: the attribute as a number, like "0.5" or ".5", or null if the
-    /// element doesn't have it, or if it's there but isn't a number, or is infinity or NaN.
-    /// Then a problem is noted.
-    /// </summary>
-    private static double? Limit(XElement element, string name, string file, FirstProblem problem)
-    {
-        string? text = element.Attribute(name)?.Value;
-        if (text is null)
-        {
-            return null;
-        }
-        if (!TryReadNumber(text, out double value))
-        {
-            // Dropping a limit would let a value be set past it, so a limit that can't be read
-            // is never passed over: the table is left out.
-            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number."));
-            return null;
-        }
-        if (!double.IsFinite(value))
-        {
-            // "1e999" reads as infinity. A limit of infinity, or NaN, isn't a limit, and the
-            // table couldn't be saved again, so it's left out too.
-            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number RomTrace can use."));
-            return null;
-        }
-        return value;
-    }
-
     /// <summary>
     /// A scaling's step: the attribute as a number, or null if the element doesn't have it or
     /// it can't be read. A step of infinity or NaN notes a problem.
@@ -301,54 +246,17 @@ internal static class RomRaiderElements
     private static double? Step(XElement element, string name, string file, FirstProblem problem)
     {
         string? text = element.Attribute(name)?.Value;
-        if (text is null || !TryReadNumber(text, out double value))
+        if (text is null || !DefinitionElements.TryReadNumber(text, out double value))
         {
             return null;
         }
         if (!double.IsFinite(value))
         {
-            problem.Note(AtLine(element, file, $"{name}=\"{text}\" isn't a number RomTrace can use."));
+            problem.Note(DefinitionElements.AtLine(element, file, $"{name}=\"{text}\" isn't a number RomTrace can use."));
             return null;
         }
         return value;
     }
 
-    private static bool TryReadNumber(string text, out double value) =>
-        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
-
-    // A problem with where it is, like "line 12 of defs.xml: ...". Only the file's name is
-    // given, not its folder.
-    private static string AtLine(XElement element, string file, string problem)
-    {
-        int line = element is IXmlLineInfo lineInfo ? lineInfo.LineNumber : 0;
-        return $"line {line} of {Path.GetFileName(file)}: {problem}";
-    }
-
     private static List<T>? NullIfEmpty<T>(List<T> list) => list.Count > 0 ? list : null;
-
-    private static bool AllBlank(List<string> texts)
-    {
-        foreach (string text in texts)
-        {
-            if (text.Length > 0)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// The first reason found that a table or axis can't be used: the table's own attributes,
-    /// then its scalings. Later ones are dropped, as one reason is enough to leave it out.
-    /// </summary>
-    private sealed class FirstProblem
-    {
-        public string? Text { get; private set; }
-
-        public void Note(string problem)
-        {
-            Text ??= problem;
-        }
-    }
 }

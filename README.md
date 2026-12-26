@@ -85,8 +85,9 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.Settings` | Reads and saves the settings (`settings.json`): where logger.json, plugins, ECU definitions and log files are, the knock values, the colour theme and so on. In a project of its own, so a part can use the settings without everything else the app does. Uses Profiles and Trace. |
 | `RomTrace.RomEditor` | The ROM editor: finds a ROM's definition, reads and changes its tables, fixes the checksums and saves it, and can save the open ROM's definition as RomTrace JSON. Knows no format of definition file: each format is a project of its own that it's given. No UI code. Uses Core, Profiles and Trace. |
 | `RomTrace.Definitions.Json` | Reads and writes RomTrace's own JSON definition files. Uses RomEditor. |
-| `RomTrace.Definitions.RomRaider` | Reads RomRaider's XML definition files. Uses RomEditor. |
-| `RomTrace.Definitions.EcuFlash` | Reads EcuFlash's XML definition files. Uses RomEditor. |
+| `RomTrace.Definitions.RomRaider` | Reads RomRaider's XML definition files. Uses RomEditor and Definitions.Xml. |
+| `RomTrace.Definitions.EcuFlash` | Reads EcuFlash's XML definition files. Uses RomEditor and Definitions.Xml. |
+| `RomTrace.Definitions.Xml` | What the XML definition formats share: opening a file safely (its size and nesting are checked), and reading numbers, with a message that says which line is wrong. Knows no format. Uses RomEditor. |
 | `RomTrace.Definitions.Tests` | Tests for reading each format of definition file, with made-up files. |
 | `RomTrace.Trace` | Follows the car across a ROM table from live values: where it is, the heat map, and where knock was heard. Also whether two ways of writing units match. Uses nothing else. |
 | `RomTrace.Dialogs.Windows` | The Windows Open, Save and folder windows, through Windows' own functions. Uses RomEditor and Settings. |

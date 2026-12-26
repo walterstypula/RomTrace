@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
-using System.Xml;
 using System.Xml.Linq;
+using RomTrace.Definitions.Xml;
 using RomTrace.RomEditor;
 
 namespace RomTrace.Definitions.EcuFlash;
@@ -80,7 +80,7 @@ internal static class EcuFlashElements
                 int index = indexOfName[name];
                 tables[index] = tables[index] with
                 {
-                    Problem = $"lines {LineOf(first)} and {LineOf(table)} of {Path.GetFileName(file)}: "
+                    Problem = $"lines {DefinitionElements.LineOf(first)} and {DefinitionElements.LineOf(table)} of {Path.GetFileName(file)}: "
                         + "it's defined twice in this file, saying different things, so which is meant can't be told.",
                 };
             }
@@ -116,18 +116,18 @@ internal static class EcuFlashElements
     /// </remarks>
     public static DefinitionRomId ReadRomId(XElement romId) => new()
     {
-        XmlId = ChildText(romId, "xmlid"),
-        InternalIdAddress = ChildText(romId, "internalidaddress"),
-        InternalIdString = ChildText(romId, "internalidstring"),
-        Year = ChildText(romId, "year"),
-        Market = ChildText(romId, "market"),
-        Make = ChildText(romId, "make"),
-        Model = ChildText(romId, "model"),
-        SubModel = ChildText(romId, "submodel"),
-        Transmission = ChildText(romId, "transmission"),
-        FileSize = ChildText(romId, "filesize"),
-        MemModel = ChildText(romId, "memmodel"),
-        ChecksumModule = ChildText(romId, "checksummodule"),
+        XmlId = DefinitionElements.ChildText(romId, "xmlid"),
+        InternalIdAddress = DefinitionElements.ChildText(romId, "internalidaddress"),
+        InternalIdString = DefinitionElements.ChildText(romId, "internalidstring"),
+        Year = DefinitionElements.ChildText(romId, "year"),
+        Market = DefinitionElements.ChildText(romId, "market"),
+        Make = DefinitionElements.ChildText(romId, "make"),
+        Model = DefinitionElements.ChildText(romId, "model"),
+        SubModel = DefinitionElements.ChildText(romId, "submodel"),
+        Transmission = DefinitionElements.ChildText(romId, "transmission"),
+        FileSize = DefinitionElements.ChildText(romId, "filesize"),
+        MemModel = DefinitionElements.ChildText(romId, "memmodel"),
+        ChecksumModule = DefinitionElements.ChildText(romId, "checksummodule"),
     };
 
     /// <summary>
@@ -195,7 +195,7 @@ internal static class EcuFlashElements
             SizeY = sizeY,
             StorageAddress = address,
             Scalings = scaling?.Scaling is null ? null : [scaling.Scaling],
-            Description = ChildText(table, "description"),
+            Description = DefinitionElements.ChildText(table, "description"),
             Tables = axes.Count > 0 ? axes : null,
             States = scaling?.States,
             Problem = problem.Text,
@@ -247,14 +247,14 @@ internal static class EcuFlashElements
             {
                 // Passed over, the size it gives would be lost, and the table's cells could be
                 // read from the wrong bytes. With no size, only the axis itself is missing.
-                problem.Note(AtLine(axis, file, "it has no type, and which of its base's axes it is can't be told."));
+                problem.Note(DefinitionElements.AtLine(axis, file, "it has no type, and which of its base's axes it is can't be told."));
             }
         }
 
         CheckLayout(axis, problem);
         CheckUnreadAttributes(axis, problem);
         string? address = Address(axis, file, problem);
-        int? elements = WholeNumber(axis, "elements", file, problem);
+        int? elements = DefinitionElements.WholeNumber(axis, "elements", file, problem, shortenValue: true);
         TableScaling? scaling = StatedScaling(axis, file, scalings, problem);
         if (scaling?.States is not null)
         {
@@ -276,7 +276,7 @@ internal static class EcuFlashElements
             Elements = elements,
             StorageAddress = address,
             Scalings = scaling?.Scaling is null ? null : [scaling.Scaling],
-            Data = AllBlank(labels) ? null : labels,
+            Data = DefinitionElements.AllBlank(labels) ? null : labels,
             Problem = problem.Text,
         };
     }
@@ -342,7 +342,7 @@ internal static class EcuFlashElements
         if (address is not null && storageAddress is not null
             && !string.Equals(address.Trim(), storageAddress.Trim(), StringComparison.OrdinalIgnoreCase))
         {
-            problem.Note(AtLine(table, file,
+            problem.Note(DefinitionElements.AtLine(table, file,
                 $"address=\"{MessageText.Shorten(address)}\" and storageaddress=\"{MessageText.Shorten(storageAddress)}\" differ."));
         }
         return address ?? storageAddress;
@@ -375,7 +375,7 @@ internal static class EcuFlashElements
         {
             if (!type.Contains("Static", StringComparison.OrdinalIgnoreCase))
             {
-                problem.Note(AtLine(table, file, "it names no scaling, so how its numbers are stored isn't known."));
+                problem.Note(DefinitionElements.AtLine(table, file, "it names no scaling, so how its numbers are stored isn't known."));
             }
             return null;
         }
@@ -400,7 +400,7 @@ internal static class EcuFlashElements
         if (found is null)
         {
             // Without it, how the numbers are stored isn't known.
-            problem.Note(AtLine(table, file, $"its scaling \"{shownName}\" isn't in this file or the ones it includes."));
+            problem.Note(DefinitionElements.AtLine(table, file, $"its scaling \"{shownName}\" isn't in this file or the ones it includes."));
             return null;
         }
         if (found.DefinedTwice)
@@ -422,11 +422,11 @@ internal static class EcuFlashElements
         string? endian = scaling.Attribute("endian")?.Value;
         if (string.IsNullOrWhiteSpace(storageType))
         {
-            problem.Note(AtLine(scaling, found.File, $"its scaling \"{shownName}\" doesn't say how its numbers are stored."));
+            problem.Note(DefinitionElements.AtLine(scaling, found.File, $"its scaling \"{shownName}\" doesn't say how its numbers are stored."));
         }
         else if (IsWholeNumberOfManyBytes(storageType) && string.IsNullOrWhiteSpace(endian))
         {
-            problem.Note(AtLine(scaling, found.File,
+            problem.Note(DefinitionElements.AtLine(scaling, found.File,
                 $"its scaling \"{shownName}\" is {MessageText.Shorten(storageType)} but doesn't say which byte comes first (endian)."));
         }
 
@@ -440,8 +440,8 @@ internal static class EcuFlashElements
             Format = NetFormat(scaling.Attribute("format")?.Value),
             FineIncrement = increment,
             CoarseIncrement = increment * 10,
-            Min = Limit(scaling, "min", found.File, problem),
-            Max = Limit(scaling, "max", found.File, problem),
+            Min = DefinitionElements.Limit(scaling, "min", found.File, problem, shortenValue: true),
+            Max = DefinitionElements.Limit(scaling, "max", found.File, problem, shortenValue: true),
         };
         return new TableScaling(definitionScaling, storageType, endian, null);
     }
@@ -478,7 +478,7 @@ internal static class EcuFlashElements
             {
                 // A state's bytes read wrongly would be written into the ROM, so they're never
                 // guessed at: the table is left out.
-                problem.Note(AtLine(state, file, $"value=\"{MessageText.Shorten(value)}\" isn't a run of hex bytes."));
+                problem.Note(DefinitionElements.AtLine(state, file, $"value=\"{MessageText.Shorten(value)}\" isn't a run of hex bytes."));
             }
             states.Add(new DefinitionState
             {
@@ -612,61 +612,6 @@ internal static class EcuFlashElements
         }
     }
 
-    // The trimmed text of the first child element with this name, like <xmlid>MADE0001</xmlid>,
-    // or null if there isn't one.
-    private static string? ChildText(XElement parent, string name) => parent.Element(name)?.Value.Trim();
-
-    /// <summary>
-    /// The attribute as a whole number, or null if the element doesn't have it, or if it's
-    /// there but isn't a whole number. Then a problem is noted.
-    /// </summary>
-    private static int? WholeNumber(XElement element, string name, string file, FirstProblem problem)
-    {
-        string? text = element.Attribute(name)?.Value;
-        if (text is null)
-        {
-            return null;
-        }
-        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
-        {
-            return value;
-        }
-
-        // A size read wrongly would put the table's cells over the wrong bytes, so it's never
-        // guessed at or passed over: the table is left out.
-        problem.Note(AtLine(element, file, $"{name}=\"{MessageText.Shorten(text)}\" isn't a whole number."));
-        return null;
-    }
-
-    /// <summary>
-    /// A scaling's min or max: the attribute as a number, like "0.5" or ".5", or null if the
-    /// element doesn't have it, or if it's there but isn't a number, or is infinity or NaN.
-    /// Then a problem is noted.
-    /// </summary>
-    private static double? Limit(XElement element, string name, string file, FirstProblem problem)
-    {
-        string? text = element.Attribute(name)?.Value;
-        if (text is null)
-        {
-            return null;
-        }
-        if (!TryReadNumber(text, out double value))
-        {
-            // Dropping a limit would let a value be set past it, so a limit that can't be read
-            // is never passed over: the table is left out.
-            problem.Note(AtLine(element, file, $"{name}=\"{MessageText.Shorten(text)}\" isn't a number."));
-            return null;
-        }
-        if (!double.IsFinite(value))
-        {
-            // "1e999" reads as infinity. A limit of infinity, or NaN, isn't a limit, and the
-            // table couldn't be saved again, so it's left out too.
-            problem.Note(AtLine(element, file, $"{name}=\"{MessageText.Shorten(text)}\" isn't a number RomTrace can use."));
-            return null;
-        }
-        return value;
-    }
-
     /// <summary>
     /// A scaling's step: the attribute as a number, or null if the element doesn't have it or
     /// it can't be read. A step of infinity or NaN, or one so big that ten of them would be,
@@ -681,7 +626,7 @@ internal static class EcuFlashElements
     private static double? Step(XElement element, string name, string file, FirstProblem problem)
     {
         string? text = element.Attribute(name)?.Value;
-        if (text is null || !TryReadNumber(text, out double value))
+        if (text is null || !DefinitionElements.TryReadNumber(text, out double value))
         {
             return null;
         }
@@ -689,35 +634,10 @@ internal static class EcuFlashElements
         // catches infinity and NaN themselves.
         if (!double.IsFinite(value * 10))
         {
-            problem.Note(AtLine(element, file, $"{name}=\"{MessageText.Shorten(text)}\" isn't a number RomTrace can use."));
+            problem.Note(DefinitionElements.AtLine(element, file, $"{name}=\"{MessageText.Shorten(text)}\" isn't a number RomTrace can use."));
             return null;
         }
         return value;
-    }
-
-    private static bool TryReadNumber(string text, out double value) =>
-        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
-
-    // A problem with where it is, like "line 12 of base.xml: ...". Only the file's name is
-    // given, not its folder.
-    private static string AtLine(XElement element, string file, string problem)
-    {
-        return $"line {LineOf(element)} of {Path.GetFileName(file)}: {problem}";
-    }
-
-    // The line the element starts on, or 0 if the file was read without line numbers.
-    private static int LineOf(XElement element) => element is IXmlLineInfo lineInfo ? lineInfo.LineNumber : 0;
-
-    private static bool AllBlank(List<string> texts)
-    {
-        foreach (string text in texts)
-        {
-            if (text.Length > 0)
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     /// <summary>
@@ -728,18 +648,4 @@ internal static class EcuFlashElements
     /// <param name="Endian">"big" or "little"</param>
     /// <param name="States">the states, for a scaling that's a list of them; otherwise null</param>
     private sealed record TableScaling(DefinitionScaling? Scaling, string? StorageType, string? Endian, List<DefinitionState>? States);
-
-    /// <summary>
-    /// The first reason found that a table or axis can't be used. Later ones are dropped, as
-    /// one reason is enough to leave it out.
-    /// </summary>
-    private sealed class FirstProblem
-    {
-        public string? Text { get; private set; }
-
-        public void Note(string problem)
-        {
-            Text ??= problem;
-        }
-    }
 }
