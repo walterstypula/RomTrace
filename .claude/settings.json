@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "agent",
+            "if": "Bash(git commit *)",
+            "prompt": "Do the lean review in .claude/lean.md on the commit this command is about to make. Read that file first and follow it. The command: $ARGUMENTS",
+            "model": "sonnet",
+            "timeout": 300,
+            "statusMessage": "Lean review of the commit"
+          },
+          {
+            "type": "agent",
+            "if": "PowerShell(git commit *)",
+            "prompt": "Do the lean review in .claude/lean.md on the commit this command is about to make. Read that file first and follow it. The command: $ARGUMENTS",
+            "model": "sonnet",
+            "timeout": 300,
+            "statusMessage": "Lean review of the commit"
+          }
+        ]
+      }
+    ]
+  }
+}

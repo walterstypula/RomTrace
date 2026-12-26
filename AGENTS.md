@@ -128,11 +128,13 @@ what it does and why. So:
   RomRaider's XML), or keeps reading an older one, the main project defines an interface, and
   each format implements it in its own csproj. The rest of RomTrace uses only the interface,
   so everything about one format stays in its project.
-- **Keep the code base lean.** A Git hook (`.githooks/commit-msg`) stops a commit that adds more
-  than 400 lines to `src` and `Tools`, adds a project, or makes a file of over 500 lines longer.
-  Turn it on once in each copy of the repository: `git config core.hooksPath .githooks`. When it
-  stops a commit, first look for what can be deleted or made plainer. The `Lean: <reason>` line
-  that lets a commit through needs the user's yes, and so does planning a new project.
+- **Keep the code base lean.** The least code that fully does what was asked, in a good design. When
+  Claude Code commits, a hook (`.claude/settings.json`) has the change reviewed against
+  `.claude/lean.md` and stops it if it's over-engineered. Commit with `git commit ...` from the
+  repository's folder, not `git -C`, so the hook sees it. If the review didn't run, or in another
+  tool, do it yourself before committing. When it stops a commit, show the user what it found. The
+  `Lean: <reason>` line that lets a commit through needs the user's yes, and so does planning a new
+  project.
 - **READMEs and guides are short and plain**, like the existing ones. Update them when behaviour changes:
   how to use RomTrace goes in the guides in `docs` (`USER-GUIDE.md`, `LIVE-TUNING.md`, `AI-AGENT.md`), and
   how to build and work on it in the README. Say each thing in one place, and keep each table of

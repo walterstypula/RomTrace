@@ -1,2 +1,0 @@
-# Shell scripts need these line endings, on Windows too.
-.githooks/* text eol=lf
