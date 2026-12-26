@@ -242,6 +242,7 @@ list, never by file name.
 | `TableResolver.cs`          | Joins a ROM's tables with the ones they're based on.                 |
 | `TableDefinition.cs`        | One table: where its cells and axes are, and how they're stored.     |
 | `StorageType.cs`            | How a number is stored: uint8, int16, float and so on.               |
+| `MessageText.cs`            | Cuts long text from a definition short, for messages.                |
 | `Scaling.cs`                | Turns stored numbers into values, and back, with the definition's formulas. |
 | `RomImage.cs`               | The ROM's bytes, as opened and as changed, with undo and redo, and the name of who changed each value last. |
 | `SixteenBitRom.cs`          | A 16-bit ECU's ROM: its checksums are never checked or fixed.        |

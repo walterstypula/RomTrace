@@ -1,9 +1,9 @@
-namespace RomTrace.Definitions.EcuFlash;
+namespace RomTrace.RomEditor;
 
 /// <summary>
 /// Text from a definition file, made fit to put in a message.
 /// </summary>
-internal static class MessageText
+public static class MessageText
 {
     // The most characters of a value shown in a message. A file can hold a value of any length,
     // and a message with pages of it in would hide what it's saying.

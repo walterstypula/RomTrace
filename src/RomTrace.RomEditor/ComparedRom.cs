@@ -144,25 +144,36 @@ public sealed class ComparedRom
             return null;
         }
 
-        bool sameShape = SameShape(mine, theirs);
         var different = new List<DifferentValue>();
-        if (sameShape)
+        if (SameShape(mine, theirs))
         {
             AddDifferences(open, mine.Cells, theirs.Cells, "cells", different);
+        }
+        List<double> numbers = theirs.Cells is null ? [] : Rom.ReadAllValues(theirs.Cells);
+        return InfoFor(open, mine, theirs, numbers, different);
+    }
+
+    /// <summary>
+    /// What's shown beside the open table: this ROM's cells, on its own table's axes.
+    /// </summary>
+    /// <param name="mine">the open table, or a combined table's base</param>
+    /// <param name="theirs">this ROM's one</param>
+    /// <param name="numbers">the values in this ROM's cells, row by row; none for a table without cells</param>
+    /// <param name="different">the cells that differ; the axis values that differ are added to it</param>
+    private CompareTableInfo InfoFor(RomImage open, TableDefinition mine, TableDefinition theirs, List<double> numbers, List<DifferentValue> different)
+    {
+        bool sameShape = SameShape(mine, theirs);
+        if (sameShape)
+        {
             AddDifferences(open, mine.XAxis?.Values, theirs.XAxis?.Values, "x", different);
             AddDifferences(open, mine.YAxis?.Values, theirs.YAxis?.Values, "y", different);
         }
 
         var cells = new List<string>();
-        List<double> numbers = [];
-        if (theirs.Cells is not null)
+        StoredValues? shownLike = mine.Cells ?? theirs.Cells;
+        foreach (double number in numbers)
         {
-            numbers = Rom.ReadAllValues(theirs.Cells);
-            Scaling scaling = mine.Cells?.Scaling ?? theirs.Cells.Scaling;
-            foreach (double value in numbers)
-            {
-                cells.Add(scaling.Show(value));
-            }
+            cells.Add(shownLike!.Scaling.Show(number));
         }
 
         return new CompareTableInfo(
@@ -222,42 +233,9 @@ public sealed class ComparedRom
             return null;
         }
 
-        TableDefinition myBase = mine.Base;
-        TableDefinition theirBase = theirs.Base;
         List<double> theirTotals = TotalsOf(mine, theirs, typedValues);
-
-        bool sameShape = SameShape(myBase, theirBase);
-        var different = new List<DifferentValue>();
-        if (sameShape)
-        {
-            different.AddRange(DifferentTotals(mine, myTotals, theirTotals));
-            AddDifferences(open, myBase.XAxis?.Values, theirBase.XAxis?.Values, "x", different);
-            AddDifferences(open, myBase.YAxis?.Values, theirBase.YAxis?.Values, "y", different);
-        }
-
-        Scaling scaling = myBase.Cells!.Scaling;
-        var cells = new List<string>();
-        foreach (double total in theirTotals)
-        {
-            cells.Add(scaling.Show(total));
-        }
-
-        return new CompareTableInfo(
-            File: Rom.FileName,
-            SizeX: theirBase.SizeX,
-            SizeY: theirBase.SizeY,
-            XLabels: LabelsOf(theirBase.XAxis, myBase.XAxis, theirBase.SizeX),
-            YLabels: LabelsOf(theirBase.YAxis, myBase.YAxis, theirBase.SizeY),
-            Cells: cells,
-            CellValues: TableMessages.GraphValues(theirTotals),
-            CellColours: ValueColours.ColoursFor(theirTotals),
-            XColours: ColoursOf(theirBase.XAxis),
-            YColours: ColoursOf(theirBase.YAxis),
-            State: null,
-            SameShape: sameShape,
-            SameAxes: SameAxis(open, myBase.XAxis, theirBase.XAxis) && SameAxis(open, myBase.YAxis, theirBase.YAxis),
-            Different: different,
-            CombinedFrom: CombinedFrom(mine, theirs));
+        List<DifferentValue> different = SameShape(mine.Base, theirs.Base) ? DifferentTotals(mine, myTotals, theirTotals) : [];
+        return InfoFor(open, mine.Base, theirs.Base, theirTotals, different) with { CombinedFrom = CombinedFrom(mine, theirs) };
     }
 
     /// <summary>
