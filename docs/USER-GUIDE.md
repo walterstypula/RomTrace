@@ -95,6 +95,8 @@ RomRaider's definitions are kept by its community: see [Credits](../README.md#cr
 
 No car nearby? Use the Simulator, next.
 
+The pictures in these guides are of the Simulator and a made-up ROM. **Don't copy values from them.**
+
 ## Try it without a car
 
 The Simulator pretends to be an ECU on a drive, round and round. In a release package it's off. To turn it
@@ -138,6 +140,8 @@ You can have the page open in more than one browser tab. They all show the same 
 
 If the ECU stops answering, RomTrace disconnects. Click **Connect** to carry on: your ticks are kept.
 
+![Picking a cable and connecting](images/connect.png)
+
 ## Pick what to show
 
 - **Parameters** opens and closes the list. Tick and untick at any time.
@@ -145,6 +149,12 @@ If the ECU stops answering, RomTrace disconnects. Click **Connect** to carry on:
 - **Ticked only** hides the rest.
 - Show the values as **Tiles** (big numbers with a trend line), **Table** or **Gauges**.
 - Each value shows its lowest and highest. **Reset min/max** starts them again, and so does reloading the page.
+
+![Live values as tiles, with the parameter list open](images/live-values.png)
+
+The same values as gauges, while recording a log:
+
+![Live values as gauges](images/gauges.png)
 
 Fewer ticks means faster updates.
 
@@ -171,6 +181,8 @@ A profile is a saved list of ticks, like "Track day".
 
 Click **Analyze**, and pick a log on the left (up to 10 MB). RomTrace lists the pulls, knocks and boost spikes it
 finds, and shows the top boost, peak rpm and worst knock correction. Click any of them to go there.
+
+![A log on the timeline, with its pulls and knocks](images/analyze.png)
 
 | View | What it's for |
 |---|---|
@@ -209,6 +221,8 @@ The [application log](#where-romtrace-keeps-its-files) says which, and why.
 
 **Save definition as JSON**, on the **ROM** tab, writes this ROM's definition as one file in the ECU definitions
 folder, for you to change. RomTrace uses it from then on. Delete it to go back to the original.
+
+Opening another ROM asks first if this one has changes that aren't saved.
 
 If one ROM is in several definition files, RomTrace's JSON is used first, then RomRaider's, then EcuFlash's.
 
@@ -253,6 +267,7 @@ A switch (on or off, or a few choices) shows as buttons.
 ## Save a ROM
 
 Click **Save as...**. It's always a new file: RomTrace never writes over one. After saving, undo starts again.
+On macOS and Linux the Save window may ask whether to replace a file. RomTrace still won't, and says so.
 
 What happens to the checksums:
 
@@ -276,6 +291,8 @@ While live values come in, the open table shows:
 
 Tabs behind keep counting too. **Reset heat map and knocks**, in **View**, starts again for every table.
 
+![A table with a ring, a line, the heat map and knock marks](images/table-following-car.png)
+
 If a table can't follow the car, a line above it says why. Most often an axis isn't ticked, or your ECU can't log it.
 
 ## Replay a log on a table
@@ -286,12 +303,19 @@ If a table can't follow the car, a line above it says why. Most often an axis is
 
 The heat map and knock marks then show all the logs you ticked, up to 10 MB together (about 45 minutes).
 
+![Replaying a log on a table](images/replay.png)
+
 ## Compare two ROMs, and copy between them
 
 1. On the **Compare** tab, click **Compare with...** and pick the other ROM. It's only read, never changed.
 2. Tables that differ have a purple dot. **Different only** shows just those.
 3. In the grid, values that differ have a purple mark. Hover to see the other ROM's value.
 4. To see both tables, pick **Their table** in **View**: **Beside** or **Below**.
+
+A line above the table warns you when the two ROMs are for different kinds of ECU: the same table can then be stored
+and scaled differently.
+
+![Two ROMs' tables, one below the other, with purple marks where they differ](images/compare.png)
 
 **To copy** from the other ROM into yours, use the two purple copy buttons, or right-click: the picked cells, or the
 whole table. If the axes differ, it asks how:
@@ -460,7 +484,7 @@ why RomTrace is built as x86 on Windows. Windows also shows a 32-bit program onl
 ## Other devices, like a wideband
 
 RomTrace can show and log values from other devices next to the ECU's. Each kind needs a plugin; **none are
-included, and none are written yet**. To write one, see [its README](../src/RomTrace.PluginApi/README.md).
+included, and none are written yet**. To write one, see [its README](https://github.com/walterstypula/RomTrace/blob/main/src/RomTrace.PluginApi/README.md).
 
 1. Put the plugin in a folder of its own in the plugin folder, like
    `C:\Users\<you>\.romtrace\plugins\MyWideband\MyWideband.dll`, and start RomTrace again.

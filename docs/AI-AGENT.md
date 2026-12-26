@@ -1,7 +1,8 @@
 # Using RomTrace with an AI agent
 
-An AI agent you already use, like Claude, can read your logs and work on your ROMs through RomTrace. It can
-never reach the car. For everything else, see the [user guide](USER-GUIDE.md).
+An AI agent you already use, like Claude, can read your logs and work on your ROMs through RomTrace.
+RomTrace gives it no way to reach the car itself: see [what it can and can't do](#what-it-is). For everything
+else, see the [user guide](USER-GUIDE.md).
 
 ## Contents
 

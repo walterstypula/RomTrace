@@ -70,7 +70,7 @@ RomTrace.Core, RomTrace.Session, RomTrace.RomEditor and RomTrace.Replay write to
 
 ## Projects
 
-Before adding a project or a feature, read [the design rules](docs/DESIGN-RULES.md): how the projects
+Before adding a project or a feature, read [the design rules](https://github.com/walterstypula/RomTrace/blob/main/docs/DESIGN-RULES.md): how the projects
 are kept apart.
 
 The app's projects are in `src`. The test projects, and the pretend plugin they use, are in
@@ -116,9 +116,9 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.PatchMaker.Tests` | Tests for making the patch, with a made-up ROM and data file. |
 | `RomTrace.PatchMaker.Sh.Tests` | Tests for the machine code: against bytes worked out by hand, and by running it on the pretend processor. |
 | `RomTrace.PatchMaker.ShRunner.Tests` | Tests for the pretend processor: each instruction, against results worked out by hand. |
-| `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](src/RomTrace.PluginApi/README.md). |
+| `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](https://github.com/walterstypula/RomTrace/blob/main/src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
-| `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](src/J2534/README.md). |
+| `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](https://github.com/walterstypula/RomTrace/blob/main/src/J2534/README.md). |
 | `J2534.Tests`     | Tests for the J2534 library.                                           |
 
 ### Checking saving against real ROMs

@@ -145,6 +145,7 @@ function New-SystemPackage {
     foreach ($guide in @('USER-GUIDE.md', 'LIVE-TUNING.md', 'AI-AGENT.md')) {
         Copy-Item (Join-Path $repo (Join-Path 'docs' $guide)) (Join-Path $folder 'docs')
     }
+    Copy-Item -Recurse (Join-Path $repo 'docs/images') (Join-Path $folder 'docs')
     # Version 3 of the GPL. A package as a whole is under it, because of Serilog's licence,
     # and whoever gets the package must get a copy.
     Copy-Item (Join-Path $repo 'packaging/LICENSE-GPL-3.0.txt') $folder

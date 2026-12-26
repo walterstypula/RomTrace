@@ -8,6 +8,8 @@ what it is, how it works, and how to use it, step by step. For everything else, 
 > processor. A bad patch can stop the engine, or leave a car that won't start until it's flashed again.
 > Read [the risks](#the-risks) before you flash anything.
 
+The pictures are of the Simulator and a made-up ROM. **Don't copy values from them.**
+
 ## Contents
 
 - [The short version](#the-short-version)
@@ -119,7 +121,7 @@ You need the Simulator (off in a release package: see [Try it without a car](USE
 RomTrace's source code and the .NET 10 SDK, as the PracticeRom tool isn't in the package.
 
 1. Make a practice ROM, its definition and its patch data file with the PracticeRom tool
-   ([its README](../Tools/PracticeRom/README.md)). **Never flash it to a car.**
+   ([its README](https://github.com/walterstypula/RomTrace/blob/main/Tools/PracticeRom/README.md)). **Never flash it to a car.**
 2. Put the definition (`practice-rom.json`) in your ECU definitions folder, and open the ROM. It has a
    patch already. To make one too, put the other JSON file in `.romtrace/patch-data`.
 3. Connect to one of the **Simulator** drives. Open the ROM first: the Simulator is filled from the
@@ -140,7 +142,7 @@ cell at a time, waiting after each.
 ## Step 1: get a patch data file
 
 The patch data file says where things are in your ROM. The PatchDataFinder tool drafts one from your ROM and
-its definition: see [its README](../Tools/PatchDataFinder/README.md). It isn't in the release package: you need
+its definition: see [its README](https://github.com/walterstypula/RomTrace/blob/main/Tools/PatchDataFinder/README.md). It isn't in the release package: you need
 RomTrace's source code and the .NET 10 SDK. You also need the ROM ID the ECU gives, which RomTrace shows when it
 connects. What it makes is **only a draft**: check everything that README lists.
 
@@ -218,6 +220,14 @@ patch does nothing.
 
 What the car has stays in it until it's switched off.
 
+RomTrace asks once, when you turn sending on. After that, each change goes to the car as you make it.
+
+![The question before sending changes to the car](images/send-changes.png)
+
+While it's on, the line at the top stays there. Here one cell was changed, and the car has it:
+
+![A changed cell, in step with the car](images/live-tuning.png)
+
 ## Step 6: keep your changes
 
 Your changes are in the open ROM, but not in the file yet, and the car forgets them when it's switched off.
@@ -231,6 +241,8 @@ Your changes are in the open ROM, but not in the file yet, and the car forgets t
 
 - **Change the patch** makes it again for the tables ticked now.
 - **Take the patch out** puts back every byte the patch changed. Your changes to the tables' values stay.
+
+![The Live tuning patch window, for a ROM that has a patch](images/patch-window.png)
 
 Each is one step to undo. Stop sending first. The car changes only once you save the ROM and flash it, as in
 [step 4](#step-4-flash-it).
