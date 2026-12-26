@@ -47,7 +47,7 @@ When you check a finished change (read it with `git diff` and `git status`):
 1. **Does it do what was asked?** Go through "Done means", one by one.
 2. **Is it easy to use?** Words the user wouldn't know, steps that could be fewer, things that
    are hard to find, behaviour that differs from the rest of RomTrace.
-3. **Is the README right?** It should say what the user can now do, in plain words.
+3. **Are the guides in `docs` right?** They should say what the user can now do, in plain words.
 4. **The roadmap.** When the brief says the user agrees it's done, move the entry to **Done**,
    with the date.
 

@@ -67,7 +67,7 @@ public static class ChangeList
 {
     /// <summary>
     /// Told to the agent with every saved ROM, and written in the file beside it. Take it out
-    /// when the README no longer says it.
+    /// when saving has been proven on real ROMs.
     /// </summary>
     public const string DontFlashYet = "Saving has only been tested on a made-up ROM so far, so don't flash a ROM saved by RomTrace yet.";
 

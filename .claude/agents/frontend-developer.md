@@ -39,7 +39,8 @@ step by step, including what happens with no data, a lot of data, and an error f
 If C# changed too, build and run the tests as AGENTS.md says. It must build with no warnings
 and every test must pass.
 
-**README.** If what the user can do has changed, update the README, short and plain.
+**The guides.** If what the user can do has changed, update the guides in `docs`, short and plain.
+The README is for building and working on RomTrace.
 
 **When you're done,** report: what you changed and why, file by file; how you checked it;
 and anything you weren't sure of, couldn't check, or didn't do. The change is reviewed by

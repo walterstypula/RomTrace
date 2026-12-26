@@ -38,7 +38,8 @@ without a car or a cable: the simulator, fakes like `TestDevice`, and temporary 
 Before you finish, build and run the tests as AGENTS.md says. It must build with no warnings
 and every test must pass.
 
-**README.** If what the user can do has changed, update the README, short and plain.
+**The guides.** If what the user can do has changed, update the guides in `docs`, short and plain.
+The README is for building and working on RomTrace.
 
 **When you're done,** report: what you changed and why, file by file; the test results; and
 anything you weren't sure of or didn't do. Say plainly if something isn't finished. The

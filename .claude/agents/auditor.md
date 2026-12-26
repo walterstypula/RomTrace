@@ -40,8 +40,8 @@ Check every time, whatever changed, most important first:
    RomTrace checks it before reading or writing. Look for anything that reaches the
    internet, and anything a web page from another site could make RomTrace do.
 6. **Releases.** The build script's packages hold the licence and notices, and the checksums
-   file lists every package. The README says that the packages aren't signed, and names
-   anything a user has to download.
+   file lists every package. `docs/USER-GUIDE.md` says that the packages aren't
+   signed, and names anything a user has to download.
 
 Report each finding with where it is, what the risk is, how serious (high, medium, low), and
 what would put it right. List what you checked and found in order, too, so it's clear what

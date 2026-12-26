@@ -95,7 +95,7 @@ reviews. The entry stays In progress until the user has tried it all by hand and
 - *Step 4, what it can't see:* wrong copied descriptions or pointers to them, as only the engine's own
   program reads those. Nor timing, real interrupts, or every path through the ECU's functions.
 - *Not checked:* anything on a real car or ECU. No patch RomTrace made has been run by a real ECU
-  or flashed. The steps to try by hand (README, "Check by hand" and "Trying it without a car") have
+  or flashed. The steps to try by hand (docs/LIVE-TUNING.md, "Step 3" and "Try it without a car first") have
   not been done by the user.
 - *Not checked:* the finished page in the real app with the Simulator. It was tried in a browser
   with pretend messages. To do under "Try the finished pages in the real app".
@@ -571,7 +571,7 @@ user.
   save of the same change byte for byte.
 - A saved 16-bit ROM is opened in a flashing tool, which accepts it without saying a checksum
   is wrong; and what RomTrace says about its checksums is true.
-- Until both are done, the README keeps saying not to flash a ROM saved by RomTrace.
+- Until both are done, the guides keep saying not to flash a ROM saved by RomTrace.
 
 ### Try the file windows on a real Mac and a real Linux desktop
 
