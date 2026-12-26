@@ -263,52 +263,6 @@ public class SubaruChecksumFinderTests
     }
 
     [Fact]
-    public void FindAndWhyNoTableAt_AgreeOnEveryOffsetNearTheTable()
-    {
-        // The same ROMs the other tests use, each with something different that may or may
-        // not stop the table being found.
-        var roms = new List<byte[]>();
-        byte[] found = RandomRom(HalfMegabyte);
-        WriteTable(found, 0x40000, RangesAroundTheMiddle(HalfMegabyte), unusedEntries: 2);
-        roms.Add(found);
-        byte[] wrongStored = (byte[])found.Clone();
-        wrongStored[0x40017]++;
-        roms.Add(wrongStored);
-        byte[] single = RandomRom(HalfMegabyte);
-        WriteTable(single, 0x40000, [(0, 0x1000)], unusedEntries: 3);
-        roms.Add(single);
-        byte[] coversItself = RandomRom(HalfMegabyte);
-        WriteTable(coversItself, 0x40000, [(0, 0x1000), (0x40000, 0x4000C), (0x50000, 0x60000)], unusedEntries: 2);
-        roms.Add(coversItself);
-        byte[] rightAfter = RandomRom(HalfMegabyte);
-        WriteTable(rightAfter, 0x40000, [(0, 0x1000), (0x2000, 0x3000), (0x1002, 0x2002)]);
-        roms.Add(rightAfter);
-        byte[] twoTables = RandomRom(HalfMegabyte);
-        WriteTable(twoTables, 0x40000, [(0, 0x1000), (0x2000, 0x3000)], unusedEntries: 1);
-        WriteTable(twoTables, 0x40040, [(0x60000, 0x70000), (0x70000, 0x78000)]);
-        roms.Add(twoTables);
-
-        foreach (byte[] bytes in roms)
-        {
-            HashSet<int> foundAt = SubaruChecksumFinder.Find(bytes).Select(table => table.SwitchAddress).ToHashSet();
-            for (int offset = 0x40000 - 0x40; offset < 0x40000 + 0x100; offset += 4)
-            {
-                string? why = SubaruChecksumFinder.WhyNoTableAt(bytes, offset);
-                Assert.True(foundAt.Contains(offset) == (why is null), $"At 0x{offset:X}: found {foundAt.Contains(offset)}, but WhyNoTableAt says \"{why}\".");
-            }
-        }
-    }
-
-    [Fact]
-    public void WhyNoTableAt_AnOffsetNearTheLargestInt_IsntInsideTheRom()
-    {
-        byte[] bytes = RandomRom(HalfMegabyte);
-
-        Assert.Equal("the table isn't inside the ROM", SubaruChecksumFinder.WhyNoTableAt(bytes, int.MaxValue - 3));
-        Assert.Equal("the table isn't inside the ROM", SubaruChecksumFinder.WhyNoTableAt(bytes, -4));
-    }
-
-    [Fact]
     public void ARomFullOfInRomAddresses_IsSearchedToTheEnd()
     {
         // Every 12 bytes look like an entry over most of the ROM, as pointer tables can. Adding
@@ -322,51 +276,6 @@ public class SubaruChecksumFinderTests
         }
 
         Assert.Empty(SubaruChecksumFinder.Find(bytes));
-    }
-
-    // ---- Saying why a table wasn't found ----
-
-    [Fact]
-    public void WhyNoTableAt_ATableThatsFound_IsNull()
-    {
-        byte[] bytes = RandomRom(HalfMegabyte);
-        WriteTable(bytes, 0x40000, RangesAroundTheMiddle(HalfMegabyte), unusedEntries: 2);
-
-        Assert.Null(SubaruChecksumFinder.WhyNoTableAt(bytes, 0x40000));
-    }
-
-    [Fact]
-    public void WhyNoTableAt_SaysWhichRuleRefusedIt()
-    {
-        byte[] wrongFirst = RandomRom(HalfMegabyte);
-        WriteTable(wrongFirst, 0x40000, RangesAroundTheMiddle(HalfMegabyte), unusedEntries: 2);
-        wrongFirst[0x4000B]++;
-        byte[] wrongLast = RandomRom(HalfMegabyte);
-        WriteTable(wrongLast, 0x40000, RangesAroundTheMiddle(HalfMegabyte), unusedEntries: 2);
-        wrongLast[0x40023]++; // the third entry's stored number
-        byte[] single = RandomRom(HalfMegabyte);
-        WriteTable(single, 0x40000, [(0, 0x1000)], unusedEntries: 3);
-        byte[] coversItself = RandomRom(HalfMegabyte);
-        WriteTable(coversItself, 0x40000, [(0, 0x1000), (0x40000, 0x4000C), (0x50000, 0x60000)], unusedEntries: 2);
-
-        Assert.Equal("entry 1 isn't a real entry: it doesn't add up", SubaruChecksumFinder.WhyNoTableAt(wrongFirst, 0x40000));
-        Assert.Equal("the 12 bytes before it look like an entry, but don't add up", SubaruChecksumFinder.WhyNoTableAt(wrongFirst, 0x4000C));
-        Assert.Equal("the 12 bytes after its 2 entries look like an entry, but don't add up", SubaruChecksumFinder.WhyNoTableAt(wrongLast, 0x40000));
-        Assert.Equal("fewer than 2 real entries at its start, and not 4 unused ones straight after its one real entry", SubaruChecksumFinder.WhyNoTableAt(single, 0x40000));
-        Assert.Equal("one of its 5 entries covers the table's own bytes", SubaruChecksumFinder.WhyNoTableAt(coversItself, 0x40000));
-        Assert.Equal("the table isn't on a 4-byte step", SubaruChecksumFinder.WhyNoTableAt(single, 0x40002));
-    }
-
-    [Fact]
-    public void DescribeEntries_SaysWhatEachEntryIs_InWordsOnly()
-    {
-        byte[] bytes = RandomRom(HalfMegabyte);
-        WriteTable(bytes, 0x40000, [(0, 0x1000)], unusedEntries: 1);
-        WriteWord(bytes, 0x40018, 0x3000);
-        WriteWord(bytes, 0x4001C, 0x2000);
-
-        Assert.Equal(["entry 1 is real", "entry 2 is unused", "entry 3 starts after it ends"],
-            SubaruChecksumFinder.DescribeEntries(bytes, 0x40000, 3));
     }
 
     // ---- A found table used by a ROM being edited and saved ----

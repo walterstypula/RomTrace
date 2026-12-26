@@ -262,13 +262,11 @@ public sealed class RealRomTests(ITestOutputHelper output)
         if (found.Count != 1)
         {
             string addresses = string.Join(", ", found.Select(table => $"0x{table.SwitchAddress:X}"));
-            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but {found.Count} were found. {addresses}"
-                + WhyNotFoundAt(romRaiderTable, bytes);
+            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but {found.Count} were found. {addresses}";
         }
         if (found[0].SwitchAddress != romRaiderTable.SwitchAddress)
         {
-            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but one was found at 0x{found[0].SwitchAddress:X}."
-                + WhyNotFoundAt(romRaiderTable, bytes);
+            return $"its table is at 0x{romRaiderTable.SwitchAddress:X}, but one was found at 0x{found[0].SwitchAddress:X}.";
         }
 
         List<(uint Start, uint End)> theirs = RealEntries(bytes, romRaiderTable);
@@ -278,29 +276,6 @@ public sealed class RealRomTests(ITestOutputHelper output)
             return $"its table at 0x{romRaiderTable.SwitchAddress:X} has {theirs.Count} real entries, but the one found has {ours.Count}, or they differ.";
         }
         return null;
-    }
-
-    /// <summary>
-    /// Which of the search's rules refused RomRaider's table, then what each of its entries is
-    /// (and the ones just before and after it), on lines of their own. Words, offsets and counts
-    /// only, never the ROM's bytes.
-    /// </summary>
-    private static string WhyNotFoundAt(TableDefinition romRaiderTable, byte[] bytes)
-    {
-        int entries = romRaiderTable.SwitchSize / SubaruChecksum.EntrySize;
-        string why = SubaruChecksumFinder.WhyNoTableAt(bytes, romRaiderTable.SwitchAddress)
-            ?? "no rule refuses it there, so it was found but something else is different";
-        var lines = new List<string> { $"Why not at 0x{romRaiderTable.SwitchAddress:X} ({entries} entries in RomRaider's table): {why}." };
-        if (romRaiderTable.SwitchAddress >= SubaruChecksum.EntrySize)
-        {
-            lines.Add("  The 12 bytes before it: " + SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress - SubaruChecksum.EntrySize, 1).FirstOrDefault());
-        }
-        foreach (string entry in SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress, entries))
-        {
-            lines.Add("  " + entry);
-        }
-        lines.Add("  The 12 bytes after it: " + SubaruChecksumFinder.DescribeEntries(bytes, romRaiderTable.SwitchAddress + entries * SubaruChecksum.EntrySize, 1).FirstOrDefault());
-        return Environment.NewLine + string.Join(Environment.NewLine, lines);
     }
 
     // The ranges of the table's entries that cover something.

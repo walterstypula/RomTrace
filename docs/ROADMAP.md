@@ -1402,7 +1402,7 @@ every candidate (the caller decides what 0, 1 or more mean):
    after it look like an entry (start < end, inside the ROM, 4-aligned or not) but aren't right:
    it's most likely part of a table whose checksums are wrong. And refused if the 12 bytes just
    after it are right in any shape (`SubaruChecksum.IsRight`), as they may be the rest of the
-   table, cut short. Searching and `WhyNoTableAt` go through the same rule list, so they agree.
+   table, cut short.
 5. It's a `TableDefinition` like a definition's: `Kind = Switch`, name `"Checksum Fix (found in
    the ROM)"` (so `IsChecksum` is true), `SwitchAddress`, `SwitchSize` = entries x 12, no states.
 The ROM's length must be a multiple of 4, or nothing is found. No size limit (later ROMs are
@@ -1466,8 +1466,8 @@ found once, right address and size, also at a 4- but not 12-aligned offset and a
 end. Nothing found for: no table; one stored number off by one; a single real entry; the first
 entry unused (turned off); a range covering the table; end past the ROM or start > end (and no
 exception); a length not a multiple of 4; a right entry of another shape just after; a wrong
-entry, 4-aligned or not, just before or after. Two tables: two found. Find and `WhyNoTableAt`
-agree. An edit to the table's ranges: nothing fixed, and the message says why. A ROM dense with in-ROM
+entry, 4-aligned or not, just before or after. Two tables: two found. An edit to the
+table's ranges: nothing fixed, and the message says why. A ROM dense with in-ROM
 address pairs finishes within 5 s. `RomSession`/`SaveAs` tests with a made-up EcuFlash
 definition (`checksummodule` subarudbw, no Checksum Fix): found, the details and status say so,
 an edit then **Save as...** gives a file whose checksums are right and which differs from the

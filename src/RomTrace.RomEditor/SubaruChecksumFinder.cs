@@ -45,21 +45,6 @@ public static class SubaruChecksumFinder
     private const int EntrySize = SubaruChecksum.EntrySize;
 
     /// <summary>
-    /// The rules that can refuse a table at an offset, in the order they're tried.
-    /// </summary>
-    private enum Refusal
-    {
-        None,                  // nothing refuses it: it's a table
-        NotARealEntry,         // its first entry isn't a real entry
-        PartWayAlongARun,      // the 12 bytes before it are a right entry
-        TooFewRealEntries,     // not enough real entries at its start
-        WrongEntryBefore,      // the 12 bytes before it look like an entry but don't add up
-        RightEntryAfter,       // the 12 bytes after it add up, but aren't a real or unused entry
-        WrongEntryAfter,       // the 12 bytes after it look like an entry but don't add up
-        CoversItself,          // an entry's range takes in the table's own bytes
-    }
-
-    /// <summary>
     /// Every run of entries in the ROM that could be its checksum table, in the order they're
     /// in the ROM. None if the ROM's length isn't a whole number of 32-bit words.
     /// </summary>
@@ -74,7 +59,7 @@ public static class SubaruChecksumFinder
         uint[] totals = RunningTotals(bytes);
         for (int offset = 0; offset + EntrySize <= bytes.Length; offset += 4)
         {
-            if (RefusalAt(bytes, totals, offset, out int entries) == Refusal.None)
+            if (IsTableAt(bytes, totals, offset, out int entries))
             {
                 tables.Add(MakeTable(offset, entries));
             }
@@ -83,45 +68,23 @@ public static class SubaruChecksumFinder
     }
 
     /// <summary>
-    /// The first rule that refuses a table at <paramref name="offset"/>, or
-    /// <see cref="Refusal.None"/> if there's one there. Searching and saying why nothing was
-    /// found both use this, so they can never disagree.
+    /// Whether a run that could be a checksum table starts at <paramref name="offset"/>.
     /// </summary>
-    /// <param name="entries">how many entries the run has, once that's known, or 0</param>
-    private static Refusal RefusalAt(byte[] bytes, uint[] totals, int offset, out int entries)
+    /// <param name="entries">how many entries the run has, when it's a table</param>
+    private static bool IsTableAt(byte[] bytes, uint[] totals, int offset, out int entries)
     {
         entries = 0;
-        if (!IsRealEntry(bytes, totals, offset))
+        if (!IsRealEntry(bytes, totals, offset) || FollowsARightEntry(bytes, offset))
         {
-            return Refusal.NotARealEntry;
-        }
-        if (FollowsARightEntry(bytes, offset))
-        {
-            return Refusal.PartWayAlongARun;
+            return false;
         }
 
         entries = EntriesInRun(bytes, totals, offset);
-        if (entries == 0)
-        {
-            return Refusal.TooFewRealEntries;
-        }
-        if (FollowsAWrongEntry(bytes, offset))
-        {
-            return Refusal.WrongEntryBefore;
-        }
-        if (IsFollowedByARightEntry(bytes, offset, entries))
-        {
-            return Refusal.RightEntryAfter;
-        }
-        if (IsFollowedByAWrongEntry(bytes, offset, entries))
-        {
-            return Refusal.WrongEntryAfter;
-        }
-        if (CoversItself(bytes, offset, entries))
-        {
-            return Refusal.CoversItself;
-        }
-        return Refusal.None;
+        return entries > 0
+            && !FollowsAWrongEntry(bytes, offset)
+            && !IsFollowedByARightEntry(bytes, offset, entries)
+            && !IsFollowedByAWrongEntry(bytes, offset, entries)
+            && !CoversItself(bytes, offset, entries);
     }
 
     /// <summary>
@@ -295,114 +258,6 @@ public static class SubaruChecksumFinder
             }
         }
         return false;
-    }
-
-    /// <summary>
-    /// Why there's no table found at <paramref name="offset"/>: the first of the rules above
-    /// that refuses it, or null if one would be found there. It names offsets, counts and entry
-    /// numbers (from 1), never the ROM's bytes, so it can be shown to others. For finding out
-    /// why a table known to be there wasn't found.
-    /// </summary>
-    internal static string? WhyNoTableAt(byte[] bytes, int offset)
-    {
-        if (bytes.Length % 4 != 0)
-        {
-            return "the ROM's length isn't a whole number of 32-bit words";
-        }
-        // In long, so an offset near the largest int can't wrap round and look inside the ROM.
-        if (offset < 0 || (long)offset + EntrySize > bytes.Length)
-        {
-            return "the table isn't inside the ROM";
-        }
-        if (offset % 4 != 0)
-        {
-            return "the table isn't on a 4-byte step";
-        }
-
-        uint[] totals = RunningTotals(bytes);
-        Refusal refusal = RefusalAt(bytes, totals, offset, out int entries);
-        switch (refusal)
-        {
-            case Refusal.None:
-                return null;
-            case Refusal.NotARealEntry:
-                return $"entry 1 isn't a real entry: it {DescribeEntry(bytes, totals, offset)}";
-            case Refusal.PartWayAlongARun:
-                return "the 12 bytes before it are a right entry, so it's part way along a run, not its start";
-            case Refusal.TooFewRealEntries:
-                return $"fewer than {LeastRealEntries} real entries at its start, and not {LeastUnusedAfterOneReal} unused ones straight after its one real entry";
-            case Refusal.WrongEntryBefore:
-                return "the 12 bytes before it look like an entry, but don't add up";
-            case Refusal.RightEntryAfter:
-                return $"the 12 bytes after its {entries} entries add up, but aren't a real or unused entry, so the table may go on";
-            case Refusal.WrongEntryAfter:
-                return $"the 12 bytes after its {entries} entries look like an entry, but don't add up";
-            case Refusal.CoversItself:
-                return $"one of its {entries} entries covers the table's own bytes";
-            default:
-                throw new InvalidOperationException($"No words for the rule {refusal}.");
-        }
-    }
-
-    /// <summary>
-    /// What each of the <paramref name="count"/> entries from <paramref name="offset"/> is, like
-    /// "entry 3 doesn't add up", in words only. For finding out why a table wasn't found.
-    /// </summary>
-    internal static List<string> DescribeEntries(byte[] bytes, int offset, int count)
-    {
-        var lines = new List<string>();
-        if (bytes.Length % 4 != 0)
-        {
-            return lines;
-        }
-
-        uint[] totals = RunningTotals(bytes);
-        for (int i = 0; i < count; i++)
-        {
-            // In long, so a large offset can't wrap round and look inside the ROM.
-            long entry = offset + (long)i * EntrySize;
-            if (entry < 0 || entry + EntrySize > bytes.Length)
-            {
-                lines.Add($"entry {i + 1} isn't inside the ROM");
-                break;
-            }
-            lines.Add($"entry {i + 1} {DescribeEntry(bytes, totals, (int)entry)}");
-        }
-        return lines;
-    }
-
-    // What one entry is, as the end of a sentence.
-    private static string DescribeEntry(byte[] bytes, uint[] totals, int offset)
-    {
-        if (IsRealEntry(bytes, totals, offset))
-        {
-            return "is real";
-        }
-        if (IsUnusedEntry(bytes, offset))
-        {
-            return "is unused";
-        }
-
-        uint start = SubaruChecksum.ReadWord(bytes, offset);
-        uint end = SubaruChecksum.ReadWord(bytes, offset + 4);
-        bool right = SubaruChecksum.IsRight(bytes, offset);
-        if (start == end)
-        {
-            return right ? "covers nothing and is right, but isn't 0, 0" : "covers nothing and isn't right";
-        }
-        if (start > end)
-        {
-            return "starts after it ends";
-        }
-        if (!SubaruChecksum.IsInside(bytes, start, end))
-        {
-            return "covers a range that isn't inside the ROM";
-        }
-        if (start % 4 != 0)
-        {
-            return right ? "is right, but its range doesn't start on a 4-byte step" : "doesn't start on a 4-byte step and isn't right";
-        }
-        return "doesn't add up";
     }
 
     private static TableDefinition MakeTable(int offset, int entries) => new()
