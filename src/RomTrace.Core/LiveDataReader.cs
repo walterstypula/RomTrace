@@ -12,10 +12,8 @@ namespace RomTrace.Core;
 ///
 /// 1. <see cref="RunAsync"/> starts the read loop on a background thread with Task.Run,
 ///    so nothing else sits waiting on the (slow) ECU.
-/// 2. Each finished row goes to <see cref="IProgress{T}.Report"/>, and the caller's
-///    IProgress decides which thread handles each row: it can handle it straight away on the
-///    reader's thread, or a desktop UI could pass a Progress&lt;LogRow&gt;, which runs its
-///    callback on the UI thread.
+/// 2. Each finished row is handed to the caller's onRow, straight away on the reader's
+///    thread, so the rows always arrive in order.
 /// 3. To stop, the caller cancels the CancellationToken. The loop checks it before each
 ///    read and finishes cleanly.
 ///
@@ -51,6 +49,7 @@ public static class LiveDataReader
     /// Use fast polling: one request, then the ECU keeps answering by itself, which is several
     /// times faster. With more addresses than fit in one request, it reads the normal way anyway.
     /// </param>
+    /// <param name="onRow">Called with each row, on the reader's thread: the next read waits until it returns.</param>
     /// <param name="logger">Where bad answers from the ECU are noted. Without one, they aren't.</param>
     /// <param name="work">
     /// Other work that needs the ECU, given a turn between rows. Null for none. It gets no turns
@@ -61,14 +60,14 @@ public static class LiveDataReader
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
         bool fastPolling,
-        IProgress<LogRow> progress,
+        Action<LogRow> onRow,
         CancellationToken cancellationToken,
         ILogger? logger = null,
         IEcuWork? work = null,
         TimeProvider? clock = null)
     {
         ILogger loggerOrNothing = logger ?? NullLogger.Instance;
-        return Task.Run(() => Run(ecu, parameters, fastPolling, progress, cancellationToken, loggerOrNothing, work, clock ?? TimeProvider.System));
+        return Task.Run(() => Run(ecu, parameters, fastPolling, onRow, cancellationToken, loggerOrNothing, work, clock ?? TimeProvider.System));
     }
 
     // Everything in here runs on a background thread, so it only reads and reports. Nothing in
@@ -77,7 +76,7 @@ public static class LiveDataReader
         IEcuConnection? ecu,
         IReadOnlyList<ILogParameter> parameters,
         bool fastPolling,
-        IProgress<LogRow> progress,
+        Action<LogRow> onRow,
         CancellationToken cancellationToken,
         ILogger logger,
         IEcuWork? work,
@@ -149,7 +148,7 @@ public static class LiveDataReader
                     break; // cancelled while waiting
                 }
 
-                progress.Report(new LogRow(DateTime.Now, stopwatch.Elapsed, MakeValues(parameters, byteAtAddress)));
+                onRow(new LogRow(DateTime.Now, stopwatch.Elapsed, MakeValues(parameters, byteAtAddress)));
 
                 // Not once it's been told to stop: whoever is waiting for that shouldn't wait for a turn too.
                 if (workTurns is not null && !cancellationToken.IsCancellationRequested)

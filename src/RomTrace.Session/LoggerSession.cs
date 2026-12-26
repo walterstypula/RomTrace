@@ -959,7 +959,7 @@ public sealed class LoggerSession : IDisposable
         _logger.LogInformation("Started reading {Count} parameters (fast polling {FastPolling})", parameters.Count, _readingWithFastPolling ? "on" : "off");
 
         ILogger readerLogger = _loggerFactory.CreateLogger(typeof(LiveDataReader));
-        _reader = LiveDataReader.RunAsync(_ecu, parameters, _readingWithFastPolling, new RowReporter(this), stopReading.Token, readerLogger, _ecuWork); // reads on the thread pool
+        _reader = LiveDataReader.RunAsync(_ecu, parameters, _readingWithFastPolling, ShowRow, stopReading.Token, readerLogger, _ecuWork); // reads on the thread pool
         _ = StopWhenTheReaderFailsAsync(_reader, stopReading);
         return loggingNote;
     }
@@ -2042,14 +2042,5 @@ public sealed class LoggerSession : IDisposable
     {
         public string? Name { get; } = name;
         public List<TableValue> Waiting { get; set; } = waiting;
-    }
-
-    /// <summary>
-    /// Hands each row straight to ShowRow on the reader's thread. (Progress&lt;T&gt; would post
-    /// it to the thread pool, and rows could arrive out of order.)
-    /// </summary>
-    private sealed class RowReporter(LoggerSession session) : IProgress<LogRow>
-    {
-        public void Report(LogRow value) => session.ShowRow(value);
     }
 }

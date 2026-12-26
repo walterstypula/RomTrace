@@ -70,7 +70,7 @@ public class ParameterTests
         // Byte 9, bit 3 is "Test Load" in the sample file. Nothing else is supported.
         byte[] initData = new byte[48];
         initData[9] = 0b0000_1000;
-        var ecu = new EcuInfo("000000", "0000000000", initData);
+        var ecu = new EcuInfo("0000000000", initData);
 
         List<Parameter> parameters = ParameterDatabase.Load(DefinitionsPath, ecu);
 

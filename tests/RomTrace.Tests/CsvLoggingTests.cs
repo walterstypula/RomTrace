@@ -75,7 +75,7 @@ public sealed class CsvLoggingTests : IDisposable
             triedPaths.Add(path);
             if (triedPaths.Count == 1)
             {
-                // The name was free when it was checked, and is taken now.
+                // Taken just before the file is made.
                 File.WriteAllText(path, "keep me");
             }
 
@@ -92,24 +92,19 @@ public sealed class CsvLoggingTests : IDisposable
     }
 
     [Fact]
-    public void Start_WhenEveryNameKeepsGettingTaken_GivesUp_AndLeavesTheFilesAlone()
+    public void Start_WhenEveryNameKeepsGettingTaken_GivesUp()
     {
-        var triedPaths = new List<string>();
+        int namesTried = 0;
         _logging.CreateLogFile = (path, parameters) =>
         {
-            triedPaths.Add(path);
-            File.WriteAllText(path, "keep me");
-            return CsvLogWriter.CreateNew(path, parameters);
+            namesTried++;
+            return null; // the name is taken
         };
 
         Assert.Throws<IOException>(() => _logging.Start(_logFolder, [TestSpeed]));
 
-        Assert.Equal(10, triedPaths.Count);
+        Assert.Equal(1000, namesTried);
         Assert.False(_logging.IsOpen);
-        foreach (string triedPath in triedPaths)
-        {
-            Assert.Equal("keep me", File.ReadAllText(triedPath));
-        }
     }
 
     [Fact]

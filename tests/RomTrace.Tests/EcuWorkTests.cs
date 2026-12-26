@@ -31,7 +31,7 @@ public class EcuWorkTests
             turn(ecu);
         };
         using var stop = new CancellationTokenSource();
-        var progress = new RowAction(() =>
+        void OnRow(LogRow row)
         {
             _events.Add("row");
             _clock.GoOn(timePerRow);
@@ -39,9 +39,9 @@ public class EcuWorkTests
             {
                 stop.Cancel();
             }
-        });
+        }
 
-        await LiveDataReader.RunAsync(_ecu, parameters ?? [TestSpeed], fastPolling, progress, stop.Token, work: _work, clock: _clock)
+        await LiveDataReader.RunAsync(_ecu, parameters ?? [TestSpeed], fastPolling, OnRow, stop.Token, work: _work, clock: _clock)
             .WaitAsync(LongWait);
     }
 
@@ -146,14 +146,6 @@ public class EcuWorkTests
 
         Assert.Equal(10, turns);
         Assert.Equal(8, _work.AnswersFailed);
-    }
-
-    /// <summary>
-    /// Runs the action for each row, on the reader's thread.
-    /// </summary>
-    private sealed class RowAction(Action onRow) : IProgress<LogRow>
-    {
-        public void Report(LogRow value) => onRow();
     }
 
     /// <summary>

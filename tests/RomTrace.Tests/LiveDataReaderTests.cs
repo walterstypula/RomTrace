@@ -17,7 +17,7 @@ public class LiveDataReaderTests
         var progress = new RowCollector();
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
 
-        await LiveDataReader.RunAsync(new SimulatedEcuConnection(), [TestSpeed, TestTempF], fastPolling: false, progress, stop.Token);
+        await LiveDataReader.RunAsync(new SimulatedEcuConnection(), [TestSpeed, TestTempF], fastPolling: false, progress.Add, stop.Token);
 
         Assert.True(progress.Rows.Count > 1);
         Assert.All(progress.Rows, row => Assert.Equal(2, row.Values.Length));
@@ -31,7 +31,7 @@ public class LiveDataReaderTests
         using var stop = new CancellationTokenSource();
         progress.OnRow = _ => stop.Cancel();
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed, TestTempF, TestTempC], fastPolling: false, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, [TestSpeed, TestTempF, TestTempC], fastPolling: false, progress.Add, stop.Token);
 
         Assert.Equal([0x104, 0x105, 0x102], ecu.LastAddresses); // 0x102 only once, though two parameters use it
         Assert.Equal([500, 194, 90], progress.Rows[0].Values);
@@ -43,7 +43,7 @@ public class LiveDataReaderTests
         var ecu = new FakeEcu(addresses => throw new TimeoutException());
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, new RowCollector(), CancellationToken.None));
+            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, new RowCollector().Add, CancellationToken.None));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class LiveDataReaderTests
         using var stop = new CancellationTokenSource();
         progress.OnRow = _ => stop.Cancel();
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress.Add, stop.Token);
 
         Assert.Single(progress.Rows);
     }
@@ -70,7 +70,7 @@ public class LiveDataReaderTests
         progress.OnRow = _ => stop.Cancel();
         var logs = new TestLoggerFactory();
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress, stop.Token, logs.CreateLogger("test"));
+        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: false, progress.Add, stop.Token, logs.CreateLogger("test"));
 
         TestLoggerFactory.Entry entry = Assert.Single(logs.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
@@ -86,7 +86,7 @@ public class LiveDataReaderTests
         using var stop = new CancellationTokenSource();
         progress.OnRow = _ => stop.Cancel();
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed, afr], fastPolling: false, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, [TestSpeed, afr], fastPolling: false, progress.Add, stop.Token);
 
         Assert.Equal([0x104, 0x105], ecu.LastAddresses); // the device value doesn't add anything to the ECU request
         Assert.Equal([500, 14.7], progress.Rows[0].Values);
@@ -107,7 +107,7 @@ public class LiveDataReaderTests
             }
         };
 
-        await LiveDataReader.RunAsync(null, [afr, noReading], fastPolling: false, progress, stop.Token);
+        await LiveDataReader.RunAsync(null, [afr, noReading], fastPolling: false, progress.Add, stop.Token);
 
         Assert.Equal(3, progress.Rows.Count);
         Assert.All(progress.Rows, row => Assert.Equal(14.7, row.Values[0]));
@@ -118,7 +118,7 @@ public class LiveDataReaderTests
     public async Task RunAsync_EcuParametersWithoutAnEcu_Throws()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            LiveDataReader.RunAsync(null, [TestSpeed], fastPolling: false, new RowCollector(), CancellationToken.None));
+            LiveDataReader.RunAsync(null, [TestSpeed], fastPolling: false, new RowCollector().Add, CancellationToken.None));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class LiveDataReaderTests
             }
         };
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, progress.Add, stop.Token);
 
         Assert.Equal(3, progress.Rows.Count);
         Assert.All(progress.Rows, row => Assert.Equal(500, row.Values[0]));
@@ -159,7 +159,7 @@ public class LiveDataReaderTests
             }
         };
 
-        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, progress.Add, stop.Token);
 
         Assert.Equal(2, progress.Rows.Count);
         Assert.Equal(2, ecu.FastPollStarts); // a fresh request after the bad answer
@@ -172,7 +172,7 @@ public class LiveDataReaderTests
         var ecu = new FakeEcu(addresses => throw new TimeoutException());
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, new RowCollector(), CancellationToken.None));
+            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, new RowCollector().Add, CancellationToken.None));
 
         Assert.Equal(ecu.FastPollStarts, ecu.FastPollStops); // every start was stopped again
     }
@@ -185,7 +185,7 @@ public class LiveDataReaderTests
         var ecu = new FakeEcu(addresses => [0x0F, 0xA0]) { StartFails = true };
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, new RowCollector(), CancellationToken.None));
+            LiveDataReader.RunAsync(ecu, [TestSpeed], fastPolling: true, new RowCollector().Add, CancellationToken.None));
 
         Assert.True(ecu.FastPollStarts > 0);
         Assert.Equal(ecu.FastPollStarts, ecu.FastPollStops);
@@ -206,7 +206,7 @@ public class LiveDataReaderTests
         using var stop = new CancellationTokenSource();
         progress.OnRow = _ => stop.Cancel();
 
-        await LiveDataReader.RunAsync(ecu, parameters, fastPolling: true, progress, stop.Token);
+        await LiveDataReader.RunAsync(ecu, parameters, fastPolling: true, progress.Add, stop.Token);
 
         Assert.Single(progress.Rows);
         Assert.Equal(0, ecu.FastPollStarts);
@@ -219,22 +219,22 @@ public class LiveDataReaderTests
         var progress = new RowCollector();
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
 
-        await LiveDataReader.RunAsync(new SimulatedEcuConnection(), [TestSpeed, TestTempF], fastPolling: true, progress, stop.Token);
+        await LiveDataReader.RunAsync(new SimulatedEcuConnection(), [TestSpeed, TestTempF], fastPolling: true, progress.Add, stop.Token);
 
         Assert.True(progress.Rows.Count > 1);
         Assert.All(progress.Rows, row => Assert.Equal(2, row.Values.Length));
     }
 
     /// <summary>
-    /// Collects rows right away on the reader's thread (unlike Progress, which posts them to another thread).
+    /// Collects rows right away on the reader's thread.
     /// </summary>
-    private sealed class RowCollector : IProgress<LogRow>
+    private sealed class RowCollector
     {
         public List<LogRow> Rows { get; } = [];
 
         public Action<LogRow>? OnRow { get; set; }
 
-        public void Report(LogRow value)
+        public void Add(LogRow value)
         {
             Rows.Add(value);
             OnRow?.Invoke(value);

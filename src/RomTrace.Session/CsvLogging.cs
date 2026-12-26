@@ -38,9 +38,9 @@ internal sealed class CsvLogging
     internal Func<string, IReadOnlyList<ILogParameter>, CsvLogWriter?> CreateLogFile { get; set; } =
         (path, parameters) => CsvLogWriter.CreateNew(path, parameters);
 
-    // How many times a free name can be taken by another program, just before the file is made,
-    // before giving up. It only happens if something else is writing files with the same names.
-    private const int MaxNamesTakenMeanwhile = 10;
+    // How many names are tried before giving up. They only run out if something else keeps
+    // writing files with the same names.
+    private const int MostNamesTried = 1000;
 
     /// <summary>
     /// Whether a log file is open now.
@@ -141,31 +141,17 @@ internal sealed class CsvLogging
     private (CsvLogWriter File, string Path) CreateNewFile(string folder, IReadOnlyList<ILogParameter> parameters)
     {
         string stamp = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}";
-        int number = 1;
-        int namesTakenMeanwhile = 0;
-        while (true)
+        for (int number = 1; number <= MostNamesTried; number++)
         {
             string path = FilePath(folder, stamp, number);
-            number++;
-            if (File.Exists(path))
-            {
-                continue;
-            }
-
+            // Null when the name is taken: that file is left alone, and the next number is tried.
             CsvLogWriter? file = CreateLogFile(path, parameters);
             if (file is not null)
             {
                 return (file, path);
             }
-
-            // Another program made a file with this name after the check above. It's left alone,
-            // and the next number is tried.
-            namesTakenMeanwhile++;
-            if (namesTakenMeanwhile == MaxNamesTakenMeanwhile)
-            {
-                throw new IOException($"Couldn't start a new log file in {folder}: another program keeps making files with the same names.");
-            }
         }
+        throw new IOException($"Couldn't start a new log file in {folder}: another program keeps making files with the same names.");
     }
 
     // The first file in a second has no number; the ones after it get "-2", "-3" and so on.

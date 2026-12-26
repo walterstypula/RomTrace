@@ -1605,8 +1605,7 @@ public sealed class LoggerSessionTests : IDisposable
 
         public EcuInfo ReadEcuInfo()
         {
-            EcuInfo simulated = _simulator.ReadEcuInfo();
-            return new EcuInfo(simulated.SsmId, romId, simulated.InitData);
+            return new EcuInfo(romId, _simulator.ReadEcuInfo().InitData);
         }
 
         public byte[] ReadAddresses(IReadOnlyList<int> addresses)
