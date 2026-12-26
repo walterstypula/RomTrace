@@ -110,7 +110,7 @@ public sealed class LogToolsTests : IDisposable
     public void AnalyzeLog_FindsTheSameEventsAsTheAnalyzePage()
     {
         _folders.WriteLog();
-        LoggedRun run = new LogFolder(() => _folders.Logs).Read("pull.csv", known: []);
+        LogRows run = new LogFolder(() => _folders.Logs).Read("pull.csv", known: []);
         LogAnalysisMessage page = LogAnalyzer.Analyze(run, new KnockSettings());
 
         JsonElement answer = _agent.Ask("analyze_log", new { log = "pull.csv" });

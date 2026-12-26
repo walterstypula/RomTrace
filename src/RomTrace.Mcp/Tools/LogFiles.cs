@@ -2,6 +2,7 @@ using RomTrace.AgentRom;
 using RomTrace.Core;
 using RomTrace.Replay;
 using RomTrace.Settings;
+using RomTrace.Trace;
 
 namespace RomTrace.Mcp.Tools;
 
@@ -39,7 +40,7 @@ internal sealed class LogFiles
     }
 
     /// <param name="known">every value that can be logged, to tell which parameter each column is; empty if that isn't needed</param>
-    public LoggedRun Read(string name, AppSettings settings, IReadOnlyList<LoggableValue> known)
+    public LogRows Read(string name, AppSettings settings, IReadOnlyList<LoggableValue> known)
     {
         // Only a name the folder's own list has, so nothing else on the computer can be reached
         // through one.

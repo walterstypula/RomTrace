@@ -15,12 +15,12 @@ public sealed class Replayer
     public const double SlowestSpeed = 0.5;
     public const double FastestSpeed = 8;
 
-    public Replayer(LoggedRun run)
+    public Replayer(LogRows run)
     {
         Run = run;
     }
 
-    public LoggedRun Run { get; }
+    public LogRows Run { get; }
 
     /// <summary>
     /// How far into the log it is.

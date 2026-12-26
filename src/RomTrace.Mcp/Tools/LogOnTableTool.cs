@@ -71,7 +71,7 @@ public sealed class LogOnTableTool
 
         AppSettings settings = _settingsFile.Read();
         IReadOnlyList<LoggableValue> known = ReadKnownValues(settings);
-        LoggedRun run = _logs.Read(logName, settings, known);
+        LogRows run = _logs.Read(logName, settings, known);
         LogAnalysisMessage analysis = LogAnalyzer.Analyze(run, settings.Knock);
         List<int> rows = LogParts.RowsBetween(analysis, fromMs, toMs);
         List<AnalysisColumn> columns = wanted is null ? [] : LogParts.ColumnsNamed(analysis, wanted, MostColumns);
@@ -171,7 +171,7 @@ public sealed class LogOnTableTool
         return match;
     }
 
-    private static void AddCells(JsonObject answer, TableShape shape, LoggedRun run, LogAnalysisMessage analysis, List<int> rows,
+    private static void AddCells(JsonObject answer, TableShape shape, LogRows run, LogAnalysisMessage analysis, List<int> rows,
         List<AnalysisColumn> columns, KnockSettings knockSettings, int from)
     {
         // The worst knock is the lowest value of the first column that falls on knock.
@@ -194,7 +194,7 @@ public sealed class LogOnTableTool
     }
 
     // Puts the rows in this time in their cells, and gives how many knocks there were in it.
-    private static int PlaceRows(CellsUsed cells, LoggedRun run, List<int> rows, List<AnalysisColumn> columns, AnalysisColumn? knockColumn,
+    private static int PlaceRows(CellsUsed cells, LogRows run, List<int> rows, List<AnalysisColumn> columns, AnalysisColumn? knockColumn,
         KnockSettings knockSettings)
     {
         var inThisTime = new HashSet<int>(rows);

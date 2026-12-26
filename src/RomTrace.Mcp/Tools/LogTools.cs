@@ -4,6 +4,7 @@ using RomTrace.AgentRom;
 using RomTrace.Mcp.Protocol;
 using RomTrace.Replay;
 using RomTrace.Settings;
+using RomTrace.Trace;
 
 namespace RomTrace.Mcp.Tools;
 
@@ -170,7 +171,7 @@ public sealed class LogTools
 
     private LogAnalysisMessage Analyze(string name, AppSettings settings)
     {
-        LoggedRun run = _logs.Read(name, settings, known: []);
+        LogRows run = _logs.Read(name, settings, known: []);
         return LogAnalyzer.Analyze(run, settings.Knock);
     }
 

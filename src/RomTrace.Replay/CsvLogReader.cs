@@ -24,7 +24,7 @@ public static class CsvLogReader
     /// <param name="file">the file's name, for messages</param>
     /// <param name="known">every value that can be logged, whatever the ECU, to tell which parameter each column is</param>
     /// <param name="keepTexts">false to keep only the numbers, for a caller that never shows the text, to use less memory</param>
-    public static LoggedRun Read(string file, TextReader reader, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
+    public static LogRows Read(string file, TextReader reader, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
     {
         string header = reader.ReadLine() ?? throw new InvalidDataException($"{file} is empty.");
         List<string> headings = SplitLine(header);
@@ -76,7 +76,7 @@ public static class CsvLogReader
                 "A log from an older RomTrace that wrote numbers like 1,234 has rows like that.");
         }
 
-        return new LoggedRun(file, times, rows);
+        return new LogRows(file, times, rows);
     }
 
     /// <summary>

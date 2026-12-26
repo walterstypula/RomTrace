@@ -29,7 +29,7 @@ public sealed class ReplaySession : IDisposable
     private readonly ILogger _logger;
 
     private IReadOnlyList<LogFolderEntry> _logFiles = [];
-    private List<LoggedRun> _open = [];
+    private List<LogRows> _open = [];
     private Replayer? _replayer;            // null when no log is open
     private string _status = "Pick logs to replay.";
     private CancellationTokenSource? _stopTicking;
@@ -189,7 +189,7 @@ public sealed class ReplaySession : IDisposable
 
         _logFolder.CheckSizeOf(files);
 
-        var runs = new List<LoggedRun>();
+        var runs = new List<LogRows>();
         foreach (string file in files)
         {
             runs.Add(_logFolder.Read(file, known));
@@ -211,12 +211,7 @@ public sealed class ReplaySession : IDisposable
         }
         _logger.LogInformation("Replaying {Files}", string.Join(", ", files));
 
-        var logs = new List<LogRows>();
-        foreach (LoggedRun run in runs)
-        {
-            logs.Add(new LogRows(run.File, run.Times, run.Rows));
-        }
-        Tell(LogsChanged, logs);
+        Tell(LogsChanged, runs);
         ShowCurrentRow();
         StartTicking();
         ListLogFiles(); // a log may have been written meanwhile
@@ -227,7 +222,7 @@ public sealed class ReplaySession : IDisposable
     private void Analyze(string file)
     {
         _logFolder.CheckSizeOf([file]);
-        LoggedRun run = _logFolder.Read(file, known: [], keepTexts: false);
+        LogRows run = _logFolder.Read(file, known: [], keepTexts: false);
         Post(LogAnalyzer.Analyze(run, _knockSettings()));
         ListLogFiles(); // a log may have been written meanwhile
     }

@@ -290,7 +290,6 @@ list, never by file name.
 | `Replayer.cs`               | Plays a log: play, pause, speed and seek, with no clock of its own.  |
 | `LogAnalyzer.cs`            | Finds the pulls, knocks and boost spikes in a whole log.             |
 | `LogColumnRoles.cs`         | Works out which column of a log is engine speed, boost and so on.    |
-| `LoggedRun.cs`              | One log, read: each row's time and values.                           |
 
 ## Where to look in RomTrace.Mcp
 

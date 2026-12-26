@@ -17,7 +17,7 @@ public sealed class CsvLogReaderTests
         new("E21", "Made Up Boost", "psi"),
     ];
 
-    private static LoggedRun Read(string text)
+    private static LogRows Read(string text)
     {
         return CsvLogReader.Read("test.csv", new StringReader(text), Known);
     }
@@ -25,7 +25,7 @@ public sealed class CsvLogReaderTests
     [Fact]
     public void Read_GivesEachRowItsTime_AndEachValueItsParameter()
     {
-        LoggedRun run = Read(
+        LogRows run = Read(
             "Time,Elapsed (ms),Engine Speed (rpm),Engine Load (g/rev),Wideband AFR (AFR)\n" +
             "2026-10-29 10:15:00.000,0,2450,1.20,14.7\n" +
             "2026-10-29 10:15:00.100,100,2500,,14.5\n");
@@ -46,7 +46,7 @@ public sealed class CsvLogReaderTests
     // Reads a log with one column of this heading, and returns its only value.
     private static LiveValue ReadColumn(string heading)
     {
-        LoggedRun run = Read($"Time,Elapsed (ms),{heading}\n2026-10-29 10:15:00.000,0,1\n");
+        LogRows run = Read($"Time,Elapsed (ms),{heading}\n2026-10-29 10:15:00.000,0,1\n");
         return Assert.Single(Assert.Single(run.Rows));
     }
 
@@ -77,7 +77,7 @@ public sealed class CsvLogReaderTests
     [Fact]
     public void Read_AHeadingInQuotes_CanHaveACommaInIt()
     {
-        LoggedRun run = Read("Time,Elapsed (ms),\"Boost, Target (psi)\"\n2026-10-29 10:15:00.000,0,12\n");
+        LogRows run = Read("Time,Elapsed (ms),\"Boost, Target (psi)\"\n2026-10-29 10:15:00.000,0,12\n");
 
         Assert.Equal("Boost, Target", run.Rows[0][0].Name);
         Assert.Equal("psi", run.Rows[0][0].Units);
@@ -86,7 +86,7 @@ public sealed class CsvLogReaderTests
     [Fact]
     public void Read_SkipsALineCutShort()
     {
-        LoggedRun run = Read("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.000,0,2450\n2026-10-29 10:1");
+        LogRows run = Read("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.000,0,2450\n2026-10-29 10:1");
 
         Assert.Single(run.Rows);
     }
@@ -94,7 +94,7 @@ public sealed class CsvLogReaderTests
     [Fact]
     public void Read_SkipsALineCutShortAfterItsTime()
     {
-        LoggedRun run = Read(
+        LogRows run = Read(
             "Time,Elapsed (ms),Engine Speed (rpm),Engine Load (g/rev)\n" +
             "2026-10-29 10:15:00.000,0,2450,1.20\n" +
             "2026-10-29 10:15:00.100,100,24");
@@ -105,7 +105,7 @@ public sealed class CsvLogReaderTests
     [Fact]
     public void Read_AValueInQuotes_CanHaveThousandsCommas()
     {
-        LoggedRun run = Read("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.000,0,\"2,450\"\n");
+        LogRows run = Read("Time,Elapsed (ms),Engine Speed (rpm)\n2026-10-29 10:15:00.000,0,\"2,450\"\n");
 
         Assert.Equal(2450, run.Rows[0][0].Number);
     }
@@ -114,7 +114,7 @@ public sealed class CsvLogReaderTests
     public void Read_SkipsALineWithTooManyFields()
     {
         // An old log wrote "2,450" without quotes, which would push every value along a column.
-        LoggedRun run = Read(
+        LogRows run = Read(
             "Time,Elapsed (ms),Engine Speed (rpm),Engine Load (g/rev)\n" +
             "2026-10-29 10:15:00.000,0,2,450,1.20\n" +
             "2026-10-29 10:15:00.100,100,2500,1.25\n");
@@ -136,7 +136,7 @@ public sealed class CsvLogReaderTests
     public void Read_SkipsALastLineCutOffInsideItsLastValue()
     {
         // The power went after "13" of "1350": every field is there, but the value isn't whole.
-        LoggedRun run = Read(
+        LogRows run = Read(
             "Time,Elapsed (ms),Engine Speed (rpm)\r\n" +
             "2026-10-29 10:15:00.000,0,2450\r\n" +
             "2026-10-29 10:15:00.100,100,13");

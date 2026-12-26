@@ -1,4 +1,5 @@
 using RomTrace.Core;
+using RomTrace.Trace;
 
 namespace RomTrace.Replay;
 
@@ -72,7 +73,7 @@ public sealed class LogFolder(Func<string> folder, bool leaveOutLinks = false)
     /// <param name="file">the log's name in the folder</param>
     /// <param name="known">every value that can be logged, to tell which parameter each column is; empty if that isn't needed</param>
     /// <param name="keepTexts">false to keep only the numbers, for a caller that never shows the text, to use less memory</param>
-    public LoggedRun Read(string file, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
+    public LogRows Read(string file, IReadOnlyList<LoggableValue> known, bool keepTexts = true)
     {
         // The log being written now can be read too, so the file is shared with the writer.
         using var stream = new FileStream(PathOf(file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);

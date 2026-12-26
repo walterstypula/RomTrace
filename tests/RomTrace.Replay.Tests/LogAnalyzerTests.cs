@@ -13,7 +13,7 @@ public sealed class LogAnalyzerTests
     // One row: engine speed, throttle, boost and knock correction. Null is a missed reading.
     private sealed record Row(double? Rpm, double? Throttle = 100, double? Boost = 10, double? Knock = 0);
 
-    private static LoggedRun RunOf(IEnumerable<Row> rows, string[]? names = null, string[]? units = null)
+    private static LogRows RunOf(IEnumerable<Row> rows, string[]? names = null, string[]? units = null)
     {
         names ??= Names;
         units ??= Units;
@@ -30,7 +30,7 @@ public sealed class LogAnalyzerTests
             times.Add(TimeSpan.FromMilliseconds(values.Count * 100));
             values.Add(cells);
         }
-        return new LoggedRun("test.csv", times, values);
+        return new LogRows("test.csv", times, values);
     }
 
     // Engine speed climbing steadily over this many rows, flat out.
@@ -50,7 +50,7 @@ public sealed class LogAnalyzerTests
         return Enumerable.Repeat(new Row(2500, Throttle: 15, Boost: -8), rows).ToList();
     }
 
-    private static List<LogEvent> EventsOf(LoggedRun run, string kind)
+    private static List<LogEvent> EventsOf(LogRows run, string kind)
     {
         return LogAnalyzer.Analyze(run, new KnockSettings()).Events.Where(found => found.Kind == kind).ToList();
     }
@@ -339,7 +339,7 @@ public sealed class LogAnalyzerTests
     [Fact]
     public void AnEmptyLog_HasNothingInIt()
     {
-        LogAnalysisMessage analysis = LogAnalyzer.Analyze(new LoggedRun("empty.csv", [], []), new KnockSettings());
+        LogAnalysisMessage analysis = LogAnalyzer.Analyze(new LogRows("empty.csv", [], []), new KnockSettings());
 
         Assert.Empty(analysis.Columns);
         Assert.Empty(analysis.Events);

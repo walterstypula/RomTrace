@@ -37,7 +37,7 @@ public static class LogAnalyzer
     private static readonly TimeSpan SettleFrom = TimeSpan.FromSeconds(0.5);
     private static readonly TimeSpan SettleTo = TimeSpan.FromSeconds(1.5);
 
-    public static LogAnalysisMessage Analyze(LoggedRun run, KnockSettings knockSettings)
+    public static LogAnalysisMessage Analyze(LogRows run, KnockSettings knockSettings)
     {
         List<AnalysisColumn> columns = ColumnsOf(run, knockSettings);
         AnalysisColumn? rpm = ColumnWithRole(columns, "rpm");
@@ -73,7 +73,7 @@ public static class LogAnalyzer
     // The rows from First to Last, counting both.
     private readonly record struct RowRange(int First, int Last);
 
-    private static List<AnalysisColumn> ColumnsOf(LoggedRun run, KnockSettings knockSettings)
+    private static List<AnalysisColumn> ColumnsOf(LogRows run, KnockSettings knockSettings)
     {
         var columns = new List<AnalysisColumn>();
         if (run.Rows.Count == 0)
@@ -101,7 +101,7 @@ public static class LogAnalyzer
     }
 
     // Without a throttle column, any good climb in engine speed counts.
-    private static List<RowRange> FindPulls(LoggedRun run, AnalysisColumn rpm, AnalysisColumn? throttle)
+    private static List<RowRange> FindPulls(LogRows run, AnalysisColumn rpm, AnalysisColumn? throttle)
     {
         var pulls = new List<RowRange>();
         int? first = null;  // where the pull being followed began, or null when there's none
@@ -149,7 +149,7 @@ public static class LogAnalyzer
 
     // Keeps only the climb itself: from where the speed starts rising, up to its peak. Time spent
     // running flat before it, or held at the limiter after, isn't part of the pull.
-    private static void KeepIfAPull(LoggedRun run, AnalysisColumn rpm, int first, int peakRow, List<RowRange> pulls)
+    private static void KeepIfAPull(LogRows run, AnalysisColumn rpm, int first, int peakRow, List<RowRange> pulls)
     {
         var climb = new RowRange(WhereTheClimbBegins(rpm, first, peakRow), peakRow);
         double rise = Highest(rpm, climb) - Lowest(rpm, climb);
@@ -179,7 +179,7 @@ public static class LogAnalyzer
         return begins;
     }
 
-    private static LogEvent PullEvent(LoggedRun run, RowRange pull, int number, AnalysisColumn rpm, AnalysisColumn? boost)
+    private static LogEvent PullEvent(LogRows run, RowRange pull, int number, AnalysisColumn rpm, AnalysisColumn? boost)
     {
         string detail = $"{Whole(Lowest(rpm, pull))} to {Whole(Highest(rpm, pull))} rpm";
         if (boost is not null && ValuesIn(boost, pull).Any())
@@ -189,7 +189,7 @@ public static class LogAnalyzer
         return new LogEvent("pull", $"Pull {number}", MsAt(run, pull.First), MsAt(run, pull.Last), detail);
     }
 
-    private static LogEvent? BoostSpikeIn(LoggedRun run, RowRange pull, AnalysisColumn rpm, AnalysisColumn boost)
+    private static LogEvent? BoostSpikeIn(LogRows run, RowRange pull, AnalysisColumn rpm, AnalysisColumn boost)
     {
         double? spikeSize = SpikeSizeFor(boost.Units);
         int? highestRow = HighestRow(boost, pull);
@@ -256,7 +256,7 @@ public static class LogAnalyzer
         };
     }
 
-    private static List<RowRange> FindKnocks(LoggedRun run, KnockSettings knockSettings)
+    private static List<RowRange> FindKnocks(LogRows run, KnockSettings knockSettings)
     {
         var knocks = new List<RowRange>();
         var watcher = new KnockWatcher();
@@ -280,7 +280,7 @@ public static class LogAnalyzer
         return knocks;
     }
 
-    private static LogEvent KnockEvent(LoggedRun run, RowRange knockRows, AnalysisColumn? knockColumn, AnalysisColumn? rpm, AnalysisColumn? boost)
+    private static LogEvent KnockEvent(LogRows run, RowRange knockRows, AnalysisColumn? knockColumn, AnalysisColumn? rpm, AnalysisColumn? boost)
     {
         var conditions = new List<string>();
         if (rpm?.Values[knockRows.First] is double speed)
@@ -329,7 +329,7 @@ public static class LogAnalyzer
         return false;
     }
 
-    private static double MsAt(LoggedRun run, int row) => run.Times[row].TotalMilliseconds;
+    private static double MsAt(LogRows run, int row) => run.Times[row].TotalMilliseconds;
 
     private static double Highest(AnalysisColumn column, RowRange rows) => ValuesIn(column, rows).DefaultIfEmpty(0).Max();
 

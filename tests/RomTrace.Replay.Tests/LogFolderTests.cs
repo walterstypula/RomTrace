@@ -1,3 +1,5 @@
+using RomTrace.Trace;
+
 namespace RomTrace.Replay.Tests;
 
 public sealed class LogFolderTests : IDisposable
@@ -51,7 +53,7 @@ public sealed class LogFolderTests : IDisposable
     {
         WriteLog(Path.Combine(_folder, "run.csv"));
 
-        LoggedRun run = _logs.Read("run.csv", known: []);
+        LogRows run = _logs.Read("run.csv", known: []);
 
         Assert.Equal("run.csv", run.File);
         Assert.Equal([1000d, 2000d], run.Rows.Select(row => row[0].Number!.Value));

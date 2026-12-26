@@ -5,7 +5,7 @@ namespace RomTrace.Replay.Tests;
 public sealed class ReplayerTests
 {
     // A made-up log: engine speed at 0, 1 and 2 seconds.
-    private static LoggedRun ThreeSeconds()
+    private static LogRows ThreeSeconds()
     {
         var times = new List<TimeSpan>();
         var rows = new List<IReadOnlyList<LiveValue>>();
@@ -15,7 +15,7 @@ public sealed class ReplayerTests
             times.Add(TimeSpan.FromSeconds(second));
             rows.Add([new LiveValue("P8", "Engine Speed", "rpm", $"{speed}", speed)]);
         }
-        return new LoggedRun("test.csv", times, rows);
+        return new LogRows("test.csv", times, rows);
     }
 
     private static double? SpeedNow(Replayer replayer)
@@ -83,7 +83,7 @@ public sealed class ReplayerTests
     [Fact]
     public void CurrentRow_OfAnEmptyLog_IsNull()
     {
-        var replayer = new Replayer(new LoggedRun("empty.csv", [], []));
+        var replayer = new Replayer(new LogRows("empty.csv", [], []));
 
         Assert.Null(replayer.CurrentRow());
     }

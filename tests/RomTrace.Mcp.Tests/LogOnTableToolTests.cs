@@ -100,10 +100,10 @@ public sealed class LogOnTableToolTests : IAsyncLifetime
     private async Task<List<string>> CellsOnThePageAsync(string log)
     {
         List<LoggableValue> known = ParameterDatabase.LoadLoggableValues(Path.Combine(_folders.LoggerDefinitions, "logger.json"));
-        LoggedRun run = new LogFolder(() => _folders.Logs).Read(log, known);
+        LogRows run = new LogFolder(() => _folders.Logs).Read(log, known);
         await _session.RunAsync(new RomCommand("rom.open", File: _rom));
         await _session.RunAsync(new RomCommand("rom.openTable", Table: Timing));
-        _session.UseReplayedLogs([new LogRows(run.File, run.Times, run.Rows)]);
+        _session.UseReplayedLogs([run]);
 
         IReadOnlyList<int> hits = _sent.OfType<RomTraceMessage>().Last().Hits;
         IReadOnlyList<KnockMark> marks = _sent.OfType<RomKnocksMessage>().Last().Marks;
