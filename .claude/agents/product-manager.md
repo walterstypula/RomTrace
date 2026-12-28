@@ -49,7 +49,7 @@ When you check a finished change (read it with `git diff` and `git status`):
    are hard to find, behaviour that differs from the rest of RomTrace.
 3. **Are the guides in `docs` right?** They should say what the user can now do, in plain words.
 4. **The roadmap.** When the brief says the user agrees it's done, move the entry to **Done**,
-   with the date.
+   with the date. Once that's committed, cut the entry as the top of the Done section says.
 
 Report what you found, your questions for the user, and what you changed in the roadmap.
 Keep it short and plain, with the most important points first. Leave out matters of taste
