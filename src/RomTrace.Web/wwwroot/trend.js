@@ -1,5 +1,7 @@
 // The line behind a tile's number, showing how the value has moved lately.
 
+import { svgElement } from "./dom.js";
+
 // How many of the latest values the line goes through.
 export const trendLength = 200;
 
@@ -10,15 +12,10 @@ const margin = 4;
 // to fill the tile. Stretching would make the line thicker in places, which "non-scaling-stroke"
 // stops.
 export function makeTrend() {
-  const trend = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  trend.setAttribute("class", "trend");
-  trend.setAttribute("viewBox", `0 0 ${trendLength - 1} 100`);
-  trend.setAttribute("preserveAspectRatio", "none");
-  trend.setAttribute("aria-hidden", "true");
-
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-  line.setAttribute("vector-effect", "non-scaling-stroke");
-  trend.append(line);
+  const trend = svgElement("svg", {
+    class: "trend", viewBox: `0 0 ${trendLength - 1} 100`, preserveAspectRatio: "none", "aria-hidden": "true",
+  });
+  trend.append(svgElement("polyline", { "vector-effect": "non-scaling-stroke" }));
   return trend;
 }
 

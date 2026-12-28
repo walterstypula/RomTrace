@@ -6,6 +6,7 @@
 // Every value in the grid has data-part ("cells", "x" or "y"), data-col and data-row, so the
 // code that picks and changes values can find it.
 
+import { makeElement } from "./dom.js";
 import { makeGraphCell } from "./romGraph.js";
 
 // Names one value of a table, to look it up in a Map or Set: "cells:4" is the fifth cell.
@@ -19,6 +20,13 @@ export function indexIn(table, part, col, row) {
   if (part === "cells") return row * table.sizeX + col;
   if (part === "x") return col;
   return row;
+}
+
+// One value of a table, as it's shown.
+export function valueAt(table, part, index) {
+  if (part === "x") return table.x.labels[index];
+  if (part === "y") return table.y.labels[index];
+  return table.cells[index];
 }
 
 // The grid of a table's values, with graphs above and to the left when showGraphs is on.
@@ -37,8 +45,7 @@ export function makeGrid(table, showGraphs) {
     marks.changedBy.set(valueKey(value.part, value.index), value.name);
   }
 
-  const grid = document.createElement("table");
-  grid.className = "rom-grid";
+  const grid = makeElement("table", "rom-grid");
   // Without a side axis there's no column for its name, so the grid is moved in by the same
   // amount: with no graph to the left, every table then starts the same distance from the left.
   if (!table.y) grid.classList.add("no-side-axis");
@@ -103,8 +110,7 @@ export function makeGrid(table, showGraphs) {
 // A switch is on or off (or one of a few states): one radio button for each. onPick is called
 // with the state the user picks, and gives true if the change was sent.
 export function makeSwitchStates(table, onPick) {
-  const list = document.createElement("div");
-  list.className = "switch-states";
+  const list = makeElement("div", "switch-states");
   for (const state of table.states) {
     const input = document.createElement("input");
     input.type = "radio";
@@ -124,18 +130,14 @@ export function makeSwitchStates(table, onPick) {
     list.append(label);
   }
   if (table.state === null) {
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.textContent = "Its bytes in this ROM match none of these.";
-    list.append(note);
+    list.append(makeElement("p", "muted", "Its bytes in this ROM match none of these."));
   }
   return list;
 }
 
 // An empty header cell, over the columns in front of the values.
 function blankHeadCell(colSpan) {
-  const blank = document.createElement("th");
-  blank.className = "axis-name";
+  const blank = makeElement("th", "axis-name");
   blank.colSpan = colSpan;
   return blank;
 }
@@ -143,8 +145,7 @@ function blankHeadCell(colSpan) {
 // An axis's name and units, as a header cell as long as the axis: across the top, or down
 // the side.
 function makeAxisName(axis, where, length) {
-  const cell = document.createElement("th");
-  cell.className = `axis-name ${where}`;
+  const cell = makeElement("th", `axis-name ${where}`);
   // The text is in a span of its own, so the stylesheet can place it apart from the cell:
   // kept in view on a wide table, or cut short down the side of a short one.
   const text = document.createElement("span");

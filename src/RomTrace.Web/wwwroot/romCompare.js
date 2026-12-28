@@ -14,7 +14,7 @@
 // null and the table's compareProblem says why.
 
 import { $ } from "./dom.js";
-import { makeGrid } from "./romGridDrawing.js";
+import { makeGrid, valueAt } from "./romGridDrawing.js";
 import { watchGraphs, stopWatchingGraphs } from "./romGraph.js";
 
 let compareFile = null;     // the ROM being compared with, or null when there's none
@@ -152,7 +152,7 @@ function drawOtherTable(table, compare) {
 function asTableMessage(table, compare) {
   const different = [];
   for (const value of compare.different) {
-    different.push({ part: value.part, index: value.index, theirs: openValue(table, value.part, value.index) });
+    different.push({ part: value.part, index: value.index, theirs: valueAt(table, value.part, value.index) });
   }
   return {
     sizeX: compare.sizeX,
@@ -166,13 +166,6 @@ function asTableMessage(table, compare) {
     // Where a value differs, the mouse over it shows "The open ROM has ...".
     compare: { file: "The open ROM", different },
   };
-}
-
-// One of the open table's values, as it's shown.
-function openValue(table, part, index) {
-  if (part === "x") return table.x.labels[index];
-  if (part === "y") return table.y.labels[index];
-  return table.cells[index];
 }
 
 // When the axes differ, a value copied to the same column and row no longer goes with the same

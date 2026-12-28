@@ -11,7 +11,7 @@
 // To RomTrace, each with romNumber: { type: "patch.look" } to read what's known about the ROM's ECU
 // again, { type: "patch.make", tables } and { type: "patch.takeOut" }.
 
-import { $ } from "./dom.js";
+import { $, fillList, makeElement, setText } from "./dom.js";
 import { send } from "./connection.js";
 import { saveAs } from "./rom.js";
 
@@ -168,13 +168,7 @@ function showResult(patch) {
   if (!hasPatch) return;
 
   setText($("patchChecksums"), patch.checksums);
-  const items = [];
-  for (const change of patch.changes) {
-    const item = document.createElement("li");
-    item.textContent = change;
-    items.push(item);
-  }
-  $("patchChanges").replaceChildren(...items);
+  fillList($("patchChanges"), patch.changes);
 }
 
 function showStatus(patch) {
@@ -214,11 +208,6 @@ function whyNotMake(patch) {
   return "";
 }
 
-// Only when it differs, or a screen reader could say it again each time the ROM changes.
-function setText(element, text) {
-  if (element.textContent !== text) element.textContent = text;
-}
-
 // ---- The list of tables ----
 
 // Made again only when the tables change, so the box the keyboard is on isn't swept away.
@@ -253,25 +242,18 @@ function makeRow(table) {
   box.onchange = () => tick(table, box.checked);
   boxes.push(box);
 
-  const name = document.createElement("span");
-  name.className = "patch-table-name";
-  name.textContent = table.name;
-  const bytes = document.createElement("span");
-  bytes.className = "muted";
-  bytes.textContent = `${table.bytes} bytes`;
+  const name = makeElement("span", "patch-table-name", table.name);
+  const bytes = makeElement("span", "muted", `${table.bytes} bytes`);
   const label = document.createElement("label");
   label.append(box, name, bytes);
 
-  const row = document.createElement("div");
-  row.className = "patch-table";
+  const row = makeElement("div", "patch-table");
   row.append(label);
 
   const about = describeRow(table);
   if (about !== "") {
-    const line = document.createElement("p");
+    const line = makeElement("p", table.problem === "" ? "muted" : "patch-table-problem", about);
     line.id = `patchTableAbout${number}`;
-    line.className = table.problem === "" ? "muted" : "patch-table-problem";
-    line.textContent = about;
     box.setAttribute("aria-describedby", line.id);
     row.append(line);
   }

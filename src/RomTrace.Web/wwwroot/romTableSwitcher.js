@@ -4,7 +4,7 @@
 // It shows the tables that were open when it opened. One closed on another page meanwhile opens
 // again when it's picked.
 
-import { $ } from "./dom.js";
+import { $, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { closePopup } from "./popups.js";
 import { openTablesNow } from "./romTabs.js";
@@ -80,10 +80,7 @@ function makeItem(table, number) {
   element.classList.toggle("modified", table.modified);
 
   if (table.name === frontTable) {
-    const note = document.createElement("span");
-    note.className = "muted";
-    note.textContent = " in front now";
-    element.append(note);
+    element.append(makeElement("span", "muted", " in front now"));
   }
 
   const item = { name: table.name, element };

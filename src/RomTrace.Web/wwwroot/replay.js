@@ -8,7 +8,7 @@
 // logs being replayed, the one playing first; empty when not replaying. While a log is
 // playing, this comes ten times a second, so the slider moves.
 
-import { $ } from "./dom.js";
+import { $, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { clearTrail } from "./romTrace.js";
 
@@ -77,10 +77,7 @@ function drawLogList() {
     items.push(logLabel(box, log));
   }
   if (items.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "muted";
-    empty.textContent = "No logs in the log folder yet.";
-    items.push(empty);
+    items.push(makeElement("p", "muted", "No logs in the log folder yet."));
   }
   $("replayLogs").replaceChildren(...items);
 }
@@ -89,12 +86,10 @@ function drawLogList() {
 // how big it is. The file name ("romtrace-20261029-101500.csv") says little, so it's only the
 // tooltip.
 export function logLabel(input, log) {
-  const label = document.createElement("label");
-  label.className = "log-item";
+  const label = makeElement("label", "log-item");
   label.title = log.name;
 
-  const when = document.createElement("span");
-  when.className = "log-when";
+  const when = makeElement("span", "log-when");
   const written = new Date(log.lastWrittenUtc);
   const dateParts = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
   // The year only for a log from another year, as most are from this one.
@@ -105,9 +100,7 @@ export function logLabel(input, log) {
   if (log.lengthMs !== null) details.push(clock(log.lengthMs));
   details.push(sizeText(log.bytes));
   if (log.tooBig) details.push("too big to open");
-  const about = document.createElement("span");
-  about.className = "log-about";
-  about.textContent = details.join(" · ");
+  const about = makeElement("span", "log-about", details.join(" · "));
 
   label.append(input, when, about);
   return label;

@@ -1,7 +1,7 @@
 // The Profile list, and the Save and Delete buttons next to it. A profile is a named set of
 // ticks, kept by RomTrace.
 
-import { $ } from "./dom.js";
+import { $, replaceOptions } from "./dom.js";
 import { send } from "./connection.js";
 
 let profiles = [];       // the saved profiles' names, from the last state
@@ -21,15 +21,7 @@ export function renderProfiles(state, idle) {
     wanted.push(new Option(name, name));
   }
 
-  // Only replace the options when they've changed, or the list would close while the user has it open.
-  const oldTexts = [];
-  for (const option of select.options) {
-    oldTexts.push(option.text);
-  }
-  const newTexts = wanted.map(option => option.text);
-  if (oldTexts.join("\n") !== newTexts.join("\n")) {
-    select.replaceChildren(...wanted);
-  }
+  replaceOptions(select, wanted);
 
   select.value = "";
   select.disabled = !idle;

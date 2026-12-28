@@ -1,7 +1,7 @@
 // The live values, as a table, tiles or gauges, with each value's lowest and highest. Only
 // rebuilt when what's shown changes; showRow fills in the values.
 
-import { $ } from "./dom.js";
+import { $, makeElement } from "./dom.js";
 import { makeGauge, showOnDial } from "./gauges.js";
 import { fitGrid } from "./fitGrid.js";
 import { makeTrend, drawTrend, trendLength } from "./trend.js";
@@ -70,10 +70,7 @@ function redraw() {
   liveCells = [];
 
   if (shown.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "empty";
-    empty.textContent = "Click Parameters and tick some to see their live values here.";
-    $("live").replaceChildren(empty);
+    $("live").replaceChildren(makeElement("p", "empty", "Click Parameters and tick some to see their live values here."));
   } else if (liveView === "tiles") {
     $("live").replaceChildren(makeTiles());
   } else if (liveView === "gauges") {
@@ -147,14 +144,11 @@ function makeTable() {
     const cells = makeCells(p);
     const name = document.createElement("td");
     name.textContent = p.name;
-    const value = document.createElement("td");
-    value.className = "value";
+    const value = makeElement("td", "value");
     value.append(cells.value, cells.unit);
-    const min = document.createElement("td");
-    min.className = "value minmax";
+    const min = makeElement("td", "value minmax");
     min.append(cells.lowest);
-    const max = document.createElement("td");
-    max.className = "value minmax";
+    const max = makeElement("td", "value minmax");
     max.append(cells.highest);
 
     const row = document.createElement("tr");
@@ -168,25 +162,19 @@ function makeTable() {
 }
 
 function makeTiles() {
-  const tiles = document.createElement("div");
-  tiles.className = "tiles";
+  const tiles = makeElement("div", "tiles");
   for (const p of shown) {
     const cells = makeCells(p);
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = p.name;
+    const name = makeElement("div", "name", p.name);
     name.title = p.name; // the whole name, when it's too long for the tile
-    const value = document.createElement("div");
-    value.className = "reading";
+    const value = makeElement("div", "reading");
     value.append(cells.value, cells.unit);
-    const minMax = document.createElement("div");
-    minMax.className = "minmax";
+    const minMax = makeElement("div", "minmax");
     minMax.append("min ", cells.lowest, " · max ", cells.highest);
     const trend = makeTrend();
     cells.trendLine = trend.querySelector("polyline");
 
-    const tile = document.createElement("div");
-    tile.className = "tile";
+    const tile = makeElement("div", "tile");
     tile.append(trend, name, value, minMax);
     tiles.append(tile);
   }
@@ -194,8 +182,7 @@ function makeTiles() {
 }
 
 function makeGauges() {
-  const gauges = document.createElement("div");
-  gauges.className = "gauges";
+  const gauges = makeElement("div", "gauges");
   for (const p of shown) {
     gauges.append(makeGauge(p, makeCells(p)));
   }
@@ -205,11 +192,8 @@ function makeGauges() {
 // The places for a parameter's value (empty until the first row comes), its units, and its
 // lowest and highest. Remembers them, for showValues to fill in.
 function makeCells(p) {
-  const value = document.createElement("span");
-  value.className = "number";
-  const unit = document.createElement("span");
-  unit.className = "unit";
-  unit.textContent = p.units;
+  const value = makeElement("span", "number");
+  const unit = makeElement("span", "unit", p.units);
   const cells = {
     value,
     unit,

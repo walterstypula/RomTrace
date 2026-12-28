@@ -1,6 +1,6 @@
 // Notices (problems found at startup, shown as banners) and errors (shown in a dialog).
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 
 let notices = [];                        // from the last state
 const dismissedNotices = new Set();      // the ones the user closed, so they stay closed
@@ -18,17 +18,13 @@ function makeNotice(text) {
   icon.setAttribute("aria-hidden", "true");
   const message = document.createElement("span");
   message.textContent = text;
-  const close = document.createElement("button");
-  close.textContent = "×";
-  close.title = "Dismiss";
-  close.setAttribute("aria-label", "Dismiss");
+  const close = makeButton("×", "Dismiss");
   close.onclick = () => {
     dismissedNotices.add(text);
     renderNotices(notices);
   };
 
-  const banner = document.createElement("div");
-  banner.className = "banner notice";
+  const banner = makeElement("div", "banner notice");
   banner.append(icon, message, close);
   return banner;
 }

@@ -20,7 +20,7 @@
 //   { type: "logAnalysis", ... }  a whole log for the Analyze page; see analyze.js.
 // To the server: { type: "connect", cable: "COM3" } and so on; see the send() calls.
 
-import { $ } from "./dom.js";
+import { $, replaceOptions } from "./dom.js";
 import { connect, send, quit } from "./connection.js";
 import { setUpViewButtons, setUpTabButtons } from "./choices.js";
 import { renderParameters, applyFilter, setUpParametersButton } from "./parameters.js";
@@ -196,23 +196,12 @@ function showConnectionChip(s) {
 function fillSelect(select, options, emptyText) {
   const current = select.value;
 
-  let wanted = [];
-  for (const text of options) {
-    wanted.push(new Option(text, text));
-  }
+  const wanted = options.map(text => new Option(text, text));
   if (wanted.length === 0) {
     wanted.push(new Option(emptyText ?? "", ""));
   }
 
-  // Only replace the options when they've changed, or the list would close while the user has it open.
-  const oldTexts = [];
-  for (const option of select.options) {
-    oldTexts.push(option.text);
-  }
-  const newTexts = wanted.map(option => option.text);
-  if (oldTexts.join("\n") !== newTexts.join("\n")) {
-    select.replaceChildren(...wanted);
-  }
+  replaceOptions(select, wanted);
 
   if (options.includes(current)) {
     select.value = current;

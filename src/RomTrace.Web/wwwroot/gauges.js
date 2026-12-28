@@ -1,6 +1,8 @@
 // Round dials for the live values, with a scale of ticks around them, and the lowest and highest
 // seen marked on them.
 
+import { makeElement, svgElement, svgText } from "./dom.js";
+
 // A dial is an arc of 270°, open at the bottom: from the bottom left, over the top, to the
 // bottom right. Its centre is at (60, 60) and its radius is 48, with room around it. Each end
 // is 45° below the centre, so 48 × cos 45° ≈ 33.94 to the side and the same distance down:
@@ -9,18 +11,14 @@
 const dialCentre = 60;
 const dialRadius = 48;
 const dialArc = "M 26.06 93.94 A 48 48 0 1 1 93.94 93.94";
-const svgNamespace = "http://www.w3.org/2000/svg";
 
 // One gauge, for parameter p. cells are the places for its value, units, lowest and highest;
 // the parts of the dial that change are added to them, as cells.dial, for showOnDial.
 export function makeGauge(p, cells) {
-  const name = document.createElement("div");
-  name.className = "name";
-  name.textContent = p.name;
+  const name = makeElement("div", "name", p.name);
   name.title = p.name; // the whole name, when it's too long for the gauge
 
-  const dial = document.createElement("div");
-  dial.className = "dial";
+  const dial = makeElement("div", "dial");
   dial.innerHTML =
     // The box starts above and to the left of the arc, to leave room for the numbers around it.
     '<svg viewBox="-16 -12 152 116" aria-hidden="true">' +
@@ -30,24 +28,20 @@ export function makeGauge(p, cells) {
     '<line class="mark lowest" hidden/>' +
     '<line class="mark highest" hidden/>' +
     "</svg>";
-  const reading = document.createElement("div");
-  reading.className = "reading";
+  const reading = makeElement("div", "reading");
   reading.append(cells.value, cells.unit);
   dial.append(reading);
 
   // The numbers at each end of the arc.
   const start = document.createElement("span");
   const end = document.createElement("span");
-  const scale = document.createElement("div");
-  scale.className = "scale";
+  const scale = makeElement("div", "scale");
   scale.append(start, end);
 
-  const minMax = document.createElement("div");
-  minMax.className = "minmax";
+  const minMax = makeElement("div", "minmax");
   minMax.append("min ", cells.lowest, " · max ", cells.highest);
 
-  const gauge = document.createElement("div");
-  gauge.className = "gauge";
+  const gauge = makeElement("div", "gauge");
   gauge.append(name, dial, scale, minMax);
 
   cells.dial = {
@@ -153,23 +147,14 @@ function numberedTickStep(low, high) {
 function makeTick(fraction, numbered) {
   const from = pointOnDial(fraction, dialRadius + 5);
   const to = pointOnDial(fraction, dialRadius + (numbered ? 11 : 8));
-  const tick = document.createElementNS(svgNamespace, "line");
-  tick.setAttribute("class", numbered ? "tick numbered" : "tick");
-  tick.setAttribute("x1", from.x);
-  tick.setAttribute("y1", from.y);
-  tick.setAttribute("x2", to.x);
-  tick.setAttribute("y2", to.y);
-  return tick;
+  return svgElement("line", {
+    class: numbered ? "tick numbered" : "tick", x1: from.x, y1: from.y, x2: to.x, y2: to.y,
+  });
 }
 
 function makeTickNumber(fraction, value, decimals) {
   const place = pointOnDial(fraction, dialRadius + 19);
-  const number = document.createElementNS(svgNamespace, "text");
-  number.setAttribute("class", "tick-number");
-  number.setAttribute("x", place.x);
-  number.setAttribute("y", place.y);
-  number.textContent = value.toFixed(decimals);
-  return number;
+  return svgText(value.toFixed(decimals), { class: "tick-number", x: place.x, y: place.y });
 }
 
 // Draws a short line across the arc at a lowest or highest value, or hides it when there's

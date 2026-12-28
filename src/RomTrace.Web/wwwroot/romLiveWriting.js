@@ -9,7 +9,7 @@
 // { type: "live.startFrom", romNumber, patchNumber, table, from: "table", cells }, where cells is
 // how many the user was told will change.
 
-import { $ } from "./dom.js";
+import { $, setText } from "./dom.js";
 import { send } from "./connection.js";
 import { showError } from "./messages.js";
 import { focusFrontTab } from "./romTabs.js";
@@ -42,8 +42,7 @@ function showSign(anyRom) {
   } else if (anyRom !== null) {
     text = anyRom.writingText;
   }
-  // Only when it differs, or a screen reader could say it again after every change.
-  if ($("liveSignText").textContent !== text) $("liveSignText").textContent = text;
+  setText($("liveSignText"), text);
   $("liveSign").classList.toggle("showing", text !== "");
   $("liveSign").classList.toggle("on", isOn);
   // Also while it's being turned on, so the user can change their mind.

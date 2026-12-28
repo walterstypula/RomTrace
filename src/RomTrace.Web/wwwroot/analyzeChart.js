@@ -1,6 +1,8 @@
 // What the charts on the Analyze page share. A chart is a stack of lanes, one for each value,
 // with one axis along the bottom.
 
+import { svgElement, svgText } from "./dom.js";
+
 export const LEFT = 56;            // room for the numbers on the left of each lane
 export const RIGHT = 10;
 export const LANE_HEIGHT = 76;
@@ -12,20 +14,6 @@ const ROOM_BELOW_LINE = 8;         // inside a lane, to keep it off the next one
 // read on a dark theme or a light one.
 const HUES_BY_ROLE = { rpm: 38, boost: 200, timing: 95, af: 18 };
 const OTHER_HUES = [280, 330, 165, 55, 240];
-
-export function svgElement(name, attributes = {}) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const [attribute, value] of Object.entries(attributes)) {
-    element.setAttribute(attribute, value);
-  }
-  return element;
-}
-
-export function svgText(text, attributes) {
-  const element = svgElement("text", attributes);
-  element.textContent = text;
-  return element;
-}
 
 // A column as a lane of a chart: its colour, and a scale that fits all of its values.
 export function makeLane(column, position) {
@@ -40,6 +28,16 @@ export function makeLane(column, position) {
     lane.color = `hsl(${hue} 70% var(--graph-lightness))`;
   }
   return lane;
+}
+
+// A lane for each of these roles the log has.
+export function makeLanes(analysis, roles) {
+  const lanes = [];
+  for (const role of roles) {
+    const column = columnWithRole(analysis, role);
+    if (column) lanes.push(makeLane(column, lanes.length));
+  }
+  return lanes;
 }
 
 // A scale that starts and ends on round numbers, with a few ticks between.

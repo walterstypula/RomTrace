@@ -41,7 +41,7 @@ import { send } from "./connection.js";
 import { startTrace, drawTrace, showFollowNotes, rowsAreComing } from "./romTrace.js";
 import { showCompare, askHowToCopy, compareRomNumber, setUpCompareScrolling, lineUpOtherTable } from "./romCompare.js";
 import { watchGraphs, stopWatchingGraphs, pickGraphLines } from "./romGraph.js";
-import { makeGrid, makeSwitchStates, indexIn } from "./romGridDrawing.js";
+import { makeGrid, makeSwitchStates, indexIn, valueAt } from "./romGridDrawing.js";
 import { openCellEditor, openNumberBox, closeValueBox, isInValueBox, numberOrSayWhy } from "./romValueBoxes.js";
 import { setUpPopup, openPopupAt, closePopup } from "./popups.js";
 import { openCombinedToChange, askToRemoveCombined } from "./romCombinedBuilder.js";
@@ -365,7 +365,7 @@ function showSelectionInfo() {
   }
   const indexes = selectedIndexes();
   if (indexes.length === 1) {
-    $("selectionInfo").textContent = `Selected: ${valueOf(selection.part, indexes[0])}`;
+    $("selectionInfo").textContent = `Selected: ${valueAt(table, selection.part, indexes[0])}`;
   } else {
     $("selectionInfo").textContent = `${indexes.length} selected`;
   }
@@ -378,12 +378,6 @@ function sizeOf(part) {
   if (part === "x") return { cols: table.sizeX, rows: 1 };
   if (part === "y") return { cols: 1, rows: table.sizeY };
   return { cols: table.sizeX, rows: table.sizeY };
-}
-
-function valueOf(part, index) {
-  if (part === "x") return table.x.labels[index];
-  if (part === "y") return table.y.labels[index];
-  return table.cells[index];
 }
 
 function canChange(part) {
@@ -500,11 +494,14 @@ function step(amount, coarse) {
   sendEdit("rom.step", { amount, coarse });
 }
 
-// The number in the toolbar's box, or null (and a message) if it isn't one.
-function toolbarNumber() {
+// Does what one of the small boxes does, with the number in the toolbar's box.
+function useToolbarNumber(kindName) {
   const number = numberOrSayWhy($("editValue").value);
-  if (number === null) $("editValue").focus();
-  return number;
+  if (number === null) {
+    $("editValue").focus();
+    return;
+  }
+  quickBoxKinds[kindName].send(number);
 }
 
 // A text box over the active cell. Enter sets every selected value to what's typed.
@@ -515,9 +512,9 @@ function openEditor(startText) {
   openCellEditor($("romGrid"), cell, startText, text => sendEdit("rom.set", { value: text }));
 }
 
-// The small boxes that Ctrl+F, Ctrl+U and Ctrl+M open: what each asks for, and what it does
-// with the number to the selected values. Setting takes the value as text; adding and
-// multiplying take it as an amount.
+// What the small boxes that Ctrl+F, Ctrl+U and Ctrl+M open ask for, and what each does with the
+// number to the selected values. The toolbar's Set, Add and Multiply buttons do the same.
+// Setting takes the value as text; adding and multiplying take it as an amount.
 const quickBoxKinds = {
   fill: { label: "Fill with:", send: number => sendEdit("rom.set", { value: String(number) }) },
   add: { label: "Add (− to subtract):", send: number => sendEdit("rom.add", { amount: number }) },
@@ -597,7 +594,7 @@ function selectionAsText() {
   for (let row = b.top; row <= b.bottom; row++) {
     const values = [];
     for (let col = b.left; col <= b.right; col++) {
-      values.push(valueOf(selection.part, indexIn(table, selection.part, col, row)));
+      values.push(valueAt(table, selection.part, indexIn(table, selection.part, col, row)));
     }
     lines.push(values.join("\t"));
   }
@@ -820,7 +817,7 @@ function onKeyDown(event) {
     // Still held down from picking this table, or from entering a value: it would open the box
     // over the cell.
   } else if (key === "Enter" || key === "F2") {
-    openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
+    openEditor(valueAt(table, selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
   } else if (!ctrl && /^[0-9.]$/.test(key)) {
     openEditor(key); // typing a number starts a new value
   } else {
@@ -838,7 +835,7 @@ export function setUpRomGrid() {
     // A double-click in the text box picks a word in it, as usual.
     if (isInValueBox(event.target)) return;
     if (event.target.closest("[data-part]") && selection) {
-      openEditor(valueOf(selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
+      openEditor(valueAt(table, selection.part, indexIn(table, selection.part, selection.endCol, selection.endRow)));
     }
   });
   grid.addEventListener("keydown", onKeyDown);
@@ -862,18 +859,9 @@ export function setUpRomGrid() {
   });
   setUpCellMenu();
 
-  $("setCells").onclick = () => {
-    const number = toolbarNumber();
-    if (number !== null) sendEdit("rom.set", { value: String(number) });
-  };
-  $("addCells").onclick = () => {
-    const number = toolbarNumber();
-    if (number !== null) sendEdit("rom.add", { amount: number });
-  };
-  $("multiplyCells").onclick = () => {
-    const number = toolbarNumber();
-    if (number !== null) sendEdit("rom.multiply", { amount: number });
-  };
+  $("setCells").onclick = () => useToolbarNumber("fill");
+  $("addCells").onclick = () => useToolbarNumber("add");
+  $("multiplyCells").onclick = () => useToolbarNumber("multiply");
 
   $("tableChangeCombined").onclick = () => {
     if (table?.recipe) openCombinedToChange(table.recipe, table.recipeKind, null);

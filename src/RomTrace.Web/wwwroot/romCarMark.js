@@ -2,12 +2,12 @@
 // sign and not just a colour, and doesn't look like the dots for unsaved changes and for differing
 // from another ROM.
 
+import { makeElement } from "./dom.js";
+
 // Makes one, hidden until the table is found to differ. meaning is what it says to the mouse and
 // to a screen reader.
 export function makeCarMark(meaning) {
-  const mark = document.createElement("span");
-  mark.className = "car-mark";
-  mark.textContent = "≠ car";
+  const mark = makeElement("span", "car-mark", "≠ car");
   mark.title = meaning;
   mark.setAttribute("role", "img");
   mark.setAttribute("aria-label", meaning);

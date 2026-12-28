@@ -25,7 +25,7 @@
 // [{ name, recipe, recipeKind, reason }]. recipeKind is "builtIn", "changedBuiltIn" (the user's
 // copy of a built-in one, used instead of it) or "own".
 
-import { $ } from "./dom.js";
+import { $, fillList, makeButton, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { makeGrid } from "./romGridDrawing.js";
 
@@ -232,14 +232,8 @@ function partsSignature(sent) {
 // What it would look like, and what's wrong with it, from the latest check.
 function showCheck() {
   const problems = lastCheck ? lastCheck.problems : [];
-  const items = [];
-  for (const problem of problems) {
-    const item = document.createElement("li");
-    item.textContent = problem;
-    items.push(item);
-  }
-  $("combinedProblems").replaceChildren(...items);
-  $("combinedProblems").hidden = items.length === 0;
+  fillList($("combinedProblems"), problems);
+  $("combinedProblems").hidden = problems.length === 0;
   $("combinedReady").hidden = !(lastCheck && problems.length === 0);
   showTypedValues(lastCheck ? lastCheck.typedValues : []);
   showPreview(lastCheck ? lastCheck.preview : null);
@@ -249,15 +243,13 @@ function showCheck() {
 // saved, so here they're only said.
 function showTypedValues(values) {
   $("combinedTyped").hidden = values.length === 0;
-  const items = [];
+  const texts = [];
   for (const value of values) {
-    const item = document.createElement("li");
     let text = value.units ? `${value.label} (${value.units}): ${value.value}` : `${value.label}: ${value.value}`;
     if (value.min !== null && value.max !== null) text += `, from ${value.min} to ${value.max}`;
-    item.textContent = text;
-    items.push(item);
+    texts.push(text);
   }
-  $("combinedTypedList").replaceChildren(...items);
+  fillList($("combinedTypedList"), texts);
 }
 
 // Drawn as the open table is, but only to look at. Graphs are left out to keep it small.
@@ -460,17 +452,12 @@ function makeBaseRow() {
 
 function makePartRow(part, index) {
   const number = index + 1;
-  const item = document.createElement("li");
-  item.className = "combined-part";
+  const item = makeElement("li", "combined-part");
 
-  const tools = document.createElement("div");
-  tools.className = "toolbar";
-  const numberText = document.createElement("span");
-  numberText.className = "combined-part-number";
-  numberText.textContent = `${number}.`;
+  const tools = makeElement("div", "toolbar");
+  const numberText = makeElement("span", "combined-part-number", `${number}.`);
   numberText.setAttribute("aria-hidden", "true"); // each control's label says which one it is
-  const spacer = document.createElement("span");
-  spacer.className = "spacer";
+  const spacer = makeElement("span", "spacer");
   const last = index === recipe.parts.length - 1;
   tools.append(
     numberText,
@@ -485,12 +472,9 @@ function makePartRow(part, index) {
 
   const otherNames = makeOtherNames(part.tables);
   if (otherNames) item.append(otherNames);
-  const hint = document.createElement("p");
-  hint.className = "combined-hint";
-  hint.textContent = wayHint(part.way);
+  const hint = makeElement("p", "combined-hint", wayHint(part.way));
   hint.hidden = hint.textContent === "";
-  const follows = document.createElement("p");
-  follows.className = "combined-hint combined-follows";
+  const follows = makeElement("p", "combined-hint combined-follows");
   follows.hidden = true; // filled in from the check
   item.append(hint, follows);
   if (picking === index) item.append(makePicker(index));
@@ -507,12 +491,10 @@ function wayHint(way) {
 // The button that shows a table's name and opens the list to pick another. slot is "base" or
 // a part's index.
 function makePickButton(slot, names, label) {
-  const button = document.createElement("button");
-  button.type = "button";
+  const shown = describeNames(names);
+  const button = makeButton(shown);
   button.className = "table-pick";
   button.dataset.focus = `pick-${slot}`;
-  const shown = describeNames(names);
-  button.textContent = shown;
   button.title = names.length === 0 ? "Pick a table" : `${shown}. Click to pick another.`;
   button.setAttribute("aria-label", `${label}: ${shown}`);
   button.setAttribute("aria-expanded", String(picking === slot));
@@ -548,10 +530,7 @@ function makeOtherNames(names) {
   if (names.length < 2) return null;
   const used = nameOnThisRom(names) ?? names[0];
   const others = names.filter(name => name !== used);
-  const line = document.createElement("p");
-  line.className = "combined-hint";
-  line.textContent = `Also goes by ${others.join(", ")} on other ROMs.`;
-  return line;
+  return makeElement("p", "combined-hint", `Also goes by ${others.join(", ")} on other ROMs.`);
 }
 
 function makeWayChoice(part, index) {
@@ -575,8 +554,7 @@ function makeWayChoice(part, index) {
 
 // For Add × a value: the name of the value, typed in above the grid.
 function makeTimesBox(part, index) {
-  const label = document.createElement("label");
-  label.className = "combined-times";
+  const label = makeElement("label", "combined-times");
   label.hidden = part.way !== "addTimes";
   const input = document.createElement("input");
   input.type = "text";
@@ -593,12 +571,8 @@ function makeTimesBox(part, index) {
 }
 
 function makeSmallButton(text, label, focusKey, disabled, onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
+  const button = makeButton(text, label);
   button.className = "icon-button";
-  button.textContent = text;
-  button.title = label;
-  button.setAttribute("aria-label", label);
   button.dataset.focus = focusKey;
   button.disabled = disabled;
   button.onclick = onClick;
@@ -680,25 +654,19 @@ function makePicker(slot) {
   search.setAttribute("aria-label", "Search tables");
   search.dataset.focus = "search";
 
-  const list = document.createElement("div");
-  list.className = "table-picker-list";
+  const list = makeElement("div", "table-picker-list");
   const items = [];
   for (const table of tablesToPick()) {
-    const button = document.createElement("button");
-    button.type = "button";
+    const button = makeButton("");
     button.className = "table-picker-item";
-    const category = document.createElement("span");
-    category.className = "muted";
-    category.textContent = table.category;
+    const category = makeElement("span", "muted", table.category);
     button.append(table.name, " ", category);
     button.onclick = () => pickTable(slot, table.name);
     list.append(button);
     items.push({ button, name: table.name.toLowerCase() });
   }
 
-  const none = document.createElement("p");
-  none.className = "combined-hint";
-  none.textContent = items.length === 0 ? "This ROM has no tables with values to pick." : "No tables match.";
+  const none = makeElement("p", "combined-hint", items.length === 0 ? "This ROM has no tables with values to pick." : "No tables match.");
   none.hidden = items.length > 0;
 
   search.oninput = () => {
@@ -740,20 +708,13 @@ function showOthers() {
     const item = document.createElement("li");
     const name = document.createElement("strong");
     name.textContent = other.name;
-    const reason = document.createElement("span");
-    reason.className = "muted";
-    reason.textContent = other.reason;
+    const reason = makeElement("span", "muted", other.reason);
     item.append(name, reason);
     if (other.recipeKind === "builtIn") {
-      const builtIn = document.createElement("span");
-      builtIn.className = "muted";
-      builtIn.textContent = "Built in";
-      item.append(builtIn);
+      item.append(makeElement("span", "muted", "Built in"));
     } else {
-      const remove = document.createElement("button");
-      remove.type = "button";
+      const remove = makeButton("Remove...");
       remove.className = "danger";
-      remove.textContent = "Remove...";
       remove.setAttribute("aria-label", `Remove ${other.name}`);
       remove.disabled = waitingDone !== null;
       remove.onclick = () => removeOther(other.name, other.recipeKind);

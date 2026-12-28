@@ -1,9 +1,9 @@
 // The "Compare pulls" view of the Analyze page: two pulls drawn over each other, lined up by
 // engine speed, so the same revs are in the same place for both.
 
-import { $ } from "./dom.js";
+import { $, svgElement, svgText } from "./dom.js";
 import {
-  LEFT, RIGHT, LANE_HEIGHT, AXIS_HEIGHT, svgElement, svgText, makeLane, laneY, drawLaneScale, drawLine,
+  LEFT, RIGHT, LANE_HEIGHT, AXIS_HEIGHT, makeLanes, laneY, drawLaneScale, drawLine,
   numberText, columnWithRole, lowestAndHighest,
 } from "./analyzeChart.js";
 
@@ -110,11 +110,7 @@ export function drawCompare() {
   const speeds = lowestAndHighest([...valuesAt(rpm, firstRows), ...valuesAt(rpm, secondRows)]);
   const rpmToX = speed => LEFT + (speed - speeds.lowest) / Math.max(speeds.highest - speeds.lowest, 1) * (width - LEFT - RIGHT);
 
-  const lanes = [];
-  for (const role of ROLES) {
-    const column = columnWithRole(analysis, role);
-    if (column) lanes.push(makeLane(column, lanes.length));
-  }
+  const lanes = makeLanes(analysis, ROLES);
 
   const chartHeight = lanes.length * LANE_HEIGHT + AXIS_HEIGHT;
   const svg = svgElement("svg", { class: "chart", viewBox: `0 0 ${width} ${chartHeight}`, height: chartHeight, role: "img", "aria-label": "Two pulls lined up by engine speed" });

@@ -5,7 +5,7 @@
 // clicking away, closes the box without changing anything. Either way the grid gets the
 // focus back, so the keyboard keeps working on it.
 
-import { $ } from "./dom.js";
+import { $, makeElement } from "./dom.js";
 import { placeInGrid } from "./gridGeometry.js";
 
 let openBox = null;  // the box that's open, or null
@@ -71,8 +71,7 @@ export function openNumberBox(grid, cell, label, onNumber) {
   // The label wraps the input, so it's what a screen reader says for it.
   const labelElement = document.createElement("label");
   labelElement.append(label, " ", input);
-  const box = document.createElement("div");
-  box.className = "quick-box";
+  const box = makeElement("div", "quick-box");
   box.append(labelElement);
   // A click on the label or the box's edge would otherwise take the focus out of the input,
   // and losing the focus closes the box.

@@ -1,7 +1,7 @@
 // The parameter list: the ECU's parameters, then each device's, each under a heading. A value
 // that comes in several units (a temperature in C and in F) is one row, with a list of units.
 
-import { $ } from "./dom.js";
+import { $, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 
 let parametersSignature = "";    // which parameters are in the list, so it's only rebuilt when they change
@@ -72,10 +72,7 @@ function makeParameterRows(parameters) {
 }
 
 function makeGroupHeading(text) {
-  const heading = document.createElement("li");
-  heading.className = "group-head";
-  heading.textContent = text;
-  return heading;
+  return makeElement("li", "group-head", text);
 }
 
 // A row of the list: the tick box and name, then the units. With more than one units, the
@@ -107,8 +104,7 @@ function makeParameterItem(row) {
   // whichever is ticked.
   box.onchange = () => send("select", { key: chosenKey(row), on: box.checked });
 
-  const item = document.createElement("li");
-  item.className = "parameter";
+  const item = makeElement("li", "parameter");
   const allUnits = row.units.map(u => u.units).join(" ");
   item.dataset.search = `${row.name} ${allUnits} ${row.source}`.toLowerCase();
   item.append(label, units);

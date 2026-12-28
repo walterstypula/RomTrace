@@ -15,7 +15,7 @@
 // they're combined as well as by name. otherRecipes are for the builder of combined tables.
 // changesByOthers goes up by one each time something other than the user changes or saves the ROM.
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { clearRomTable, setRomTableBusy } from "./romTable.js";
 import { renderTabs } from "./romTabs.js";
@@ -251,10 +251,7 @@ function buildTableList(tables, romOpen) {
   }
 
   if (!romOpen) {
-    const empty = document.createElement("p");
-    empty.className = "empty";
-    empty.textContent = "Open a ROM to see its tables.";
-    $("romTables").replaceChildren(empty);
+    $("romTables").replaceChildren(makeElement("p", "empty", "Open a ROM to see its tables."));
   } else {
     $("romTables").replaceChildren(...listElements());
   }
@@ -291,10 +288,8 @@ function makeCombinedGroup(tables, open) {
   group.alwaysShown = true;
   group.details.open = open;
 
-  const button = document.createElement("button");
-  button.type = "button";
+  const button = makeButton("New combined table...");
   button.className = "new-combined";
-  button.textContent = "New combined table...";
   button.title = "Make a table worked out from several of this ROM's tables, like base timing with the knock advance × IAM";
   button.onclick = openNewCombined;
   group.newButton = button;
@@ -325,8 +320,7 @@ function listElements() {
 }
 
 function makeTableItem(table, group) {
-  const button = document.createElement("button");
-  button.type = "button";
+  const button = makeButton("");
   button.className = "table-item";
   // Before the name, as the end of a long name is cut off.
   const carMark = makeCarMark("Differs from the car");
@@ -336,9 +330,7 @@ function makeTableItem(table, group) {
   if (isUnavailable(table)) {
     // Faded, with a small mark, so it isn't taken for a table the other ROM hasn't got.
     button.classList.add("unavailable");
-    const mark = document.createElement("span");
-    mark.className = "unavailable-mark";
-    mark.textContent = "can't be worked out";
+    const mark = makeElement("span", "unavailable-mark", "can't be worked out");
     button.append(" ", mark);
     // There's nothing to show, so it opens the builder, to put it right or remove it. The
     // recipe and reason are read when clicked, as they can change while the list stays as it is.
@@ -359,9 +351,7 @@ function makeTableItem(table, group) {
 // A mark after a category's name, shown by the stylesheet when the category has the matching
 // class (modified or differs).
 function makeMark(className) {
-  const mark = document.createElement("span");
-  mark.className = className;
-  mark.textContent = "●";
+  const mark = makeElement("span", className, "●");
   mark.setAttribute("aria-hidden", "true"); // the category's title says what's marked
   return mark;
 }

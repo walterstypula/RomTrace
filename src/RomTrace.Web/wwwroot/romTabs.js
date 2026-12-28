@@ -6,7 +6,7 @@
 // openTable (the one in front, or null) and tables (for which have unsaved changes).
 // The places are kept here, so each page has its own, and loading the page again loses them.
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { makeCarMark } from "./romCarMark.js";
 
@@ -183,8 +183,7 @@ function focusSideBar() {
 
 // A tab with its close button beside it, as a button can't have another one inside it.
 function makeTab(name, number) {
-  const tabButton = document.createElement("button");
-  tabButton.type = "button";
+  const tabButton = makeButton("");
   tabButton.id = `openTableTab${number}`;
   tabButton.className = "open-table-name";
   // Before the name, as the end of a long name is cut off.
@@ -194,16 +193,11 @@ function makeTab(name, number) {
   tabButton.setAttribute("aria-controls", "grids");
   tabButton.onclick = () => bringForward(name);
 
-  const closeButton = document.createElement("button");
-  closeButton.type = "button";
+  const closeButton = makeButton("×", `Close ${name}`);
   closeButton.className = "open-table-close";
-  closeButton.textContent = "×";
-  closeButton.title = `Close ${name}`;
-  closeButton.setAttribute("aria-label", `Close ${name}`);
   closeButton.onclick = event => closeTabWithMouse(name, event);
 
-  const box = document.createElement("div");
-  box.className = "open-table-tab";
+  const box = makeElement("div", "open-table-tab");
   box.setAttribute("role", "presentation");
   box.append(tabButton, closeButton);
   // The middle button closes it. Its usual jobs (scrolling by moving the mouse, or pasting on

@@ -22,14 +22,13 @@
 // { column, row, count, latest }: one for each cell where knock was heard, with how many times,
 // and the latest few knocks as { when, values }, newest first.
 
-import { $ } from "./dom.js";
+import { $, makeElement, svgElement } from "./dom.js";
 import { send } from "./connection.js";
 import { cellAt, placeInGrid } from "./gridGeometry.js";
 
 const fadeSeconds = 30;         // how long the line stays, fading as it goes
 const pointsApart = 200;        // milliseconds between points kept on the line, so it stays quick to draw
 const rowsStoppedAfter = 2000;  // milliseconds without a row of values before they count as stopped
-const svgNamespace = "http://www.w3.org/2000/svg";
 
 let tracedTable = "";           // "romNumber/name" of the table shown, or "" when there's nothing to trace
 let columns = 0;                // how many columns it has
@@ -219,21 +218,13 @@ function drawTrail() {
   trail = trail.filter((point) => point.time >= oldest);
   if (trail.length < 2) return;
 
-  const svg = document.createElementNS(svgNamespace, "svg");
-  svg.classList.add("trace-line");
-  svg.setAttribute("width", grid.scrollWidth);
-  svg.setAttribute("height", grid.scrollHeight);
+  const svg = svgElement("svg", { class: "trace-line", width: grid.scrollWidth, height: grid.scrollHeight });
 
   let from = pixelsAt(trail[0]);
   for (let i = 1; i < trail.length; i++) {
     const to = pixelsAt(trail[i]);
-    const line = document.createElementNS(svgNamespace, "line");
-    line.setAttribute("x1", from.x);
-    line.setAttribute("y1", from.y);
-    line.setAttribute("x2", to.x);
-    line.setAttribute("y2", to.y);
-    line.setAttribute("opacity", (trail[i].time - oldest) / (fadeSeconds * 1000));
-    svg.append(line);
+    const opacity = (trail[i].time - oldest) / (fadeSeconds * 1000);
+    svg.append(svgElement("line", { x1: from.x, y1: from.y, x2: to.x, y2: to.y, opacity }));
     from = to;
   }
   grid.append(svg);
@@ -266,15 +257,10 @@ function showValues(values) {
   const followed = valuesFollowedByAxes(values);
   const tiles = [];
   for (const value of values) {
-    const tile = document.createElement("div");
-    tile.className = "tile";
+    const tile = makeElement("div", "tile");
     tile.classList.toggle("axis", followed.has(value));
-    const number = document.createElement("div");
-    number.className = "number";
-    number.textContent = value.text;
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = value.units ? `${value.name} · ${value.units}` : value.name;
+    const number = makeElement("div", "number", value.text);
+    const name = makeElement("div", "name", value.units ? `${value.name} · ${value.units}` : value.name);
     name.title = name.textContent; // a long name is cut short in the tile
     tile.append(number, name);
     tiles.push(tile);

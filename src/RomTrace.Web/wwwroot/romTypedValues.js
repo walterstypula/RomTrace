@@ -4,7 +4,7 @@
 // The table message is the one the grid shows; its typedValues are { key, name, units, label,
 // value, min, max }, with min and max null when any number will do.
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 import { numberOrSayWhy } from "./romValueBoxes.js";
 
 let table = null;        // the last romTable message, or null when no table is shown
@@ -59,9 +59,7 @@ function makeTypedBoxes(values) {
     label.htmlFor = input.id;
     label.textContent = value.units ? `${value.label} (${value.units})` : value.label;
 
-    const use = document.createElement("button");
-    use.type = "button";
-    use.textContent = "Use";
+    const use = makeButton("Use");
     use.setAttribute("aria-label", `Use this ${value.name}`);
     // Some browsers move the focus to a button as it's pressed, which would leave the box and
     // put the old value back before the click reads what was typed. So the box keeps it.
@@ -78,8 +76,7 @@ function makeTypedBoxes(values) {
     // Tabbing on past Use without pressing it puts the value in use back too.
     use.addEventListener("blur", () => putBackValueInUse(value.key, input));
 
-    const box = document.createElement("div");
-    box.className = "typed-value";
+    const box = makeElement("div", "typed-value");
     box.append(label, input, use);
     boxes.push(box);
     typedBoxInputs.set(value.key, input);

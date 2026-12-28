@@ -13,7 +13,7 @@
 // To RomTrace: { type: "live.readAgain", romNumber, patchNumber, table } and
 // { type: "live.startFrom", romNumber, patchNumber, table, from: "car" }.
 
-import { $ } from "./dom.js";
+import { $, makeButton, setText } from "./dom.js";
 import { send } from "./connection.js";
 import { markListDiffersFromCar } from "./rom.js";
 import { markTabsDifferFromCar } from "./romTabs.js";
@@ -215,15 +215,11 @@ function showButtons(table, carTable, live) {
 function makeButtons(tableName, live) {
   const fields = { romNumber: live.romNumber, patchNumber: live.patchNumber, table: tableName };
 
-  fromCarButton = document.createElement("button");
-  fromCarButton.type = "button";
-  fromCarButton.textContent = "Start from the car";
+  fromCarButton = makeButton("Start from the car");
   fromCarButton.title = `Copy the car's values into ${tableName} in this ROM. One undo puts them all back.`;
   fromCarButton.onclick = () => send("live.startFrom", { ...fields, from: "car" });
 
-  fromTableButton = document.createElement("button");
-  fromTableButton.type = "button";
-  fromTableButton.textContent = "Start from this table";
+  fromTableButton = makeButton("Start from this table");
   fromTableButton.title = `Send this ROM's values of ${tableName} to the car. It asks first.`;
   fromTableButton.onclick = () => startFromTable(tableName);
 
@@ -233,9 +229,7 @@ function makeButtons(tableName, live) {
   startChoice.setAttribute("aria-label", "Which values to start from");
   startChoice.append(fromCarButton, fromTableButton);
 
-  readAgainButton = document.createElement("button");
-  readAgainButton.type = "button";
-  readAgainButton.textContent = "Read again";
+  readAgainButton = makeButton("Read again");
   readAgainButton.title = `Read ${tableName} from the car again`;
   readAgainButton.onclick = () => send("live.readAgain", fields);
 
@@ -247,9 +241,4 @@ function startFromTable(tableName) {
   const live = liveForRomOnShow();
   const carTable = live?.tables.find(table => table.name === tableName);
   if (carTable?.canStartFromTable) askToStartFromTable(carTable, live);
-}
-
-// Only when it differs, or a screen reader could say it again after every piece that's read.
-function setText(element, text) {
-  if (element.textContent !== text) element.textContent = text;
 }

@@ -2,7 +2,7 @@
 // ECU heard knock, the folders RomTrace finds things in, and ROM editing. RomTrace saves them when
 // the user clicks OK.
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 
 let themeWhenOpened = "";   // to go back to, if the settings are cancelled after trying other themes
@@ -142,8 +142,7 @@ function addFolder(container) {
 
 // A folder's text box, with buttons to change it, move it and remove it.
 function addFolderRow(container, folder) {
-  const row = document.createElement("div");
-  row.className = "folder";
+  const row = makeElement("div", "folder");
   const input = document.createElement("input");
   input.type = "text";
   input.value = folder;
@@ -185,19 +184,6 @@ function addFolderRow(container, folder) {
     container.append(row);
   }
   return row;
-}
-
-// type="button", so clicking it inside the settings form doesn't close the dialog. A button with
-// only a symbol on it has a label, to say what it does.
-function makeButton(text, label) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = text;
-  if (label) {
-    button.title = label;
-    button.setAttribute("aria-label", label);
-  }
-  return button;
 }
 
 function folderListValues(container) {

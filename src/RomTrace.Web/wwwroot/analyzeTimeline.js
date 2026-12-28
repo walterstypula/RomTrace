@@ -1,13 +1,13 @@
 // The Timeline view of the Analyze page: the log's values, stacked on one time axis. Hover to
 // read them, scroll to zoom, drag to move along, and click to pick a place to play from.
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement, svgElement, svgText } from "./dom.js";
 import { send } from "./connection.js";
 import { showPage } from "./choices.js";
 import { clock } from "./replay.js";
 import { clearTrail } from "./romTrace.js";
 import {
-  LEFT, RIGHT, LANE_HEIGHT, AXIS_HEIGHT, svgElement, svgText, makeLane, laneY, drawLaneScale, drawLine,
+  LEFT, RIGHT, LANE_HEIGHT, AXIS_HEIGHT, makeLane, makeLanes, laneY, drawLaneScale, drawLine,
   numberText, roundStep,
 } from "./analyzeChart.js";
 
@@ -34,11 +34,7 @@ let dragged = false;        // whether it has moved far enough to be a drag rath
 
 export function setTimelineLog(newAnalysis) {
   analysis = newAnalysis;
-  lanes = [];
-  for (const role of STARTING_ROLES) {
-    const column = analysis.columns.find(candidate => candidate.role === role);
-    if (column) lanes.push(makeLane(column, lanes.length));
-  }
+  lanes = makeLanes(analysis, STARTING_ROLES);
   showWholeLog();
   setPlayFrom(null);
   clearMarks();
@@ -121,13 +117,8 @@ function zoomedByHand() {
 
 function showLaneChoices() {
   const chips = lanes.map(lane => {
-    const chip = document.createElement("span");
-    chip.className = "lane-chip";
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "✕";
-    remove.title = `Stop showing ${lane.column.name}`;
-    remove.setAttribute("aria-label", remove.title);
+    const chip = makeElement("span", "lane-chip");
+    const remove = makeButton("✕", `Stop showing ${lane.column.name}`);
     remove.onclick = () => {
       lanes = lanes.filter(other => other !== lane);
       showLaneChoices();
@@ -349,9 +340,7 @@ function onMouseLeave() {
 function onMouseUp(event) {
   if (dragStartX === null) return;
   const wasDrag = dragged;
-  dragStartX = null;
-  dragged = false;
-  $("analyzeChart").classList.remove("dragging");
+  stopDragging();
 
   // A click, or a wobble of the hand that's nearly one, picks a place. A drag that couldn't
   // move, at an end of the log, leaves everything as it was, the event picked included.
@@ -404,8 +393,7 @@ function playFromHere() {
   showPage("rom");
 }
 
-// The browser took the drag over, for a scroll say.
-function onDragCancelled() {
+function stopDragging() {
   dragStartX = null;
   dragged = false;
   $("analyzeChart").classList.remove("dragging");
@@ -416,7 +404,8 @@ export function setUpTimeline() {
   chart.addEventListener("pointermove", onMouseMove);
   chart.addEventListener("pointerleave", onMouseLeave);
   chart.addEventListener("pointerup", onMouseUp);
-  chart.addEventListener("pointercancel", onDragCancelled);
+  // The browser took the drag over, for a scroll say.
+  chart.addEventListener("pointercancel", stopDragging);
   chart.addEventListener("pointerdown", event => {
     // Only the main button: a right-click isn't picking a place.
     if (analysis === null || event.button !== 0) return;

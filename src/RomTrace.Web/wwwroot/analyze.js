@@ -6,7 +6,7 @@
 // what a column is for, like "rpm". events are { kind, title, startMs, endMs, detail }, earliest
 // first, and kind is "pull", "knock" or "boost".
 
-import { $ } from "./dom.js";
+import { $, makeButton, makeElement } from "./dom.js";
 import { send } from "./connection.js";
 import { clock, logLabel } from "./replay.js";
 import { columnWithRole, lowestAndHighest, numberText } from "./analyzeChart.js";
@@ -48,10 +48,7 @@ export function showAnalyzeLogs(logFiles) {
     return logLabel(radio, log);
   });
   if (items.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "muted";
-    empty.textContent = "No logs in the log folder yet.";
-    items.push(empty);
+    items.push(makeElement("p", "muted", "No logs in the log folder yet."));
   }
   $("analyzeLogs").replaceChildren(...items);
 }
@@ -168,31 +165,22 @@ function showSummary() {
 function showEvents() {
   $("analyzeEventsHeading").textContent = `Found in this log (${analysis.events.length})`;
   const buttons = analysis.events.map(found => {
-    const button = document.createElement("button");
-    button.type = "button";
+    const button = makeButton("");
     button.className = "analyze-event";
     button.setAttribute("aria-pressed", found === pickedEvent);
 
-    const dot = document.createElement("span");
-    dot.className = `dot ${found.kind}`;
+    const dot = makeElement("span", `dot ${found.kind}`);
     const title = document.createElement("span");
     title.textContent = found.title;
-    const when = document.createElement("span");
-    when.className = "when";
-    when.textContent = clock(found.startMs);
-    const detail = document.createElement("span");
-    detail.className = "detail";
-    detail.textContent = found.detail;
+    const when = makeElement("span", "when", clock(found.startMs));
+    const detail = makeElement("span", "detail", found.detail);
     button.append(dot, title, when, detail);
 
     button.addEventListener("click", () => pickEvent(found));
     return button;
   });
   if (buttons.length === 0) {
-    const none = document.createElement("p");
-    none.className = "muted";
-    none.textContent = "No pulls, knocks or boost spikes found.";
-    buttons.push(none);
+    buttons.push(makeElement("p", "muted", "No pulls, knocks or boost spikes found."));
   }
   $("analyzeEvents").replaceChildren(...buttons);
 }

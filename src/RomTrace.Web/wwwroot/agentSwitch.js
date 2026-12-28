@@ -6,7 +6,7 @@
 // is the reason it went off by itself, or null while it's on and when the user turned it off.
 // To RomTrace: { type: "agent.allow", romNumber, on }.
 
-import { $ } from "./dom.js";
+import { $, setText } from "./dom.js";
 import { send } from "./connection.js";
 
 let agentState = null;    // the last agentState message, or null while out of touch with RomTrace
@@ -57,8 +57,7 @@ function showSign(isOn) {
   } else if (reason !== null) {
     text = `The AI agent switch is off. ${reason}`;
   }
-  // Only when it differs, or a screen reader could say it again after every change to the ROM.
-  if ($("agentSignText").textContent !== text) $("agentSignText").textContent = text;
+  setText($("agentSignText"), text);
 
   const focused = document.activeElement; // before hiding anything, as that can lose it
   $("agentSign").classList.toggle("showing", text !== "");

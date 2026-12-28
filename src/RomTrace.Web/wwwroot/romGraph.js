@@ -8,9 +8,9 @@
 // with. Then both are drawn to one scale, so their lines can be compared by eye.
 // The values come from the table message's cellValues: numbers, or null for one that isn't.
 
+import { svgElement } from "./dom.js";
 import { cellAt } from "./gridGeometry.js";
 
-const svgNamespace = "http://www.w3.org/2000/svg";
 const graphSize = 90;   // pixels: the height of the graph above, and the width of the one to the left
 const margin = 6;       // pixels kept clear at each edge, so a line at the top or bottom shows whole
 
@@ -35,14 +35,9 @@ export function makeGraphCell(tag, which, span) {
 
   // Its length along the grid is left at 0 for now, so the drawing can't stretch the grid.
   // When the lines are drawn, it's made as long as the cell.
-  const svg = document.createElementNS(svgNamespace, "svg");
-  if (which === "rows") {
-    svg.setAttribute("height", graphSize);
-    svg.setAttribute("width", 0);
-  } else {
-    svg.setAttribute("width", graphSize);
-    svg.setAttribute("height", 0);
-  }
+  const svg = which === "rows"
+    ? svgElement("svg", { width: 0, height: graphSize })
+    : svgElement("svg", { width: graphSize, height: 0 });
   cell.append(svg);
   return cell;
 }
@@ -165,8 +160,7 @@ function fitToCell(svg, length) {
 function addLine(svg, points, lineIndex, lineCount) {
   if (points.length < 2) return;
   const hue = lineCount > 1 ? (240 * lineIndex) / (lineCount - 1) : 0; // 0 is red, 240 is blue
-  const line = document.createElementNS(svgNamespace, "polyline");
-  line.setAttribute("points", points.join(" "));
+  const line = svgElement("polyline", { points: points.join(" ") });
   // In the style, not an attribute, because how light the colour is depends on the theme.
   line.style.stroke = `hsl(${hue} 70% var(--graph-lightness))`;
   line.dataset.line = lineIndex;
