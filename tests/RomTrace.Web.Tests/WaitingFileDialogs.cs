@@ -23,7 +23,7 @@ public sealed class WaitingFileDialogs : IFileDialogs
     private string? WaitForTheUser()
     {
         OpenWindowShowing.Set();
-        UserCancels.Wait(TimeSpan.FromSeconds(10)); // a time limit, so a broken test can't hang
+        UserCancels.Wait(TestSite.HoldLimit);
         return null;
     }
 }

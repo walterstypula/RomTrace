@@ -30,18 +30,12 @@ public class ParameterTests
         Assert.Null(speed.WhyItCantBeShown());
     }
 
-    [Fact]
-    public void WhyItCantBeShown_SaysWhenTheFormulaIsBad()
+    [Theory]
+    [InlineData(2, "(x*60)/P902")]
+    [InlineData(3, "x")] // a length RomTrace doesn't read
+    public void WhyItCantBeShown_SaysWhenTheFormulaOrTheLengthIsBad(int length, string formula)
     {
-        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, 2, false, null, "(x*60)/P902", "0");
-
-        Assert.StartsWith("its value can't be worked out", bad.WhyItCantBeShown());
-    }
-
-    [Fact]
-    public void WhyItCantBeShown_SaysWhenTheLengthIsntOneRomTraceReads()
-    {
-        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, 3, false, null, "x", "0");
+        var bad = new Parameter("P103", "Test Speed", "rpm", 0x104, length, false, null, formula, "0");
 
         Assert.StartsWith("its value can't be worked out", bad.WhyItCantBeShown());
     }

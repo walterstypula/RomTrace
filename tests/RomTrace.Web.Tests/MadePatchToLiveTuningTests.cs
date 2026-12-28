@@ -1,8 +1,5 @@
 using System.Buffers.Binary;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RomTrace.Core;
 using RomTrace.Definitions.Json;
@@ -16,6 +13,7 @@ using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
 using RomTrace.Settings;
+using static RomTrace.Web.Tests.TestSite;
 
 namespace RomTrace.Web.Tests;
 
@@ -27,7 +25,6 @@ namespace RomTrace.Web.Tests;
 public sealed class MadePatchToLiveTuningTests : IAsyncLifetime
 {
     private const string SimulatorsRomId = "2F12785206"; // the one the simulator gives
-    private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(20);
 
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTracePatchLive").FullName;
     private readonly LiveTuner _tuner = new();
@@ -49,14 +46,7 @@ public sealed class MadePatchToLiveTuningTests : IAsyncLifetime
         _session = new LoggerSession(settingsPath, ecuWork: _tuner);
         _romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()]);
         _patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
-
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(_session);
-        builder.Services.AddSingleton(_romSession);
-        builder.Services.AddSingleton(new ReplaySession(() => _folder, () => null));
-        builder.Services.AddSingleton<ClientHub>();
-        _app = builder.Build();
+        _app = BuildApp(_session, _romSession, new ReplaySession(() => _folder, () => null));
         ClientHub hub = _app.Services.GetRequiredService<ClientHub>();
         _ = new LiveOnPages(_tuner, _session, _romSession, hub);
         _ = new PatchOnPages(_patch, hub);
@@ -176,14 +166,5 @@ public sealed class MadePatchToLiveTuningTests : IAsyncLifetime
         File.WriteAllBytes(path, bytes);
         await _romSession.RunAsync(new RomCommand("rom.open", File: path));
         return path;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> isSo)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        while (!isSo())
-        {
-            await Task.Delay(10, limit.Token);
-        }
     }
 }

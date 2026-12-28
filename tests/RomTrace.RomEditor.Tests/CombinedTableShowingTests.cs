@@ -70,22 +70,15 @@ public sealed class CombinedTableShowingTests : IDisposable
     private Task SetTypedValueAsync(string key, double amount) =>
         _session.RunAsync(new RomCommand("rom.setTypedValue", Key: key, Amount: amount));
 
-    [Fact]
-    public async Task TheIamBox_OnA16BitEcu_GoesFrom0To16()
+    [Theory]
+    [InlineData("68HC16Y5", 16)] // a 16-bit ECU
+    [InlineData("SH7058", 1)] // a 32-bit one
+    public async Task TheIamBox_GoesFrom0ToTheMostTheEcusIamCanBe(string memModel, int most)
     {
-        await OpenAsync("Sample Total", "68HC16Y5");
+        await OpenAsync("Sample Total", memModel);
 
-        Assert.Equal([new TypedValueInfo("value:IAM", "IAM", "", "IAM", 16, 0, 16)], LastTable.TypedValues);
-        Assert.Equal("Shown at IAM 16.", LastTable.ShownAt);
-    }
-
-    [Fact]
-    public async Task TheIamBox_OnA32BitEcu_GoesFrom0To1()
-    {
-        await OpenAsync("Sample Total", "SH7058");
-
-        Assert.Equal([new TypedValueInfo("value:IAM", "IAM", "", "IAM", 1, 0, 1)], LastTable.TypedValues);
-        Assert.Equal("Shown at IAM 1.", LastTable.ShownAt);
+        Assert.Equal([new TypedValueInfo("value:IAM", "IAM", "", "IAM", most, 0, most)], LastTable.TypedValues);
+        Assert.Equal($"Shown at IAM {most}.", LastTable.ShownAt);
     }
 
     [Fact]

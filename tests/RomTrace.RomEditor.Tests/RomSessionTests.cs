@@ -212,27 +212,17 @@ public sealed class RomSessionTests : IDisposable
         Assert.Contains(CheckedAs32BitText, LastState.Status);
     }
 
-    [Fact]
-    public async Task Open_WrongChecksums_OnA32BitRom_DoesntSayTheKindCouldntBeTold()
+    [Theory]
+    [InlineData("SH7058", "Checksum 1 in \"Checksum Fix\" is wrong.")]
+    [InlineData("68HC16Y5", SixteenBitChecksumText)]
+    public async Task Open_WrongChecksums_WhenTheKindIsKnown_DoesntSayItCouldntBeTold(string memModel, string checksums)
     {
-        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
+        _testRom.WriteDefinitions("sample.json", romMemModel: memModel);
         WriteRomWithWrongChecksums();
 
         await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
 
-        Assert.Equal("Checksum 1 in \"Checksum Fix\" is wrong.", LastState.Rom!.Checksums);
-        Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
-    }
-
-    [Fact]
-    public async Task Open_A16BitRom_WhoseChecksumsWouldBeWrongAs32Bit_DoesntSayTheKindCouldntBeTold()
-    {
-        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
-        WriteRomWithWrongChecksums();
-
-        await _session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
-
-        Assert.Equal(SixteenBitChecksumText, LastState.Rom!.Checksums);
+        Assert.Equal(checksums, LastState.Rom!.Checksums);
         Assert.DoesNotContain(CheckedAs32BitText, LastState.Status);
     }
 
@@ -1227,21 +1217,6 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenCompare_SaysWhatKindOfEcuEachRomIsFor()
-    {
-        _testRom.WriteDefinitions("sample.json", romMemModel: "SH7058");
-        _testRom.WriteDefinitions("other.json", romMemModel: "68HC16Y5", id: "TEST0002");
-        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
-        await OpenTimingAsync();
-
-        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
-
-        Assert.Null(LastError);
-        Assert.Equal("32-bit", LastState.Rom!.EcuKind);
-        Assert.Equal("16-bit", LastState.Compare!.EcuKind);
-    }
-
-    [Fact]
     public async Task OpenCompare_MarksTheTablesAndValuesThatDiffer()
     {
         await CompareTimingAsync();
@@ -1275,9 +1250,10 @@ public sealed class RomSessionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("rom.copyFromCompare")]
-    [InlineData("rom.copyTableFromCompare")]
-    public async Task ACopiedValueTheRomCantStore_IsPutDownToTheRom_NotTheDefinitionsLimits(string command)
+    [InlineData("rom.copyFromCompare", false)]
+    [InlineData("rom.copyTableFromCompare", false)]
+    [InlineData("rom.copyFromCompare", true)]
+    public async Task ACopiedValueTheRomCantStore_IsPutDownToTheRom_NotTheDefinitionsLimits(string command, bool ignoringLimits)
     {
         // The other ROM's cells are stored x*2, so its last, stored as 70, is 140 degrees. The
         // most this one can store is 117.5. Its definition's max of 30 isn't kept to by a copy.
@@ -1289,34 +1265,13 @@ public sealed class RomSessionTests : IDisposable
         File.WriteAllText(otherDefinition, json.Replace(TimingFormulas, "\"expression\": \"x*2\", \"toByte\": \"x/2\""));
         GiveTimingAMaxOf30();
         _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
-        await OpenTimingAsync();
-        await _session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
-
-        await _session.RunAsync(new RomCommand(command, Table: "Sample Timing", Part: "cells", Indexes: [5]));
-
-        Assert.Null(LastError);
-        Assert.Equal("117.5", LastTable.Cells[5]);
-        Assert.Contains("went as far as the ROM can store, and no further.", LastState.Status);
-        Assert.DoesNotContain("definition allows", LastState.Status);
-    }
-
-    [Fact]
-    public async Task ACopiedValueTheRomCantStore_SaysTheSameWhenLimitsAreIgnored()
-    {
-        _testRom.WriteDefinitions("other.json", romMemModel: null, id: "TEST0002");
-        string otherDefinition = Path.Combine(_testRom.DefinitionFolder, "other.json");
-        string json = File.ReadAllText(otherDefinition);
-        const string TimingFormulas = "\"expression\": \"(x*.5)-10\", \"toByte\": \"(x+10)/.5\"";
-        File.WriteAllText(otherDefinition, json.Replace(TimingFormulas, "\"expression\": \"x*2\", \"toByte\": \"x/2\""));
-        GiveTimingAMaxOf30();
-        _ignoreLimits = true;
-        _testRom.Write("other.bin", TestRom.BytesWithId("TEST0002"));
-        RomSession session = SessionThatCanIgnoreLimits();
+        _ignoreLimits = ignoringLimits;
+        RomSession session = ignoringLimits ? SessionThatCanIgnoreLimits() : _session;
         await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
         await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
         await session.RunAsync(new RomCommand("rom.openCompare", File: RomPath("other.bin")));
 
-        await session.RunAsync(new RomCommand("rom.copyFromCompare", Table: "Sample Timing", Part: "cells", Indexes: [5]));
+        await session.RunAsync(new RomCommand(command, Table: "Sample Timing", Part: "cells", Indexes: [5]));
 
         Assert.Null(LastError);
         Assert.Equal("117.5", LastTable.Cells[5]);
@@ -2010,14 +1965,21 @@ public sealed class RomSessionTests : IDisposable
         return session;
     }
 
-    [Fact]
-    public async Task IgnoringLimits_SetPastTheMax_StoresIt_AndTheStatusSaysSo()
+    // Sample Timing open, with a max of 30 degrees that's ignored.
+    private async Task<RomSession> OpenTimingIgnoringItsMaxAsync()
     {
         GiveTimingAMaxOf30();
         _ignoreLimits = true;
         RomSession session = SessionThatCanIgnoreLimits();
         await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
         await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        return session;
+    }
+
+    [Fact]
+    public async Task IgnoringLimits_SetPastTheMax_StoresIt_AndTheStatusSaysSo()
+    {
+        RomSession session = await OpenTimingIgnoringItsMaxAsync();
 
         await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
 
@@ -2062,11 +2024,7 @@ public sealed class RomSessionTests : IDisposable
     [Fact]
     public async Task IgnoringLimits_UndoRedoAndSave_KeepTheValuePastTheMax()
     {
-        GiveTimingAMaxOf30();
-        _ignoreLimits = true;
-        RomSession session = SessionThatCanIgnoreLimits();
-        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
-        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        RomSession session = await OpenTimingIgnoringItsMaxAsync();
         await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
 
         await session.RunAsync(new RomCommand("rom.undo"));
@@ -2088,11 +2046,7 @@ public sealed class RomSessionTests : IDisposable
     [Fact]
     public async Task TurningTheSettingOff_LeavesValuesPastTheMaxWhereTheyAre()
     {
-        GiveTimingAMaxOf30();
-        _ignoreLimits = true;
-        RomSession session = SessionThatCanIgnoreLimits();
-        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
-        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        RomSession session = await OpenTimingIgnoringItsMaxAsync();
         await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "40", RomNumber: 1));
 
         _ignoreLimits = false;
@@ -2127,11 +2081,7 @@ public sealed class RomSessionTests : IDisposable
     [Fact]
     public async Task IgnoringLimits_AValueTooBigToStore_SaysOnlyWhatTheRomCanStore()
     {
-        GiveTimingAMaxOf30();
-        _ignoreLimits = true;
-        RomSession session = SessionThatCanIgnoreLimits();
-        await session.RunAsync(new RomCommand("rom.open", File: RomPath("test.bin")));
-        await session.RunAsync(new RomCommand("rom.openTable", Table: "Sample Timing"));
+        RomSession session = await OpenTimingIgnoringItsMaxAsync();
 
         // One byte holds at most 255, shown as 117.5: the definition's max of 30 isn't what stopped it.
         await session.RunAsync(new RomCommand("rom.set", Table: "Sample Timing", Part: "cells", Indexes: [0], Value: "1000", RomNumber: 1));

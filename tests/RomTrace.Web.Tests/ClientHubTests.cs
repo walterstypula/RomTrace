@@ -1,10 +1,7 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RomTrace.Core;
 using RomTrace.Definitions.Json;
@@ -12,6 +9,7 @@ using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
 using RomTrace.Settings;
+using static RomTrace.Web.Tests.TestSite;
 
 namespace RomTrace.Web.Tests;
 
@@ -20,8 +18,6 @@ namespace RomTrace.Web.Tests;
 /// </summary>
 public sealed class ClientHubTests : IAsyncLifetime
 {
-    private const string GoodOrigin = "http://localhost:5280";
-
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTraceWeb").FullName;
     private readonly WaitingFileDialogs _dialogs = new();
     private readonly ManualResetEventSlim _replayCanCarryOn = new(initialState: true);
@@ -37,21 +33,13 @@ public sealed class ClientHubTests : IAsyncLifetime
         _session = new LoggerSession(settingsPath, cableFinders: [new SlowCable(_cableAnswers)]);
         var romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()], _dialogs);
 
-        // The same setup as Program.cs, but in memory.
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(_session);
-        builder.Services.AddSingleton(romSession);
         // Finding logger.json waits while a test holds it up, to make a replay command slow.
-        builder.Services.AddSingleton(new ReplaySession(() => _folder, () =>
+        var replaySession = new ReplaySession(() => _folder, () =>
         {
-            _replayCanCarryOn.Wait(TimeSpan.FromSeconds(10));
+            _replayCanCarryOn.Wait(HoldLimit);
             return null;
-        }));
-        builder.Services.AddSingleton<ClientHub>();
-        _app = builder.Build();
-        _app.UseWebSockets();
-        _app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
+        });
+        _app = BuildApp(_session, romSession, replaySession);
         await _app.StartAsync();
     }
 
@@ -85,7 +73,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task APageFromRomTrace_GetsTheStateFirst_ThenTheRomState_ThenTheReplayState()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
+        using WebSocket socket = await ConnectPageAsync(_app);
 
         Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
@@ -95,11 +83,9 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task ANewPage_DoesntSendTheRomStateToThePagesAlreadyOpen()
     {
-        using WebSocket first = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(first);
+        using WebSocket first = await ConnectReadyPageAsync();
 
-        using WebSocket second = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(second);
+        using WebSocket second = await ConnectReadyPageAsync();
 
         // The first page gets the logger's state again (harmless), but no ROM state: that
         // would close a value it was typing into a table. Then the reply to its own command.
@@ -111,16 +97,14 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task TheSaveDefinitionAsJsonCommand_ReachesTheRomEditor()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         // No ROM is open, so there's nothing to save, but the ROM editor says so.
         await SendAsync(socket, """{"type":"rom.saveDefinitionAsJson"}""");
 
-        string error = await ReceiveAsync(socket);
+        JsonElement error = await ReceiveAsync(socket);
         Assert.Equal("error", TypeOf(error));
-        using JsonDocument json = JsonDocument.Parse(error);
-        Assert.Equal("Couldn't save the definition as JSON", json.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Couldn't save the definition as JSON", error.GetProperty("title").GetString());
     }
 
     [Fact]
@@ -128,24 +112,21 @@ public sealed class ClientHubTests : IAsyncLifetime
     {
         string romPath = Path.Combine(_folder, "test.bin");
         File.WriteAllBytes(romPath, new byte[16]);
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         // No definition in the folder has this ROM, so it can't be opened, but the ROM editor says so.
         await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.open", file = romPath }));
 
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, opening
         Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
-        string state = await ReceiveAsync(socket);
-        using JsonDocument json = JsonDocument.Parse(state);
-        Assert.Equal("Couldn't open the ROM.", json.RootElement.GetProperty("status").GetString());
+        JsonElement state = await ReceiveAsync(socket);
+        Assert.Equal("Couldn't open the ROM.", state.GetProperty("status").GetString());
     }
 
     [Fact]
     public async Task ABadRomCommand_IsIgnored()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         // indexes should be a list of numbers.
         await SendAsync(socket, "{\"type\":\"rom.set\",\"indexes\":\"all\"}");
@@ -157,166 +138,82 @@ public sealed class ClientHubTests : IAsyncLifetime
         Assert.Equal(WebSocketState.Open, socket.State);
     }
 
-    [Fact]
-    public async Task CheckingACombinedTable_ReadsTheRecipeAsThePageSendsIt()
+    // The JSON in the next two tests is what the builder page sends, as JSON.stringify writes it:
+    // a part with no way picked yet goes as "", and times is null for anything but addTimes. The
+    // server reads with RespectNullableAnnotations, so a null where a string is wanted would drop
+    // the command without an answer, and ReceiveAsync would time out. The names are made up. No
+    // ROM is open, so each is refused, but an answer comes only if the command was read.
+
+    [Theory]
+    [InlineData("check 1", """{"type":"rom.checkCombined","checkId":"check 1","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]}}""")]
+    // With no way picked yet.
+    [InlineData("0.123/1", """{"type":"rom.checkCombined","recipe":{"name":"","base":[],"parts":[{"tables":[],"way":"","times":null}]},"oldName":null,"checkId":"0.123/1"}""")]
+    // One that's being changed.
+    [InlineData("0.5/7", """{"type":"rom.checkCombined","recipe":{"name":"My Total","base":["My Base","My Other Base"],"parts":[{"tables":["My Advance"],"way":"addTimes","times":"IAM"},{"tables":["My Comp"],"way":"percent","times":null}]},"oldName":"My Total","checkId":"0.5/7"}""")]
+    public async Task CheckingACombinedTable_AsTheBuilderSendsIt_IsAnswered(string checkId, string command)
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
-        // The names are made up. With no ROM open it can't be checked, but the recipe was read:
-        // without it, the answer would say the command has none.
-        await SendAsync(socket, JsonSerializer.Serialize(new
-        {
-            type = "rom.checkCombined",
-            checkId = "check 1",
-            recipe = new { name = "My Total", @base = new[] { "My Base" }, parts = new[] { new { tables = new[] { "My Comp" }, way = "add", times = (string?)null } } },
-        }));
+        await SendAsync(socket, command);
 
-        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
-        Assert.Equal("check 1", answer.RootElement.GetProperty("checkId").GetString());
-        Assert.Equal("Open a ROM first.", answer.RootElement.GetProperty("problems")[0].GetString());
-        Assert.Equal(JsonValueKind.Null, answer.RootElement.GetProperty("preview").ValueKind);
-        using JsonDocument state = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal(0, state.RootElement.GetProperty("otherRecipes").GetArrayLength());
+        JsonElement answer = await ReceiveAsync(socket);
+        Assert.Equal("romCombinedCheck", TypeOf(answer));
+        Assert.Equal(checkId, answer.GetProperty("checkId").GetString());
+        Assert.Equal("Open a ROM first.", answer.GetProperty("problems")[0].GetString());
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("preview").ValueKind);
+        JsonElement state = await ReceiveAsync(socket);
+        Assert.Equal(0, state.GetProperty("otherRecipes").GetArrayLength());
     }
 
-    [Fact]
-    public async Task RemovingACombinedTable_WithNoFileForThem_IsRefused()
+    [Theory]
+    [InlineData("""{"type":"rom.saveCombined","requestId":"save 1","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]}}""",
+        "save 1", "Couldn't save the combined table", "Open a ROM first.")]
+    // romNumber is 0 before any ROM is opened, so it's taken.
+    [InlineData("""{"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"","times":null}]},"oldName":null,"romNumber":0,"requestId":"0.42/request 1"}""",
+        "0.42/request 1", "Couldn't save the combined table", "Open a ROM first.")]
+    [InlineData("""{"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]},"oldName":"My Old Total","romNumber":3}""",
+        null, "Couldn't save the combined table", "Another ROM was opened after this was sent, so it wasn't done.")]
+    [InlineData("""{"type":"rom.removeCombined","table":"My Total"}""",
+        null, "Couldn't remove the combined table", "RomTrace has no folder to keep combined tables in, so it couldn't be saved.")]
+    public async Task SavingOrRemovingACombinedTable_ThatsRefused_SaysWhy_ThenAnswersWithItsRequestId_BeforeTheState(
+        string command, string? requestId, string title, string problem)
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
-        await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.removeCombined", table = "My Total" }));
+        await SendAsync(socket, command);
 
-        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("RomTrace has no folder to keep combined tables in, so it couldn't be saved.", error.RootElement.GetProperty("text").GetString());
-    }
-
-    [Fact]
-    public async Task SavingOrRemovingACombinedTable_IsAnsweredWithItsRequestId_BeforeTheState()
-    {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
-
-        // With no ROM open, the save is refused, and the answer says why.
-        await SendAsync(socket, """{"type":"rom.saveCombined","requestId":"save 1","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]}}""");
-
-        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
-        AssertCombinedDone(await ReceiveAsync(socket), "save 1", "Open a ROM first.");
+        JsonElement error = await ReceiveAsync(socket);
+        Assert.Equal("error", TypeOf(error));
+        Assert.Equal(title, error.GetProperty("title").GetString());
+        Assert.Equal(problem, error.GetProperty("text").GetString());
+        JsonElement done = await ReceiveAsync(socket);
+        Assert.Equal(["problem", "requestId", "type"], NamesIn(done));
+        Assert.Equal("romCombinedDone", TypeOf(done));
+        Assert.Equal(requestId, done.GetProperty("requestId").GetString());
+        Assert.Equal(problem, done.GetProperty("problem").GetString());
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
-
-        // With no requestId sent, the answer has none.
-        await SendAsync(socket, """{"type":"rom.removeCombined","table":"My Total"}""");
-
-        Assert.Equal("error", TypeOf(await ReceiveAsync(socket)));
-        AssertCombinedDone(await ReceiveAsync(socket), null, "RomTrace has no folder to keep combined tables in, so it couldn't be saved.");
-        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
-    }
-
-    // Exactly { type, requestId, problem }, with these values.
-    private static void AssertCombinedDone(string json, string? requestId, string? problem)
-    {
-        using JsonDocument done = JsonDocument.Parse(json);
-        JsonElement root = done.RootElement;
-        Assert.Equal(["problem", "requestId", "type"], root.EnumerateObject().Select(property => property.Name).Order());
-        Assert.Equal("romCombinedDone", root.GetProperty("type").GetString());
-        Assert.Equal(requestId, root.GetProperty("requestId").GetString());
-        Assert.Equal(problem, root.GetProperty("problem").GetString());
-    }
-
-    // The JSON below is what the builder page sends, as JSON.stringify writes it: a part with no
-    // way picked yet goes as "", and times is null for anything but addTimes. The server reads
-    // with RespectNullableAnnotations, so a null where a string is wanted would drop the command
-    // without an answer, and ReceiveAsync would time out. The names are made up.
-
-    [Fact]
-    public async Task CheckingACombinedTable_AsTheBuilderSendsIt_WithAWayNotPickedYet_IsAnswered()
-    {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
-
-        await SendAsync(socket, """
-            {"type":"rom.checkCombined","recipe":{"name":"","base":[],"parts":[{"tables":[],"way":"","times":null}]},"oldName":null,"checkId":"0.123/1"}
-            """);
-
-        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
-        Assert.Equal("0.123/1", answer.RootElement.GetProperty("checkId").GetString());
-    }
-
-    [Fact]
-    public async Task CheckingACombinedTable_BeingChanged_AsTheBuilderSendsIt_IsAnswered()
-    {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
-
-        await SendAsync(socket, """
-            {"type":"rom.checkCombined","recipe":{"name":"My Total","base":["My Base","My Other Base"],"parts":[{"tables":["My Advance"],"way":"addTimes","times":"IAM"},{"tables":["My Comp"],"way":"percent","times":null}]},"oldName":"My Total","checkId":"0.5/7"}
-            """);
-
-        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("romCombinedCheck", answer.RootElement.GetProperty("type").GetString());
-        Assert.Equal("0.5/7", answer.RootElement.GetProperty("checkId").GetString());
-    }
-
-    [Fact]
-    public async Task SavingACombinedTable_AsTheBuilderSendsIt_WithItsRomNumber_IsReadAndAnswered()
-    {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
-
-        // romNumber is 0 before any ROM is opened, so it's taken, and the save is refused only
-        // because there's no ROM. Without the command read, no error would come.
-        await SendAsync(socket, """
-            {"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"","times":null}]},"oldName":null,"romNumber":0,"requestId":"0.42/request 1"}
-            """);
-
-        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("error", error.RootElement.GetProperty("type").GetString());
-        Assert.Equal("Couldn't save the combined table", error.RootElement.GetProperty("title").GetString());
-        Assert.Equal("Open a ROM first.", error.RootElement.GetProperty("text").GetString());
-        // Then the answer to the page that asked, and the state.
-        AssertCombinedDone(await ReceiveAsync(socket), "0.42/request 1", "Open a ROM first.");
-        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
-    }
-
-    [Fact]
-    public async Task SavingACombinedTable_WithAnOlderRomNumber_IsRefused()
-    {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
-
-        await SendAsync(socket, """
-            {"type":"rom.saveCombined","recipe":{"name":"My Total","base":["My Base"],"parts":[{"tables":["My Comp"],"way":"add","times":null}]},"oldName":"My Old Total","romNumber":3}
-            """);
-
-        using JsonDocument error = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("Another ROM was opened after this was sent, so it wasn't done.", error.RootElement.GetProperty("text").GetString());
     }
 
     [Fact]
     public async Task PickingAFolder_AnswersWithTheSamePickId()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, JsonSerializer.Serialize(new { type = "rom.pickFolder", pickId = "pick 1", folder = "" }));
         Assert.True(_dialogs.OpenWindowShowing.Wait(TimeSpan.FromSeconds(10)));
         _dialogs.UserCancels.Set();
 
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, waiting for the window
-        using JsonDocument answer = JsonDocument.Parse(await ReceiveAsync(socket));
-        Assert.Equal("folderPicked", answer.RootElement.GetProperty("type").GetString());
-        Assert.Equal("pick 1", answer.RootElement.GetProperty("pickId").GetString());
-        Assert.Equal(JsonValueKind.Null, answer.RootElement.GetProperty("folder").ValueKind);
+        JsonElement answer = await ReceiveAsync(socket);
+        Assert.Equal("folderPicked", answer.GetProperty("type").GetString());
+        Assert.Equal("pick 1", answer.GetProperty("pickId").GetString());
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("folder").ValueKind);
     }
 
     [Fact]
     public async Task ACommand_ReachesTheSession_AndTheNewStateComesBack()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, "{\"type\":\"refreshCables\"}");
 
@@ -326,8 +223,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task TheValuesARomTableFollows_ReachTheSession()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         // What the page sends when a table opens. If it couldn't be read, it would be ignored, with no state back.
         await SendAsync(socket, "{\"type\":\"tickForTable\",\"table\":\"1/Timing\",\"values\":[{\"id\":\"P8\",\"name\":\"Engine Speed\",\"units\":\"rpm\"}]}");
@@ -338,8 +234,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task WhileTheOpenWindowIsShowing_ThePagesOtherCommandsStillRun()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, "{\"type\":\"rom.open\"}");
         Assert.Equal("romState", TypeOf(await ReceiveAsync(socket))); // busy, waiting for the window
@@ -356,8 +251,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task WhileAReplayCommandIsSlow_ThePagesOtherCommandsStillRun()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
         _replayCanCarryOn.Reset();
 
         await SendAsync(socket, "{\"type\":\"replay.open\",\"files\":[\"a.csv\"]}");
@@ -385,8 +279,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task BadMessages_AreIgnored_AndThePageStaysConnected()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, "not json");
         await SendAsync(socket, "{}");
@@ -395,25 +288,23 @@ public sealed class ClientHubTests : IAsyncLifetime
         await SendAsync(socket, "{\"type\":\"refreshCables\"}");
 
         // Only the last one does anything, so the next message is its state.
-        string reply = await ReceiveAsync(socket);
+        JsonElement reply = await ReceiveAsync(socket);
         Assert.Equal("state", TypeOf(reply));
-        using JsonDocument json = JsonDocument.Parse(reply);
-        Assert.Equal(_folder, json.RootElement.GetProperty("settings").GetProperty("logFolder").GetString());
+        Assert.Equal(_folder, reply.GetProperty("settings").GetProperty("logFolder").GetString());
         Assert.Equal(WebSocketState.Open, socket.State);
     }
 
     [Fact]
     public async Task APageFromAnotherSite_IsRefused()
     {
-        await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync("http://evil.example"));
+        await Assert.ThrowsAnyAsync<Exception>(() => ConnectPageAsync(_app, "http://evil.example"));
         Assert.Equal(0, Hub.PageCount);
     }
 
     [Fact]
     public async Task APageThatCloses_IsForgotten_AndGetsAnAnswer()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
         Assert.Equal(1, Hub.PageCount);
 
         // CloseAsync waits for the hub to answer the close.
@@ -430,8 +321,7 @@ public sealed class ClientHubTests : IAsyncLifetime
         bool secondWasTold = false;
         Hub.PageClosed += () => throw new InvalidOperationException("Made to fail.");
         Hub.PageClosed += () => secondWasTold = true;
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
@@ -459,8 +349,7 @@ public sealed class ClientHubTests : IAsyncLifetime
     [Fact]
     public async Task AReplayCommand_ReachesTheReplay()
     {
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, "{\"type\":\"replay.refresh\"}");
 
@@ -484,11 +373,10 @@ public sealed class ClientHubTests : IAsyncLifetime
         var quit = new TaskCompletionSource();
         _session.QuitRequested += () => quit.TrySetResult();
         _session.QuitRequested += _app.Lifetime.StopApplication; // as in Program.cs
-        using WebSocket socket = await ConnectAsync(GoodOrigin);
-        await ReceiveFirstMessagesAsync(socket);
+        using WebSocket socket = await ConnectReadyPageAsync();
 
         await SendAsync(socket, "{\"type\":\"connect\",\"cable\":\"Slow cable\"}");
-        Assert.Contains("\"busy\":true", await ReceiveAsync(socket)); // it's connecting now
+        Assert.True((await ReceiveAsync(socket)).GetProperty("busy").GetBoolean()); // it's connecting now
         await SendAsync(socket, "{\"type\":\"quit\"}");
 
         await quit.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -509,60 +397,14 @@ public sealed class ClientHubTests : IAsyncLifetime
         })];
     }
 
-    private async Task<WebSocket> ConnectAsync(string origin)
+    // A page past the first messages every page gets: the logger's state, the ROM editor's and
+    // the replay's.
+    private async Task<WebSocket> ConnectReadyPageAsync()
     {
-        WebSocketClient client = _app.GetTestServer().CreateWebSocketClient();
-        client.ConfigureRequest = request => request.Headers.Origin = origin;
-        return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
-    }
-
-    // Every page gets the logger's state, the ROM editor's state and the replay's state first.
-    private static async Task ReceiveFirstMessagesAsync(WebSocket socket)
-    {
+        WebSocket socket = await ConnectPageAsync(_app);
         await ReceiveAsync(socket);
         await ReceiveAsync(socket);
         await ReceiveAsync(socket);
-    }
-
-    private static async Task SendAsync(WebSocket socket, string text)
-    {
-        await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, CancellationToken.None);
-    }
-
-    // Every message from RomTrace has a "type", like state, row, romState or error.
-    private static string? TypeOf(string message)
-    {
-        using JsonDocument json = JsonDocument.Parse(message);
-        return json.RootElement.GetProperty("type").GetString();
-    }
-
-    private static async Task<string> ReceiveAsync(WebSocket socket)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var buffer = new byte[64 * 1024];
-        using var message = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await socket.ReceiveAsync(buffer, timeout.Token);
-            message.Write(buffer, 0, result.Count);
-        }
-        while (!result.EndOfMessage);
-
-        return Encoding.UTF8.GetString(message.ToArray());
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        DateTime giveUp = DateTime.UtcNow.AddSeconds(5);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > giveUp)
-            {
-                throw new TimeoutException("It didn't happen in time.");
-            }
-
-            await Task.Delay(20);
-        }
+        return socket;
     }
 }

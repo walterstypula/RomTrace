@@ -717,59 +717,35 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveSettings_WritesTheFile()
+    public async Task SaveSettings_WritesTheFile_UsesThem_AndSendsThemToThePage()
     {
         using LoggerSession session = CreateSession();
-        var settings = new AppSettings { LogFolder = Path.Combine(_folder, "other logs"), DefinitionFolders = [_folder], PluginFolders = [] };
-
-        await session.RunAsync(new Command("saveSettings", Settings: settings));
-
-        Assert.Equal(settings.LogFolder, AppSettings.Load(SettingsPath).LogFolder);
-        Assert.Equal(settings.LogFolder, LastState().Settings.LogFolder);
-    }
-
-    [Fact]
-    public async Task SaveSettings_KeepsTheTheme_AndSendsItToThePage()
-    {
-        using LoggerSession session = CreateSession();
-        var settings = new AppSettings { LogFolder = _folder, Theme = "rally" };
-
-        await session.RunAsync(new Command("saveSettings", Settings: settings));
-
-        Assert.Equal("rally", AppSettings.Load(SettingsPath).Theme);
-        Assert.Equal("rally", LastState().Settings.Theme);
-    }
-
-    [Fact]
-    public async Task SaveSettings_KeepsIgnoreDefinitionLimits_AndSendsItToThePage()
-    {
-        using LoggerSession session = CreateSession();
-        var settings = new AppSettings { LogFolder = _folder, IgnoreDefinitionLimits = true };
-
-        await session.RunAsync(new Command("saveSettings", Settings: settings));
-
-        Assert.True(AppSettings.Load(SettingsPath).IgnoreDefinitionLimits);
-        Assert.True(LastState().Settings.IgnoreDefinitionLimits);
-        Assert.True(session.Settings.IgnoreDefinitionLimits);
-    }
-
-    [Fact]
-    public async Task SaveSettings_KeepsTheKnockValues_AndSaysTheyChanged()
-    {
-        using LoggerSession session = CreateSession();
-        bool saved = false;
-        session.SettingsSaved += () => saved = true;
+        bool saidTheyChanged = false;
+        session.SettingsSaved += () => saidTheyChanged = true;
         var settings = new AppSettings
         {
-            LogFolder = _folder,
+            LogFolder = Path.Combine(_folder, "other logs"),
+            DefinitionFolders = [_folder],
+            PluginFolders = [],
+            Theme = "rally",
+            IgnoreDefinitionLimits = true,
             Knock = new KnockSettings { FallingValues = ["Test Correction"], RisingValues = [], DetailValues = ["Test Speed"] },
         };
 
         await session.RunAsync(new Command("saveSettings", Settings: settings));
 
-        Assert.True(saved);
-        Assert.Equal(["Test Correction"], AppSettings.Load(SettingsPath).Knock.FallingValues);
-        Assert.Equal(["Test Speed"], LastState().Settings.Knock.DetailValues);
+        Assert.True(saidTheyChanged);
+        Assert.True(session.Settings.IgnoreDefinitionLimits);
+        AppSettings inTheFile = AppSettings.Load(SettingsPath);
+        Assert.Equal(settings.LogFolder, inTheFile.LogFolder);
+        Assert.Equal("rally", inTheFile.Theme);
+        Assert.True(inTheFile.IgnoreDefinitionLimits);
+        Assert.Equal(["Test Correction"], inTheFile.Knock.FallingValues);
+        AppSettings onThePage = LastState().Settings;
+        Assert.Equal(settings.LogFolder, onThePage.LogFolder);
+        Assert.Equal("rally", onThePage.Theme);
+        Assert.True(onThePage.IgnoreDefinitionLimits);
+        Assert.Equal(["Test Speed"], onThePage.Knock.DetailValues);
         Assert.Equal("Subaru", Assert.Single(LastState().KnockPresets).Name); // for the Settings window
     }
 
@@ -1688,16 +1664,22 @@ public sealed class LoggerSessionTests : IDisposable
         Assert.Contains("Ticked Test Speed (rpm) for the ROM table.", LastState().Status);
     }
 
-    [Fact]
-    public async Task TickForTable_InUnitsTheEcuCantLog_SaysSo_AndTicksNothing()
+    [Theory]
+    [InlineData("P101", "Engine Load", "kPa", "This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.")]
+    [InlineData("P101", "", "kPa", "This ECU can't log kPa, so")] // with no name, it's named by its units
+    [InlineData("P999", "Test Speed", "rpm", "This ECU can't log Test Speed (rpm), so")] // with an ID, it isn't looked for by name
+    [InlineData("", "Test Speed", "Hz", "This ECU can't log Test Speed (Hz), so the ROM table can't show where the car is on that axis.")]
+    [InlineData("", "Made Up Axis", "rpm", "The ROM table's definition doesn't say which logged value its axis \"Made Up Axis\" is, and this ECU logs nothing of that name, so the table can't show where the car is on that axis.")]
+    [InlineData("", "  ", "rpm", "The ROM table's definition doesn't say which logged value its axis with no name is")]
+    public async Task TickForTable_AValueTheEcuCantLog_SaysSo_AndTicksNothing(string id, string name, string units, string expected)
     {
         using LoggerSession session = CreateSession();
         await session.RunAsync(new Command("connect", Cable: Simulator));
 
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P101", "Engine Load", "kPa")]));
+        await session.RunAsync(new Command("tickForTable", Values: [new TableValue(id, name, units)]));
 
         Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
-        Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", LastState().Status);
+        Assert.StartsWith(expected, LastState().Status);
     }
 
     [Fact]
@@ -1711,44 +1693,6 @@ public sealed class LoggerSessionTests : IDisposable
 
         Assert.Equal(["ecu/P103/rpm"], LastState().Parameters.Where(p => p.Selected).Select(p => p.Key));
         Assert.StartsWith("Ticked Test Speed (rpm) for the ROM table.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task TickForTable_AValueGivenOnlyByName_InUnitsTheEcuCantLog_SaysSo()
-    {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
-
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Test Speed", "Hz")]));
-
-        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
-        Assert.StartsWith("This ECU can't log Test Speed (Hz), so the ROM table can't show where the car is on that axis.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task TickForTable_AValueGivenOnlyByName_ThatNoParameterHas_SaysTheDefinitionDoesntSay()
-    {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
-
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "Made Up Axis", "rpm")]));
-
-        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
-        Assert.StartsWith(
-            "The ROM table's definition doesn't say which logged value its axis \"Made Up Axis\" is, and this ECU logs nothing of that name, so the table can't show where the car is on that axis.",
-            LastState().Status);
-    }
-
-    [Fact]
-    public async Task TickForTable_AValueWithNoIdAndNoName_TicksNothingAndSaysSo()
-    {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
-
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("", "  ", "rpm")]));
-
-        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
-        Assert.Contains("with no name", LastState().Status);
     }
 
     [Fact]
@@ -1855,19 +1799,6 @@ public sealed class LoggerSessionTests : IDisposable
         string status = LastState().Status;
         Assert.StartsWith("This ECU can't log Engine Load (kPa), so the ROM table can't show where the car is on that axis.", status);
         Assert.Contains("The ROM table's definition doesn't say which logged value its axis \"Made Up Axis\" is", status);
-    }
-
-    [Fact]
-    public async Task TickForTable_AValueWithAnId_IsNotFoundByName()
-    {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
-
-        // The name is the simulator's engine speed, but the ID given is one it hasn't.
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P999", "Test Speed", "rpm")]));
-
-        Assert.DoesNotContain(LastState().Parameters, p => p.Selected);
-        Assert.StartsWith("This ECU can't log Test Speed (rpm), so", LastState().Status);
     }
 
     [Fact]
@@ -2025,17 +1956,6 @@ public sealed class LoggerSessionTests : IDisposable
 
         Assert.Equal(["ecu/P102/F"], TickedKeys());
         Assert.Contains("Ticked Test Temperature (F) for the ROM table.", LastState().Status);
-    }
-
-    [Fact]
-    public async Task TickForTable_AnAxisWithNoName_IsNamedByItsUnits()
-    {
-        using LoggerSession session = CreateSession();
-        await session.RunAsync(new Command("connect", Cable: Simulator));
-
-        await session.RunAsync(new Command("tickForTable", Values: [new TableValue("P101", "", "kPa")]));
-
-        Assert.StartsWith("This ECU can't log kPa, so", LastState().Status);
     }
 
     [Fact]

@@ -740,23 +740,6 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.Equal($"Made Grid: it has {name}, which RomTrace doesn't read on a table yet.", Assert.Single(resolved.LeftOut));
     }
 
-    [Fact]
-    public void AnAttributeThatWouldChangeHowTheBytesAreRead_OnAnAxis_LeavesTheTableOut()
-    {
-        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
-            romTables: """<table name="Made Row" address="10"><table name="Y" address="80" offset="1" /></table>""",
-            baseTables: """
-                <table name="Made Row" type="2D" scaling="MadeByte">
-                  <table name="Made Along" type="Y Axis" elements="2" scaling="MadeByte" />
-                </table>
-                """);
-
-        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
-
-        Assert.Empty(resolved.Tables);
-        Assert.EndsWith("it has offset, which RomTrace doesn't read on a table yet.", Assert.Single(resolved.LeftOut));
-    }
-
     [Theory]
     [InlineData("1D")]
     [InlineData("2D")]
@@ -868,11 +851,13 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.Equal("Made Value: it changes its base table's scaling, which RomTrace can't follow yet.", Assert.Single(resolved.LeftOut));
     }
 
-    [Fact]
-    public void ARomAxisThatChangesItsBasesScaling_LeavesTheTableOut()
+    [Theory]
+    [InlineData("offset=\"1\"", "it has offset, which RomTrace doesn't read on a table yet.")]
+    [InlineData("scaling=\"MadeByte\"", "it changes its base table's scaling, which RomTrace can't follow yet.")]
+    public void ARomAxisRomTraceCantFollow_LeavesTheTableOut(string attribute, string problem)
     {
         IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
-            romTables: """<table name="Made Row" address="10"><table name="Y" address="80" scaling="MadeByte" /></table>""",
+            romTables: $"""<table name="Made Row" address="10"><table name="Y" address="80" {attribute} /></table>""",
             baseTables: """
                 <table name="Made Row" type="2D" scaling="MadeByte">
                   <table name="Made Along" type="Y Axis" elements="2" scaling="MadeByte" />
@@ -882,7 +867,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
 
         Assert.Empty(resolved.Tables);
-        Assert.EndsWith("it changes its base table's scaling, which RomTrace can't follow yet.", Assert.Single(resolved.LeftOut));
+        Assert.EndsWith(problem, Assert.Single(resolved.LeftOut));
     }
 
     [Fact]
@@ -1075,22 +1060,6 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
     }
 
     [Fact]
-    public void ALimitThatIsntANumber_LeavesTheTableOut_NamingTheScalingsLine()
-    {
-        IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
-            romTables: """<table name="Made Value" address="20" />""",
-            baseTables: """
-                <scaling name="MadeLimited" units="u" toexpr="x" frexpr="x" min="none" storagetype="uint8" />
-                <table name="Made Value" type="1D" scaling="MadeLimited" />
-                """);
-
-        ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
-
-        Assert.Empty(resolved.Tables);
-        Assert.Equal("Made Value: line 4 of base.xml: min=\"none\" isn't a number.", Assert.Single(resolved.LeftOut));
-    }
-
-    [Fact]
     public void ALongLimitThatIsntANumber_IsCutShortInTheReason()
     {
         IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
@@ -1106,11 +1075,12 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
     }
 
     [Theory]
-    [InlineData("inc=\"1e999\"")]
-    [InlineData("inc=\"1e308\"")] // ten of these, the big step, is infinity
-    [InlineData("max=\"Infinity\"")]
-    [InlineData("min=\"NaN\"")]
-    public void ANumberThatIsntFinite_LeavesTheTableOut_NamingTheScalingsLine(string attribute)
+    [InlineData("min=\"none\"", "isn't a number.")]
+    [InlineData("inc=\"1e999\"", "isn't a number RomTrace can use.")]
+    [InlineData("inc=\"1e308\"", "isn't a number RomTrace can use.")] // ten of these, the big step, is infinity
+    [InlineData("max=\"Infinity\"", "isn't a number RomTrace can use.")]
+    [InlineData("min=\"NaN\"", "isn't a number RomTrace can use.")]
+    public void ALimitOrStepThatCantBeUsed_LeavesTheTableOut_NamingTheScalingsLine(string attribute, string problem)
     {
         IReadOnlyList<DefinitionRom> chain = LoadRomAndBase(
             romTables: """<table name="Made Value" address="20" />""",
@@ -1122,7 +1092,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         ResolvedTables resolved = TableResolver.Resolve(chain, 1024);
 
         Assert.Empty(resolved.Tables);
-        Assert.Equal($"Made Value: line 4 of base.xml: {attribute} isn't a number RomTrace can use.", Assert.Single(resolved.LeftOut));
+        Assert.Equal($"Made Value: line 4 of base.xml: {attribute} {problem}", Assert.Single(resolved.LeftOut));
     }
 
     [Fact]

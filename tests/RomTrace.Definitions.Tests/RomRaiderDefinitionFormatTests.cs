@@ -422,56 +422,17 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         Assert.Equal([$"Made: line 4 of badsize.xml: {problem}"], resolved.LeftOut);
     }
 
-    [Fact]
-    public void LoadChain_ALimitThatIsntANumber_LeavesOnlyThatTableOut_SayingWhereItIs()
-    {
-        // Dropping the limit would let a value be set past it, so the table isn't shown.
-        string file = WriteFile("badlimit.xml", """
-            <roms>
-              <rom>
-                <romid><xmlid>MADE0001</xmlid></romid>
-                <table type="2D" name="Made" storageaddress="0" sizey="2">
-                  <scaling units="made" max="lots" />
-                </table>
-                <table type="2D" name="Made Fine" storageaddress="4" sizey="2" />
-              </rom>
-            </roms>
-            """);
-
-        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
-
-        Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
-        Assert.Equal(["Made: line 5 of badlimit.xml: max=\"lots\" isn't a number."], resolved.LeftOut);
-    }
-
-    [Fact]
-    public void LoadChain_ALongLimitThatIsntANumber_IsShownWholeInTheReason()
-    {
-        string longText = new('z', 50);
-        string file = WriteFile("longlimit.xml", $"""
-            <roms>
-              <rom>
-                <romid><xmlid>MADE0001</xmlid></romid>
-                <table type="2D" name="Made" storageaddress="0" sizey="2">
-                  <scaling units="made" max="{longText}" />
-                </table>
-              </rom>
-            </roms>
-            """);
-
-        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
-
-        Assert.Equal([$"Made: line 5 of longlimit.xml: max=\"{longText}\" isn't a number."], resolved.LeftOut);
-    }
-
     [Theory]
-    [InlineData("fineincrement=\"1e999\"")]
-    [InlineData("coarseincrement=\"NaN\"")]
-    [InlineData("min=\"-Infinity\"")]
-    public void LoadChain_ANumberThatIsntFinite_LeavesOnlyThatTableOut(string attribute)
+    [InlineData("max=\"lots\"", "isn't a number.")]
+    [InlineData("max=\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"", "isn't a number.")] // however long, it's shown whole
+    [InlineData("fineincrement=\"1e999\"", "isn't a number RomTrace can use.")] // it reads as infinity
+    [InlineData("coarseincrement=\"NaN\"", "isn't a number RomTrace can use.")]
+    [InlineData("min=\"-Infinity\"", "isn't a number RomTrace can use.")]
+    public void LoadChain_ALimitOrStepThatCantBeUsed_LeavesOnlyThatTableOut_SayingWhereItIs(string attribute, string problem)
     {
-        // "1e999" reads as infinity. A limit or step like that is no use, and can't be saved.
-        string file = WriteFile("notfinite.xml", $"""
+        // Dropping the limit would let a value be set past it, so the table isn't shown. And a
+        // limit or step that's infinite is no use, and can't be saved.
+        string file = WriteFile("badlimit.xml", $"""
             <roms>
               <rom>
                 <romid><xmlid>MADE0001</xmlid></romid>
@@ -486,7 +447,7 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
 
         Assert.Equal(["Made Fine"], resolved.Tables.Select(table => table.Name));
-        Assert.Equal([$"Made: line 5 of notfinite.xml: {attribute} isn't a number RomTrace can use."], resolved.LeftOut);
+        Assert.Equal([$"Made: line 5 of badlimit.xml: {attribute} {problem}"], resolved.LeftOut);
     }
 
     [Fact]
@@ -658,14 +619,16 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         Assert.Equal([OneValueProblem("Made Switch")], resolved.LeftOut);
     }
 
-    [Fact]
-    public void LoadChain_A1DTableWithASizeOfZero_IsLeftOut_AsASizeThatDoesntMakeSense()
+    [Theory]
+    [InlineData("0", "a size of 0 doesn't make sense.")]
+    [InlineData("", "line 4 of badsize1d.xml: sizey=\"\" isn't a whole number.")]
+    public void LoadChain_A1DTableWithASizeThatCantBeUsed_IsLeftOut_SayingWhy(string size, string problem)
     {
-        string file = WriteFile("zero1d.xml", """
+        string file = WriteFile("badsize1d.xml", $"""
             <roms>
               <rom>
                 <romid><xmlid>MADE0001</xmlid></romid>
-                <table type="1D" name="Made" storageaddress="0" sizey="0" />
+                <table type="1D" name="Made" storageaddress="0" sizey="{size}" />
               </rom>
             </roms>
             """);
@@ -673,7 +636,7 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
         ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
 
         Assert.Empty(resolved.Tables);
-        Assert.Equal(["Made: a size of 0 doesn't make sense."], resolved.LeftOut);
+        Assert.Equal([$"Made: {problem}"], resolved.LeftOut);
     }
 
     private static string OneValueProblem(string tableName) =>
@@ -706,25 +669,6 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
 
         Assert.Empty(resolved.LeftOut);
         Assert.Equal(9, rom.ReadValue(table.Cells!, 0));
-    }
-
-    [Fact]
-    public void LoadChain_A1DTableWithABlankSize_IsLeftOut_AsNotAWholeNumber()
-    {
-        string file = WriteFile("blanksize.xml", """
-            <roms>
-              <rom>
-                <romid><xmlid>MADE0001</xmlid></romid>
-                <table type="1D" name="Made" storageaddress="0" sizey="" />
-              </rom>
-            </roms>
-            """);
-
-        ResolvedTables resolved = TableResolver.Resolve(_romRaider.LoadChain(file, "MADE0001", NoOtherFile), 1024);
-
-        Assert.Empty(resolved.Tables);
-        Assert.Single(resolved.LeftOut);
-        Assert.Contains("sizey=\"\" isn't a whole number", resolved.LeftOut[0]);
     }
 
     [Fact]
@@ -868,20 +812,12 @@ public sealed class RomRaiderDefinitionFormatTests : IDisposable
             ex.Message);
     }
 
-    [Fact]
-    public void LoadChain_ABaseThatMovesEveryAddress_IsRefused_InAnyCapitals()
+    [Theory]
+    [InlineData("", "<RamOffset>8000</RamOffset>")] // in any capitals
+    [InlineData("<ramoffset>0</ramoffset>", "<ramoffset>8000</ramoffset>")] // the ROM's zero can't be trusted to undo it
+    public void LoadChain_ABaseThatMovesEveryAddress_IsRefused(string romsOffset, string basesOffset)
     {
-        string file = FileWithRamOffset("", "<RamOffset>8000</RamOffset>");
-
-        var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
-        Assert.StartsWith("ROM MADEBASE in shifted.xml gives ramoffset \"8000\"", ex.Message);
-    }
-
-    [Fact]
-    public void LoadChain_ARamOffsetOfZero_OverABaseThatMovesEveryAddress_IsStillRefused()
-    {
-        // The ROM's zero can't be trusted to undo the base's offset, so the safe side is kept.
-        string file = FileWithRamOffset("<ramoffset>0</ramoffset>", "<ramoffset>8000</ramoffset>");
+        string file = FileWithRamOffset(romsOffset, basesOffset);
 
         var ex = Assert.Throws<RomDefinitionException>(() => _romRaider.LoadChain(file, "MADE0001", NoOtherFile));
         Assert.StartsWith("ROM MADEBASE in shifted.xml gives ramoffset \"8000\"", ex.Message);

@@ -1,10 +1,6 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RomTrace.Definitions.Json;
 using RomTrace.LiveTuning;
@@ -13,6 +9,7 @@ using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
 using RomTrace.Settings;
+using static RomTrace.Web.Tests.TestSite;
 
 namespace RomTrace.Web.Tests;
 
@@ -22,8 +19,6 @@ namespace RomTrace.Web.Tests;
 /// </summary>
 public sealed class LiveOnPagesTests : IAsyncLifetime
 {
-    private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(20);
-
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTraceLivePages").FullName;
     private readonly LiveTuner _tuner = new();
     private readonly LoggerSession _session;
@@ -48,23 +43,8 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
             }
             """);
         _romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()], recipesPath: recipesPath);
-        _app = BuildApp();
-    }
-
-    // The same setup as Program.cs, but in memory.
-    private WebApplication BuildApp()
-    {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(_session);
-        builder.Services.AddSingleton(_romSession);
-        builder.Services.AddSingleton(new ReplaySession(() => _folder, () => null));
-        builder.Services.AddSingleton<ClientHub>();
-        WebApplication app = builder.Build();
-        app.UseWebSockets();
-        app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
-        _ = new LiveOnPages(_tuner, _session, _romSession, app.Services.GetRequiredService<ClientHub>());
-        return app;
+        _app = BuildApp(_session, _romSession, new ReplaySession(() => _folder, () => null));
+        _ = new LiveOnPages(_tuner, _session, _romSession, _app.Services.GetRequiredService<ClientHub>());
     }
 
     public Task InitializeAsync() => _app.StartAsync();
@@ -89,49 +69,11 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
 
     private Task ConnectSimulatorAsync() => _session.RunAsync(new Command("connect", Cable: "Simulator: around town"));
 
-    private async Task<WebSocket> ConnectPageAsync()
-    {
-        WebSocketClient client = _app.GetTestServer().CreateWebSocketClient();
-        client.ConfigureRequest = request => request.Headers.Origin = "http://localhost:5280";
-        return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
-    }
-
-    private static Task SendAsync(WebSocket socket, string type, string table,
+    private static Task SendAboutAsync(WebSocket socket, string type, string table,
         string? from = null, uint patchNumber = PatchedRom.PatchNumber, bool? on = null, int? cells = null)
     {
         string json = JsonSerializer.Serialize(new { type, romNumber = 1, patchNumber, table, from, on, cells });
-        return socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
-    }
-
-    // The next message of this type that the test is waiting for. Any other that comes first is
-    // passed over.
-    private static async Task<JsonElement> ReceiveAsync(WebSocket socket, string type, Func<JsonElement, bool>? isIt = null)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        while (true)
-        {
-            JsonElement message = await ReceiveAnyAsync(socket, limit.Token);
-            if (message.GetProperty("type").GetString() == type && (isIt is null || isIt(message)))
-            {
-                return message;
-            }
-        }
-    }
-
-    private static async Task<JsonElement> ReceiveAnyAsync(WebSocket socket, CancellationToken limit)
-    {
-        var buffer = new byte[64 * 1024];
-        using var message = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await socket.ReceiveAsync(buffer, limit);
-            message.Write(buffer, 0, result.Count);
-        }
-        while (!result.EndOfMessage);
-
-        using JsonDocument json = JsonDocument.Parse(message.ToArray());
-        return json.RootElement.Clone();
+        return SendAsync(socket, json);
     }
 
     private static JsonElement Table(JsonElement liveState, string name) =>
@@ -139,17 +81,6 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
 
     private static Func<JsonElement, bool> TableIs(string name, string state) => liveState =>
         liveState.GetProperty("tables").GetArrayLength() > 0 && Table(liveState, name).GetProperty("state").GetString() == state;
-
-    private static string[] NamesIn(JsonElement thing) => thing.EnumerateObject().Select(property => property.Name).Order().ToArray();
-
-    private async Task WaitUntilAsync(Func<LiveStateMessage, bool> isSo)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        while (!isSo(_tuner.State))
-        {
-            await Task.Delay(10, limit.Token);
-        }
-    }
 
     private static bool IsFromTheEcu(JsonElement parameter) => parameter.GetProperty("source").GetString() == "ECU";
 
@@ -162,7 +93,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task ANewPage_IsToldTheState()
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
         JsonElement state = await ReceiveAsync(socket, "liveState");
 
@@ -181,13 +112,13 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     {
         await OpenRomAsync();
         await ChangeFirstTimingCellAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
         await ConnectSimulatorAsync(); // filled with the ROM as it was opened
         JsonElement differs = await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "differs"));
         Assert.Equal(1, Table(differs, PatchedRom.Timing).GetProperty("cellsDiffering").GetInt32());
 
-        await SendAsync(socket, "live.startFrom", PatchedRom.Timing, from: "car");
+        await SendAboutAsync(socket, "live.startFrom", PatchedRom.Timing, from: "car");
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "inStep"));
     }
 
@@ -195,11 +126,11 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task ReadAgain_ReadsTheTableAgain()
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await ConnectSimulatorAsync();
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Boost, "inStep")); // the last one read
 
-        await SendAsync(socket, "live.readAgain", PatchedRom.Timing);
+        await SendAboutAsync(socket, "live.readAgain", PatchedRom.Timing);
 
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "notChecked"));
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "inStep"));
@@ -216,9 +147,9 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task WhatCantBeDone_IsSaid_AndTheStateIsSentAgain(string type, string? from, uint patchNumber, string title, string text)
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
-        await SendAsync(socket, type, PatchedRom.Timing, from, patchNumber);
+        await SendAboutAsync(socket, type, PatchedRom.Timing, from, patchNumber);
 
         JsonElement error = await ReceiveAsync(socket, "error");
         Assert.Equal(title, error.GetProperty("title").GetString());
@@ -256,7 +187,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     {
         await OpenRomAsync();
         await _romSession.RunAsync(new RomCommand("rom.openTable", Table: PatchedRom.Boost));
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await ConnectSimulatorAsync();
         JsonElement connected = await ReceiveAsync(socket, "state", HasEcuValues);
         string key = connected.GetProperty("parameters").EnumerateArray().First(IsFromTheEcu).GetProperty("key").GetString()!;
@@ -266,14 +197,14 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
         await _session.RunAsync(new Command("select", Key: key, On: true));
         await _session.RunAsync(new Command("disconnect"));
         await ConnectSimulatorAsync();
-        await WaitUntilAsync(state => IsChecked(state, PatchedRom.Boost));
+        await WaitUntilAsync(() => IsChecked(_tuner.State, PatchedRom.Boost));
 
         // The others may have been begun before the file was, but can't be finished while it's open.
         Assert.False(IsChecked(_tuner.State, PatchedRom.Fuel));
         Assert.StartsWith("Waiting", _tuner.State.Tables.Single(table => table.Name == PatchedRom.Fuel).Text);
 
         await _session.RunAsync(new Command("setLogging", On: false));
-        await WaitUntilAsync(state => IsChecked(state, PatchedRom.Fuel));
+        await WaitUntilAsync(() => IsChecked(_tuner.State, PatchedRom.Fuel));
     }
 
     // Turns writing on from this page, with every table in step.
@@ -281,7 +212,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     {
         await ConnectSimulatorAsync();
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Boost, "inStep")); // the last one read
-        await SendAsync(socket, "live.allowWriting", "", on: true);
+        await SendAboutAsync(socket, "live.allowWriting", "", on: true);
         await ReceiveAsync(socket, "liveState", state => state.GetProperty("writing").GetString() == "on");
     }
 
@@ -289,7 +220,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task WritingTurnedOn_SendsAChange_UntilItsTurnedOff()
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await TurnOnWritingAsync(socket);
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "inStep")); // all are read again
 
@@ -297,7 +228,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
         await ReceiveAsync(socket, "liveState", state => Table(state, PatchedRom.Timing).GetProperty("waitingCells").GetInt32() == 1);
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "inStep"));
 
-        await SendAsync(socket, "live.allowWriting", "", on: false);
+        await SendAboutAsync(socket, "live.allowWriting", "", on: false);
         await ReceiveAsync(socket, "liveState", state => state.GetProperty("writing").GetString() == "ask");
         await _romSession.RunAsync(new RomCommand("rom.undo"));
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "differs"));
@@ -308,11 +239,11 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     {
         await OpenRomAsync();
         await ChangeFirstTimingCellAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await TurnOnWritingAsync(socket);
         await ReceiveAsync(socket, "liveState", state => Table(state, PatchedRom.Timing).GetProperty("canStartFromTable").GetBoolean());
 
-        await SendAsync(socket, "live.startFrom", PatchedRom.Timing, from: "table", cells: 1);
+        await SendAboutAsync(socket, "live.startFrom", PatchedRom.Timing, from: "table", cells: 1);
 
         await ReceiveAsync(socket, "liveState", TableIs(PatchedRom.Timing, "inStep"));
         byte inRom = await _romSession.EditOpenRomAsync(1, null, LongWait, open => new RomEdit<byte>(open.Rom.ReadBytes(PatchedRom.TimingAt, 1)[0]));
@@ -323,8 +254,8 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task WhenAPageCloses_WritingIsTurnedOff()
     {
         await OpenRomAsync();
-        using WebSocket staying = await ConnectPageAsync();
-        using WebSocket closing = await ConnectPageAsync();
+        using WebSocket staying = await ConnectPageAsync(_app);
+        using WebSocket closing = await ConnectPageAsync(_app);
         await TurnOnWritingAsync(staying);
 
         await closing.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
@@ -337,7 +268,7 @@ public sealed class LiveOnPagesTests : IAsyncLifetime
     public async Task WhileWritingIsOn_AnAgentsChangeToALiveTable_IsRefused()
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await TurnOnWritingAsync(socket);
 
         await Assert.ThrowsAsync<RomEditRefusedException>(() => _romSession.EditOpenRomAsync(1, "an agent", LongWait, open =>

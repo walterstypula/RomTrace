@@ -213,15 +213,11 @@ public sealed class RealRomCheckerTests : IDisposable
         Assert.Single(report.Checked);
     }
 
-    [Fact]
-    public async Task OnA16BitRom_TheChecksumsMustStayAsTheyWere()
+    // Checks a ROM, and a file RomRaider made from it by changing the one cell and nothing else,
+    // not even the checksums.
+    private async Task AssertOnlyTheCellChangesAsync(byte[] original, string saidOfTheRom)
     {
-        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
-        // As a 32-bit ROM's, these checksums would be wrong. On a 16-bit one they're just bytes.
-        byte[] original = TestRom.Bytes();
-        original[0x308] ^= 0xFF;
         WriteRom("original.bin", original);
-        // RomRaider changes the cell and nothing else.
         byte[] tuned = (byte[])original.Clone();
         tuned[TimingCellAddress] = StoredFor12Point5;
         WriteRomRaiderFile("tuned.bin", tuned, TimingChange);
@@ -230,8 +226,19 @@ public sealed class RealRomCheckerTests : IDisposable
 
         Assert.Empty(report.Failures);
         Assert.Empty(report.Skipped);
-        Assert.Contains("16-bit", report.Checked[0]);
+        Assert.Contains(saidOfTheRom, report.Checked[0]);
         Assert.EndsWith("changed only that value in \"Sample Timing\", and gave the same file byte for byte.", report.Checked[1]);
+    }
+
+    [Fact]
+    public async Task OnA16BitRom_TheChecksumsMustStayAsTheyWere()
+    {
+        _testRom.WriteDefinitions("sample.json", romMemModel: "68HC16Y5");
+        // As a 32-bit ROM's, these checksums would be wrong. On a 16-bit one they're just bytes.
+        byte[] original = TestRom.Bytes();
+        original[0x308] ^= 0xFF;
+
+        await AssertOnlyTheCellChangesAsync(original, "16-bit");
     }
 
     [Fact]
@@ -242,17 +249,8 @@ public sealed class RealRomCheckerTests : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(original.AsSpan(0x300), 0);
         BinaryPrimitives.WriteUInt32BigEndian(original.AsSpan(0x304), 0);
         BinaryPrimitives.WriteUInt32BigEndian(original.AsSpan(0x308), 0x5AA5A55A);
-        WriteRom("original.bin", original);
-        byte[] tuned = (byte[])original.Clone();
-        tuned[TimingCellAddress] = StoredFor12Point5;
-        WriteRomRaiderFile("tuned.bin", tuned, TimingChange);
 
-        RealRomReport report = await CheckAsync();
-
-        Assert.Empty(report.Failures);
-        Assert.Empty(report.Skipped);
-        Assert.Contains("checksums turned off", report.Checked[0]);
-        Assert.EndsWith("changed only that value in \"Sample Timing\", and gave the same file byte for byte.", report.Checked[1]);
+        await AssertOnlyTheCellChangesAsync(original, "checksums turned off");
     }
 
     [Fact]
@@ -263,18 +261,8 @@ public sealed class RealRomCheckerTests : IDisposable
         const string checksumTable = """{ "name": "Checksum Fix", "storageAddress": "300" },""";
         Assert.Contains(checksumTable, json);
         File.WriteAllText(Path.Combine(_testRom.DefinitionFolder, "sample.json"), json.Replace(checksumTable, ""));
-        WriteRom("original.bin", TestRom.Bytes());
-        // Nothing fixes the checksums, so only the cell changes.
-        byte[] tuned = TestRom.Bytes();
-        tuned[TimingCellAddress] = StoredFor12Point5;
-        WriteRomRaiderFile("tuned.bin", tuned, TimingChange);
 
-        RealRomReport report = await CheckAsync();
-
-        Assert.Empty(report.Failures);
-        Assert.Empty(report.Skipped);
-        Assert.Contains("no checksum table in its definition", report.Checked[0]);
-        Assert.EndsWith("changed only that value in \"Sample Timing\", and gave the same file byte for byte.", report.Checked[1]);
+        await AssertOnlyTheCellChangesAsync(TestRom.Bytes(), "no checksum table in its definition");
     }
 
     [Fact]

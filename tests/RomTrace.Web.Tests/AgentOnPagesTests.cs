@@ -1,10 +1,6 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RomTrace.AgentRom;
 using RomTrace.Core;
@@ -14,6 +10,7 @@ using RomTrace.RomEditor;
 using RomTrace.RomEditor.Tests;
 using RomTrace.Session;
 using RomTrace.Settings;
+using static RomTrace.Web.Tests.TestSite;
 
 namespace RomTrace.Web.Tests;
 
@@ -23,8 +20,6 @@ namespace RomTrace.Web.Tests;
 /// </summary>
 public sealed class AgentOnPagesTests : IAsyncLifetime
 {
-    private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(10);
-
     private readonly TestRom _testRom = new();
     private readonly WaitingFileDialogs _dialogs = new();
     private readonly SlowCables _cables = new();
@@ -44,33 +39,15 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
         _romSession = new RomSession(() => _testRom.DefinitionFolder, [new JsonDefinitionFormat()], _dialogs);
         _access = new AgentAccess(_romSession);
         _link = new AgentLink(_access, _name, "1.2.3");
-        _app = BuildApp(_session);
+        _app = BuildAgentApp(_session);
     }
 
     private string SettingsPath => Path.Combine(_testRom.Folder, "settings.json");
 
-    // The same setup as Program.cs, but in memory.
-    private WebApplication BuildApp(LoggerSession session)
+    private WebApplication BuildAgentApp(LoggerSession session)
     {
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(session);
-        builder.Services.AddSingleton(_romSession);
-        builder.Services.AddSingleton(new ReplaySession(() => _testRom.Folder, () => null));
-        builder.Services.AddSingleton<ClientHub>();
-        WebApplication app = builder.Build();
-        app.UseWebSockets();
-        app.Map("/ws", async (HttpContext context, ClientHub hub) =>
-        {
-            try
-            {
-                await hub.AcceptAsync(context);
-            }
-            finally
-            {
-                _pageEnded.Release();
-            }
-        });
+        var replaySession = new ReplaySession(() => _testRom.Folder, () => null);
+        WebApplication app = BuildApp(session, _romSession, replaySession, pageEnded: () => _pageEnded.Release());
         _ = new AgentOnPages(_access, app.Services.GetRequiredService<ClientHub>());
         return app;
     }
@@ -92,54 +69,12 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
         _testRom.Dispose();
     }
 
-    private Task<WebSocket> ConnectAsync() => ConnectAsync(_app);
-
-    private static async Task<WebSocket> ConnectAsync(WebApplication app)
-    {
-        WebSocketClient client = app.GetTestServer().CreateWebSocketClient();
-        client.ConfigureRequest = request => request.Headers.Origin = "http://localhost:5280";
-        return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
-    }
-
-    private static Task SendAsync(WebSocket socket, string json) =>
-        socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
-
     private static Task SwitchAsync(WebSocket socket, bool on, int romNumber = 1) =>
         SendAsync(socket, JsonSerializer.Serialize(new { type = "agent.allow", romNumber, on }));
 
-    // The next message of this type. Any other that comes first is passed over.
-    private static async Task<JsonElement> ReceiveAsync(WebSocket socket, string type)
-    {
-        while (true)
-        {
-            JsonElement message = await ReceiveAsync(socket);
-            if (message.GetProperty("type").GetString() == type)
-            {
-                return message;
-            }
-        }
-    }
-
-    private static async Task<JsonElement> ReceiveAsync(WebSocket socket)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        var buffer = new byte[64 * 1024];
-        using var message = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await socket.ReceiveAsync(buffer, limit.Token);
-            message.Write(buffer, 0, result.Count);
-        }
-        while (!result.EndOfMessage);
-
-        using JsonDocument json = JsonDocument.Parse(message.ToArray());
-        return json.RootElement.Clone();
-    }
-
     private async Task<WebSocket> ConnectWithTheSwitchOnAsync()
     {
-        WebSocket socket = await ConnectAsync();
+        WebSocket socket = await ConnectPageAsync(_app);
         await ReceiveAsync(socket, "agentState");
         await SwitchAsync(socket, on: true);
         Assert.True((await ReceiveAsync(socket, "agentState")).GetProperty("allowed").GetBoolean());
@@ -148,25 +83,16 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
 
     private AgentLinkClient ConnectAgent() => AgentLinkClient.Connect(_name, new LinkWaits { Connect = LongWait });
 
-    private static async Task WaitUntilAsync(Func<bool> isSo)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        while (!isSo())
-        {
-            await Task.Delay(10, limit.Token);
-        }
-    }
-
     [Fact]
     public async Task ANewPage_IsToldTheSwitchIsOff_AfterItsOtherFirstMessages()
     {
-        using WebSocket socket = await ConnectAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
-        Assert.Equal("state", (await ReceiveAsync(socket)).GetProperty("type").GetString());
-        Assert.Equal("romState", (await ReceiveAsync(socket)).GetProperty("type").GetString());
-        Assert.Equal("replayState", (await ReceiveAsync(socket)).GetProperty("type").GetString());
+        Assert.Equal("state", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("romState", TypeOf(await ReceiveAsync(socket)));
+        Assert.Equal("replayState", TypeOf(await ReceiveAsync(socket)));
         JsonElement state = await ReceiveAsync(socket);
-        Assert.Equal(["allowed", "romNumber", "type", "why"], state.EnumerateObject().Select(property => property.Name).Order());
+        Assert.Equal(["allowed", "romNumber", "type", "why"], NamesIn(state));
         Assert.Equal("agentState", state.GetProperty("type").GetString());
         Assert.False(state.GetProperty("allowed").GetBoolean());
     }
@@ -174,7 +100,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
     [Fact]
     public async Task TurnedOnByOnePage_AnAgentsChangeReachesEveryPage()
     {
-        using WebSocket other = await ConnectAsync();
+        using WebSocket other = await ConnectPageAsync(_app);
         using WebSocket socket = await ConnectWithTheSwitchOnAsync();
 
         using AgentLinkClient agent = ConnectAgent();
@@ -194,7 +120,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
     [Fact]
     public async Task APageGoingAway_TurnsItOff_AlsoWithAnOnJustBefore()
     {
-        using WebSocket staying = await ConnectAsync();
+        using WebSocket staying = await ConnectPageAsync(_app);
         using (WebSocket leaving = await ConnectWithTheSwitchOnAsync())
         {
             await SwitchAsync(leaving, on: false);
@@ -255,7 +181,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
     [Fact]
     public async Task OnForAnotherRom_IsRefused_AndThePageIsToldItsOff()
     {
-        using WebSocket socket = await ConnectAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await ReceiveAsync(socket, "agentState");
 
         await SwitchAsync(socket, on: true, romNumber: 7);
@@ -277,7 +203,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
         otherAccess.Run(new AgentCommand("agent.allow", other.OpenRomNumber, On: true));
         ConnectAgent().Dispose(); // so it's there for sure
 
-        using WebSocket socket = await ConnectAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         await SwitchAsync(socket, on: true);
 
         // It may go off again before the page is sent that it's on, so only the reason counts.
@@ -310,12 +236,12 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
         // Its state can't be made, so the page's first message fails.
         using var session = new LoggerSession(SettingsPath, cableFinders: [new BrokenCables()]);
         await Assert.ThrowsAsync<NullReferenceException>(session.SendStateAsync);
-        await using WebApplication app = BuildApp(session);
+        await using WebApplication app = BuildAgentApp(session);
         await app.StartAsync();
         _access.Run(new AgentCommand("agent.allow", _romSession.OpenRomNumber, On: true));
 
         // Kept open, so it's not the page that ends it.
-        using WebSocket socket = await ConnectAsync(app);
+        using WebSocket socket = await ConnectPageAsync(app);
         Assert.True(await _pageEnded.WaitAsync(LongWait));
 
         Assert.False(_access.State.Allowed);
@@ -325,7 +251,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
     // A page with a slow command running and two more waiting behind it.
     private async Task<WebSocket> ConnectWithCommandsWaitingAsync()
     {
-        WebSocket socket = await ConnectAsync();
+        WebSocket socket = await ConnectPageAsync(_app);
         await ReceiveAsync(socket, "agentState");
         _cables.CanCarryOn.Reset();
         await SendAsync(socket, """{"type":"refreshCables"}""");
@@ -426,7 +352,7 @@ public sealed class AgentOnPagesTests : IAsyncLifetime
             if (!CanCarryOn.IsSet)
             {
                 Looking.Set();
-                CanCarryOn.Wait(TimeSpan.FromSeconds(20)); // a limit, so a broken test can't hang
+                CanCarryOn.Wait(HoldLimit);
             }
             return [];
         }

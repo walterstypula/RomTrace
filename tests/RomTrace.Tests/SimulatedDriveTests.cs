@@ -4,14 +4,7 @@ namespace RomTrace.Tests;
 
 public class SimulatedDriveTests
 {
-    // Every tenth of a second through one whole drive.
-    private static IEnumerable<DriveState> WholeDrive()
-    {
-        for (double seconds = 0; seconds < SimulatedDrive.AroundTown.CycleSeconds; seconds += 0.1)
-        {
-            yield return SimulatedDrive.AroundTown.At(seconds);
-        }
-    }
+    private static IEnumerable<DriveState> WholeDrive() => OneTimeRound(SimulatedDrive.AroundTown);
 
     [Fact]
     public void StartsAtIdle()

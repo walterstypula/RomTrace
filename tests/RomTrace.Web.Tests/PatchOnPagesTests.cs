@@ -1,10 +1,6 @@
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RomTrace.Definitions.Json;
 using RomTrace.PatchMaker;
@@ -15,6 +11,7 @@ using RomTrace.Replay;
 using RomTrace.RomEditor;
 using RomTrace.Session;
 using RomTrace.Settings;
+using static RomTrace.Web.Tests.TestSite;
 
 namespace RomTrace.Web.Tests;
 
@@ -24,8 +21,6 @@ namespace RomTrace.Web.Tests;
 /// </summary>
 public sealed class PatchOnPagesTests : IAsyncLifetime
 {
-    private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(20);
-
     private readonly string _folder = Directory.CreateTempSubdirectory("RomTracePatchPages").FullName;
     private readonly LoggerSession _session;
     private readonly RomSession _romSession;
@@ -41,17 +36,7 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
         new AppSettings { LogFolder = Path.Combine(_folder, "logs"), DefinitionFolders = [_folder], PluginFolders = [] }.Save(settingsPath);
         _session = new LoggerSession(settingsPath);
         _romSession = new RomSession(() => _folder, [new JsonDefinitionFormat()]);
-
-        // Set up as in the real app, but in memory.
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(_session);
-        builder.Services.AddSingleton(_romSession);
-        builder.Services.AddSingleton(new ReplaySession(() => _folder, () => null));
-        builder.Services.AddSingleton<ClientHub>();
-        _app = builder.Build();
-        _app.UseWebSockets();
-        _app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
+        _app = BuildApp(_session, _romSession, new ReplaySession(() => _folder, () => null));
         var patch = new OpenRomPatch(_romSession, new RomPatcher(dataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
         _ = new PatchOnPages(patch, _app.Services.GetRequiredService<ClientHub>());
     }
@@ -69,7 +54,7 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
     [Fact]
     public async Task APage_IsToldTheState_AndAgainWhenTheRomChanges()
     {
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
         JsonElement nothing = await ReceiveAsync(socket, "patchState");
         Assert.Equal(0, nothing.GetProperty("romNumber").GetInt32());
 
@@ -88,16 +73,16 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
     public async Task ThePatch_IsMadeAndTakenOut()
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
-        await SendAsync(socket, new { type = "patch.make", romNumber = 1, tables = new[] { MadeUpRom.Idle } });
+        await SendCommandAsync(socket, new { type = "patch.make", romNumber = 1, tables = new[] { MadeUpRom.Idle } });
         JsonElement made = await ReceiveAsync(socket, "patchState", state => state.GetProperty("hasPatch").GetBoolean());
         Assert.NotEqual(0, made.GetProperty("changes").GetArrayLength());
 
-        await SendAsync(socket, new { type = "patch.look", romNumber = 1 });
+        await SendCommandAsync(socket, new { type = "patch.look", romNumber = 1 });
         await ReceiveAsync(socket, "patchState", state => state.GetProperty("hasPatch").GetBoolean());
 
-        await SendAsync(socket, new { type = "patch.takeOut", romNumber = 1 });
+        await SendCommandAsync(socket, new { type = "patch.takeOut", romNumber = 1 });
         await ReceiveAsync(socket, "patchState", state => !state.GetProperty("hasPatch").GetBoolean());
     }
 
@@ -110,9 +95,9 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
     public async Task WhatCantBeDone_IsSaid_AndTheStateIsSentAgain(string type, int romNumber, string title, string text)
     {
         await OpenRomAsync();
-        using WebSocket socket = await ConnectPageAsync();
+        using WebSocket socket = await ConnectPageAsync(_app);
 
-        await SendAsync(socket, new { type, romNumber, tables = Array.Empty<string>() });
+        await SendCommandAsync(socket, new { type, romNumber, tables = Array.Empty<string>() });
 
         JsonElement error = await ReceiveAsync(socket, "error");
         Assert.Equal(title, error.GetProperty("title").GetString());
@@ -127,46 +112,5 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
         await _romSession.RunAsync(new RomCommand("rom.open", File: path));
     }
 
-    private async Task<WebSocket> ConnectPageAsync()
-    {
-        WebSocketClient client = _app.GetTestServer().CreateWebSocketClient();
-        client.ConfigureRequest = request => request.Headers.Origin = "http://localhost:5280";
-        return await client.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
-    }
-
-    private static Task SendAsync(WebSocket socket, object command) =>
-        socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(command), WebSocketMessageType.Text, true, CancellationToken.None);
-
-    // The next message of this type that the test is waiting for. Any other that comes first is
-    // passed over.
-    private static async Task<JsonElement> ReceiveAsync(WebSocket socket, string type, Func<JsonElement, bool>? isIt = null)
-    {
-        using var limit = new CancellationTokenSource(LongWait);
-        while (true)
-        {
-            JsonElement message = await ReceiveAnyAsync(socket, limit.Token);
-            if (message.GetProperty("type").GetString() == type && (isIt is null || isIt(message)))
-            {
-                return message;
-            }
-        }
-    }
-
-    private static async Task<JsonElement> ReceiveAnyAsync(WebSocket socket, CancellationToken limit)
-    {
-        var buffer = new byte[64 * 1024];
-        using var message = new MemoryStream();
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await socket.ReceiveAsync(buffer, limit);
-            message.Write(buffer, 0, result.Count);
-        }
-        while (!result.EndOfMessage);
-
-        using JsonDocument json = JsonDocument.Parse(Encoding.UTF8.GetString(message.ToArray()));
-        return json.RootElement.Clone();
-    }
-
-    private static string[] NamesIn(JsonElement thing) => thing.EnumerateObject().Select(property => property.Name).Order().ToArray();
+    private static Task SendCommandAsync(WebSocket socket, object command) => SendAsync(socket, JsonSerializer.Serialize(command));
 }

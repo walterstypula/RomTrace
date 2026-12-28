@@ -203,12 +203,14 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Equal([expected], LastCheck.Problems);
     }
 
-    [Fact]
-    public async Task Checking_ACombinedTableUnderItsOwnName_InOtherCapitals_IsFine()
+    [Theory]
+    [InlineData("SAMPLE TOTAL", "Sample Total")] // its own name, in other capitals
+    [InlineData("No\u00A0Break", null)] // with a space that doesn't break
+    public async Task Checking_ANameThatCanBeUsed_IsFine(string name, string? oldName)
     {
         await OpenRomAsync();
 
-        await CheckAsync(SamplePlus("SAMPLE TOTAL"), oldName: "Sample Total");
+        await CheckAsync(SamplePlus(name), oldName);
 
         Assert.Empty(LastCheck.Problems);
     }
@@ -1377,16 +1379,6 @@ public sealed class CombinedTableBuilderTests : IDisposable
         Assert.Equal(["The name can be up to 100 characters long.", "Up to 20 tables can be combined with the first one.", "Each table can have up to 20 names to try."],
             _sent.OfType<RomErrorMessage>().Select(error => error.Text));
         Assert.Equal(RecipesJson, File.ReadAllText(_recipesPath));
-    }
-
-    [Fact]
-    public async Task Checking_ANameWithASpaceThatDoesntBreak_IsFine()
-    {
-        await OpenRomAsync();
-
-        await CheckAsync(SamplePlus("No Break"));
-
-        Assert.Empty(LastCheck.Problems);
     }
 
     // ---- The file written unescaped ----
