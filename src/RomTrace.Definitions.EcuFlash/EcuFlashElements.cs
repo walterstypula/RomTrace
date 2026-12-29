@@ -119,6 +119,7 @@ internal static class EcuFlashElements
         XmlId = DefinitionElements.ChildText(romId, "xmlid"),
         InternalIdAddress = DefinitionElements.ChildText(romId, "internalidaddress"),
         InternalIdString = DefinitionElements.ChildText(romId, "internalidstring"),
+        EcuId = DefinitionElements.ChildText(romId, "ecuid"),
         Year = DefinitionElements.ChildText(romId, "year"),
         Market = DefinitionElements.ChildText(romId, "market"),
         Make = DefinitionElements.ChildText(romId, "make"),

@@ -186,6 +186,7 @@ public sealed class EcuFlashDefinitionFormatTests : IDisposable
         Assert.Equal("MADE0001", romId.XmlId);
         Assert.Equal("10", romId.InternalIdAddress);
         Assert.Equal("MADE0001", romId.InternalIdString);
+        Assert.Equal("0011223344", romId.EcuId);
         Assert.Equal("2001", romId.Year);
         Assert.Equal("Nowhere", romId.Market);
         Assert.Equal("Made", romId.Make);

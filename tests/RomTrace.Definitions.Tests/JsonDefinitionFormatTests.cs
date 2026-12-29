@@ -261,7 +261,7 @@ public sealed class JsonDefinitionFormatTests : IDisposable
     {
         RomId = new DefinitionRomId
         {
-            XmlId = "MADE0001", InternalIdAddress = "10", InternalIdString = "MADE0001", Year = "99", Market = "XDM",
+            XmlId = "MADE0001", InternalIdAddress = "10", InternalIdString = "MADE0001", EcuId = "0011223344", Year = "99", Market = "XDM",
             Make = "Made", Model = "Up", SubModel = "GT", Transmission = "MT", FileSize = "1kb", MemModel = "SH7058",
             ChecksumModule = "madesum",
         },
@@ -298,6 +298,7 @@ public sealed class JsonDefinitionFormatTests : IDisposable
                     "xmlId": "MADE0001",
                     "internalIdAddress": "10",
                     "internalIdString": "MADE0001",
+                    "ecuId": "0011223344",
                     "year": "99",
                     "market": "XDM",
                     "make": "Made",

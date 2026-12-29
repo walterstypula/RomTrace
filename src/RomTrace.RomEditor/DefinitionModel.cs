@@ -26,6 +26,7 @@ public sealed record DefinitionRomId
     public string? XmlId { get; init; }
     public string? InternalIdAddress { get; init; }
     public string? InternalIdString { get; init; }
+    public string? EcuId { get; init; }     // the ROM ID the ECU gives on connecting, like "0102030405"
     public string? Year { get; init; }
     public string? Market { get; init; }
     public string? Make { get; init; }
