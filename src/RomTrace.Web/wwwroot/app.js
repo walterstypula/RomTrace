@@ -14,6 +14,8 @@
 //   { type: "liveState", ... }  how the ROM's tables compare with a patched car's, and whether
 //       changes go to it; see romLive.js and romLiveWriting.js.
 //   { type: "patchState", ... }  the live tuning patch the ROM has, and what can be made; see romPatch.js.
+//   { type: "patchDraftOffer", ... } and { type: "patchDraftResult", ... }  drafting the patch data
+//       file from the ROM; see romPatchDraft.js.
 //   { type: "romCombinedCheck", ... } and { type: "romCombinedDone", ... }  the answers to
 //       checking, saving and removing combined tables; see romCombinedBuilder.js.
 //   { type: "replayState", ... }  replaying logs on the ROM tab; see replay.js.
@@ -38,6 +40,7 @@ import { drawWhenNotTyping, forgetWaiting, setUpWaitForTyping } from "./waitForT
 import { renderAgentState, showAgentSwitchFor, agentLostTouch, setUpAgentSwitch } from "./agentSwitch.js";
 import { renderLiveState, showLiveTuningFor, liveLostTouch, setUpLiveTuning } from "./romLive.js";
 import { renderPatchState, showPatchFor, patchLostTouch, setUpPatchWindow } from "./romPatch.js";
+import { showDraftForCar, renderDraftOffer, renderDraftResult, draftLostTouch, setUpPatchDraft } from "./romPatchDraft.js";
 import { renderReplayState, setUpReplay } from "./replay.js";
 import { showAnalyzeLogs, showAnalysis, stopWaitingForLog, setUpAnalyze } from "./analyze.js";
 import { setUpPopups, setUpPopup } from "./popups.js";
@@ -50,6 +53,7 @@ function receive(message) {
     case "state":
       state = message;
       render();
+      showDraftForCar(message.carRomId);
       break;
     case "row":
       // A page that has just connected can get a few rows before its first state. Without the
@@ -83,6 +87,12 @@ function receive(message) {
       break;
     case "patchState":
       renderPatchState(message);
+      break;
+    case "patchDraftOffer":
+      renderDraftOffer(message);
+      break;
+    case "patchDraftResult":
+      renderDraftResult(message);
       break;
     case "romCombinedCheck":
       showCombinedCheck(message);
@@ -247,6 +257,7 @@ setUpWaitForTyping(drawRomMessage);
 setUpAgentSwitch();
 setUpLiveTuning();
 setUpPatchWindow();
+setUpPatchDraft();
 setUpCombinedBuilder();
 setUpTrace();
 setUpReplay();
@@ -261,4 +272,5 @@ connect(receive, () => {
   agentLostTouch();
   liveLostTouch();
   patchLostTouch();
+  draftLostTouch();
 });

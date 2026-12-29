@@ -763,9 +763,21 @@ dialog textarea { display: block; width: 100%; margin-bottom: 10px; resize: vert
 #patchBody { flex: 1 1 auto; min-height: 0; padding-right: 6px; overflow: auto; overflow-wrap: anywhere; }
 #patchRom { font-weight: 600; }
 /* These are only given the keyboard to take the user to them; they can't be used. */
-#patchTitle:focus, #patchResultTitle:focus, #patchStatus:focus { outline: none; }
+#patchTitle:focus, #patchResultTitle:focus, #patchStatus:focus,
+#patchDraftStatus:focus, #patchDraftResultTitle:focus { outline: none; }
 
 .patch-note { padding: 6px 10px; border-radius: 6px; background: var(--notice-bg); color: var(--notice-text); }
+
+/* Drafting the patch data file, and what to check in a draft. */
+.patch-part { margin-bottom: 14px; }
+.patch-part h3 { margin: 0 0 8px; }
+.patch-part label { display: block; font-weight: 600; }
+.patch-part input { max-width: 200px; margin: 4px 0; }
+.patch-part ul { margin: 0 0 8px; padding-left: 1.2em; }
+.patch-part li { margin-bottom: 4px; }
+.patch-part summary { margin-bottom: 4px; cursor: pointer; }
+#patchDraftStatus:empty { margin: 0; }
+
 #patchTables fieldset { min-width: 0; margin: 0 0 10px; padding: 4px 10px 8px; border: 1px solid var(--border); border-radius: 6px; }
 #patchTables legend { padding: 0 4px; font-weight: 600; }
 .patch-table label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; cursor: pointer; }

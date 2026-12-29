@@ -29,6 +29,7 @@ let tablesSignature = null;      // which tables are in the list, so it's only r
 let tableItems = [];             // one per table in the list: { key, name, unavailable, recipe, recipeKind, modified, differs, button, carMark, group }
 let categoryGroups = [];         // one per category: { category, details, summary, carMark, items, alwaysShown, newButton }
 let combinedListedFor = null;    // the romNumber the Combined category was last made for, or null
+let warningBeforeSaving = () => ""; // gives what to ask before the ROM is saved, or "" for nothing
 
 // The category combined tables are listed in, at the top of the list.
 const combinedCategory = "Combined";
@@ -420,9 +421,11 @@ function toggleSidebar() {
 export function saveAs() {
   const rom = romState?.rom;
   if (!rom) return;
-  // Taken now, before the box below waits for the user: another tab could open another ROM
+  // Taken now, before the questions below wait for the user: another tab could open another ROM
   // meanwhile, and RomTrace then refuses, rather than saving that one by mistake.
   const romNumber = romState.romNumber;
+  const warning = warningBeforeSaving();
+  if (warning !== "" && !confirm(warning)) return;
   if (romState.canPickFiles) {
     send("rom.saveAs", { romNumber });
     return;
@@ -430,4 +433,8 @@ export function saveAs() {
   const typed = prompt("Save as a new file, with its checksums fixed. Its full path:", rom.suggestedSavePath);
   if (typed === null || typed.trim() === "") return; // cancelled
   send("rom.saveAs", { file: typed.trim(), romNumber });
+}
+
+export function setWarningBeforeSaving(giveWarning) {
+  warningBeforeSaving = giveWarning;
 }

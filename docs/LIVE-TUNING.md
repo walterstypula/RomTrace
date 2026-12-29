@@ -141,19 +141,48 @@ cell at a time, waiting after each.
 
 ## Step 1: get a patch data file
 
-The patch data file says where things are in your ROM. The PatchDataFinder tool drafts one from your ROM and
-its definition: see [its README](https://github.com/walterstypula/RomTrace/blob/main/Tools/PatchDataFinder/README.md). It isn't in the release package: you need
-RomTrace's source code and the .NET 10 SDK. You also need the ROM ID the ECU gives, which RomTrace shows when it
-connects. What it makes is **only a draft**: check everything that README lists.
+The patch data file says where things are in your ROM. RomTrace can draft one from the open ROM and its
+definition. What it makes is **only a draft**: a guess, to be [checked by hand](#step-3-check-by-hand-before-the-first-flash).
 
-It can't draft one for every ROM:
+It needs the ROM ID the car's ECU gives on connecting: 10 hex digits. RomTrace fills it in from the connected
+car or the definition, but never from the Simulator. If those two disagree, the car may not be the one this
+ROM is from, so you type the right one.
 
-- ECUs from 2008 on have another block write function, which the patch can't change yet.
-- Some of the oldest ROMs (2004) have no empty ROM left.
-- A ROM file that leaves out the ECU's boot program doesn't have enough in it.
+1. Open the ROM. On the **ROM** tab in the side bar, click **Live tuning patch...**. The window says there's no
+   patch data file. No cable is needed.
+2. Check the **ROM ID**. The line under it says where it's from. You can type another.
+3. Click **Draft one from this ROM**. It can take some seconds. You can close the window meanwhile.
+4. The window shows where the file is, the tables it found, those it left out and why, and the free RAM and
+   free ROM it chose. You can go on to [step 2](#step-2-make-the-patch) in the same window.
 
-Put the file in `.romtrace/patch-data` in your home folder. It's named after the ID text in the ROM, like
-`MADEUP01.json`. [The patch data file](#the-patch-data-file) says what's in it.
+The window then says **Draft, not checked** for every ROM that uses this file, and lists what to check. Once
+you've done all of it, click **I've done these checks**. That counts for every ROM with the same
+ID text, also one that was modified, so check again if its program was changed. Until then, **Save as...** of a
+ROM with its patch warns you first.
+
+It looks for:
+
+- **The tables** that can be tuned live, from a fixed list of names: timing, AVCS, MAF, injectors, fueling,
+  boost and wastegate. It never offers fuel cuts, rev or boost limits, knock detection or throttle. A table
+  is left out, with the reason, if the program also seems to get to it another way.
+- **The two functions** the patch changes: the one that clears the RAM at start-up, and the one that writes a
+  block to RAM over SSM. It knows them by the instructions they start with.
+- **Free ROM**: the longest part that's all `FF`.
+- **Free RAM**: the longest part that the start-up function clears and that it finds no address of in the
+  program. It takes the last half of that, and stays away from the stack.
+
+If one of these isn't found for certain, the window says what's missing and nothing is written. That's so for:
+
+- ECUs from 2008 on, which have another block write function. The patch can't change it yet.
+- Some of the oldest ROMs (2004), which have no empty ROM left.
+- A ROM file that leaves out the ECU's boot program. Use a full read of the ECU.
+
+It also can't draft from a 16-bit ROM, one that has a patch already, or one whose checksums were wrong when it
+was opened.
+
+The file goes in `.romtrace/patch-data` in your home folder. It's named after the ID text in the ROM, like
+`MADEUP01.json`. RomTrace never writes over one: to draft it again, delete or move the file first. You can also
+write one by hand: [the patch data file](#the-patch-data-file) says what's in it.
 
 ## Step 2: make the patch
 
@@ -181,9 +210,17 @@ interrupts. If not, nothing is changed and RomTrace says why.
 
 ## Step 3: check by hand before the first flash
 
-RomTrace can't check these. If one is wrong, the car may not start, or the engine could be damaged:
+RomTrace can't check these. If one is wrong, the car may not start, or the engine could be damaged. For a
+drafted file, RomTrace lists them with that draft's own addresses, until you say you've done them.
 
 - The file has no fuel cut, rev limit, boost limit, knock detection or throttle table.
+- Each table is the one its name says: a draft trusts the definition. The program doesn't use its values in
+  another way, or read anything else through the same pointers. That matters most for a single value, like the
+  injector flow scaling.
+- If the table that goes with another, like the failsafe fueling table, isn't in the file, the other one isn't
+  ticked. The engine may use the missing one at times, with the ROM's values.
+- The two functions are what they should be. How they start doesn't prove it, so read the code of both.
+- The ROM ID is the one your car's ECU gives.
 - The start-up function clears all of the free RAM, and nothing clears it again later. The stack isn't in
   what it clears, or the way back is lost and the car won't start.
 - The start-up function is given nothing when it's called, and nothing uses what it returns.
@@ -341,6 +378,9 @@ Addresses, lengths and bytes are hex text.
   a table with the same cells.
 - `pointers`: each place the program finds the table through, and what it holds. The `kind` is `oneAxis` or
   `twoAxis` for the address of the table's description, or `value` for the address of the cells.
+- `toCheck`: only in a draft you haven't checked yet. It's the list of what to check by hand, which RomTrace
+  shows. It's taken out once you say you've done the checks. If you change the free RAM or free ROM by hand,
+  change its address here too.
 
 RomTrace checks all of it against the ROM first. If one thing is different, or the ROM's checksums were
 wrong when you opened it, it says why and changes nothing.

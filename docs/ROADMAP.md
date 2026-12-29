@@ -35,6 +35,7 @@ One row for each entry below, what's next first. Change the row whenever an entr
 
 | Item | Status | Date | What's left |
 |------|--------|------|-------------|
+| [Draft the patch data file in the app](#draft-the-patch-data-file-in-the-app) | In progress | | Being built |
 | [Finish checking saving against real ROMs](#finish-checking-saving-against-real-roms) | Waiting for the user | | A save from RomRaider to compare with, and a saved 16-bit ROM opened in a flashing tool. **Don't flash a ROM saved by RomTrace until then.** |
 | [Try the file windows on a real Mac and a real Linux desktop](#try-the-file-windows-on-a-real-mac-and-a-real-linux-desktop) | Waiting for the user | | Try them on one Mac, and on Ubuntu with GNOME |
 | [Try the finished pages in the real app](#try-the-finished-pages-in-the-real-app) | Waiting for the user | | Go through the list in the entry |
@@ -558,6 +559,174 @@ be tried on a real car once step 3 has made a patch and it has been flashed.
    4-byte values is read by code that can interrupt a write between two bytes, so one calculation
    could use a half old, half new value, which can be far off. The patch prevents it, with the
    block-write routine in the design. Still to be seen working on a car.
+
+### Draft the patch data file in the app
+
+**The problem.** Someone opens their ROM, clicks **Live tuning patch...** and is told there's no patch
+data file for its ECU. Making one needs the source code, the .NET SDK and a command-line tool. They want
+to draft it in the page. A draft is still only a guess to be checked by hand.
+
+**Done means.**
+- When a 32-bit ROM with no patch has no patch data file, the window's message comes with **Draft one
+  from this ROM**. It uses the open ROM and its definition: no files are picked, and no cable is needed.
+- The button isn't offered, and the window says why, when the file is there but broken or from a newer
+  RomTrace, the ROM is 16-bit or has a patch already, its checksums were wrong when opened, or its ID
+  text can't be a file name.
+- The ROM ID (10 hex digits) is filled in from the connected car or the definition, and the window says
+  which. It can be typed or changed, and nothing is drafted until it's 10 hex digits.
+- The Simulator's ID is never filled in.
+- If the car and the definition disagree, the window shows both, fills in neither, and says the car may
+  not be the one this ROM is from. If the ID isn't found in the ROM, it warns, but still drafts.
+- While it looks, the window says so, and the rest of the page works.
+- A draft shows the tables found, those left out and why, and the free RAM and free ROM chosen.
+- If no draft can be made, it says each thing that's missing (no free RAM, no free ROM, a function not
+  found, no table, a ROM file without the boot program) and writes nothing.
+- If the ROM is changed or another is opened while it looks, nothing is written, and the window says to
+  try again.
+- The file is saved in the `patch-data` folder, and the window says where. A file that's already there is
+  never written over. If the folder can't be written, it says why.
+- The patch can then be made straight away, without closing the window or restarting.
+- If the picked tables don't all fit the free RAM, the draft is still made, and the window says how many
+  bytes over they are. **Make the patch** waits until the user unticks some; none is unticked for them.
+- Fuel cuts, rev and boost limits, knock detection and throttle tables are never offered.
+- For every ROM that uses a drafted file, also after restarting RomTrace, the window says **Draft, not
+  checked** and lists the hand checks, with this draft's own addresses and warnings (like a table whose
+  partner is missing).
+- **I've done these checks** asks once to confirm, and then the warning is gone for good.
+- While it's unchecked, **Save as...** of a ROM with its patch warns first, from this window or the ROM
+  tab, and still lets the user save, to look around or for the Simulator.
+- A file made by hand, or by the old command-line tool, is never called an unchecked draft.
+- The command-line tool is gone, and the guides say how to draft in the page, with no source code needed.
+
+**Left out.**
+- RomTrace logging the free RAM on the car and checking it by itself.
+- ROMs from 2008 on, with another block write function, and anything else the old tool couldn't do.
+- Deleting, redrafting or editing a data file from the page. To draft again, delete the file by hand.
+- A warning when an AI agent saves a ROM patched from an unchecked draft.
+- Showing the tables left out again after RomTrace is restarted.
+
+**Decisions.**
+- The command-line tool was kept out of the app so a draft wouldn't feel like a button that makes a patch
+  safe. The answer to that now: it says "draft" on the button and "Draft, not checked" until the user
+  says otherwise, lists what to check, warns on saving, and never says a draft is safe or that RomTrace
+  has checked it.
+- The finder's code moves into one new project the app uses (agreed by the user).
+- A disagreeing ROM ID is left for the user to type, as a wrong one means live tuning won't work with the
+  car. In a shop, the connected car may be another customer's.
+- "Checked" is the user's word about the data file, so it counts for every ROM that uses that file.
+
+**Questions.** None.
+
+**Design.**
+
+*The new project* is `src/RomTrace.PatchDataFinder`. It uses PatchMaker, PatchMaker.Sh,
+PatchMaker.ShRunner, PatchRecord, RomEditor and Profiles, and never Session, a cable or Web.
+- `Draft`, `DraftText`, `FreeSpaceFinder`, `FunctionFinder`, `KnownTables`, `Rom` and `TableFinder` move as
+  they are, with a new namespace. `DraftText` also writes the new field below.
+- `Program.cs` goes. What it checked and said moves into `HandChecks` (the sentences to check by hand)
+  and `OpenRomDraft`, which does the three commands below for the open ROM. It's given the `RomSession` and
+  the `patch-data` folder.
+- Web has a small `DraftOnPages`, like `PatchOnPages`, and nothing else there knows the finder.
+
+*The mark is in the data file:* one new optional field, `"toCheck": ["Free RAM, FFFF6810 to FFFF6FFF: ...", ...]`.
+- PatchMaker's reader takes it as "what still has to be checked by hand", refuses an empty line in it, and
+  passes it on as `toCheck` in `patchState` (`[]` without one). It knows nothing of drafts.
+- A file without the field, or with an empty list, is never called a draft. So old files stay as they are.
+- `formatVersion` stays 1. An older RomTrace refuses a field it doesn't know, so it can't use an unchecked
+  draft without the warning. Once checked, the field is gone and it reads the file.
+- Not a second file beside it: that would be lost when the data file is copied to another computer, and
+  could be left behind to mark a file made by hand.
+- The finder writes every sentence: the guide's "check by hand" list with this draft's addresses, the ROM ID
+  (and that it isn't in the ROM, if so), and tables without their partner. Too little RAM isn't one, as the
+  window already counts that from what's ticked.
+
+*Commands and messages.* The commands start with `patchDraft.` and have the `romNumber`. The answers go to
+every page, and none has a path or file name from the page in it.
+- `patchDraft.look` gives `patchDraftOffer { romNumber, canDraft, whyNot, romId, romIdText }`. `whyNot` is for a
+  16-bit ROM, a patch (also a damaged one) or wrong checksums. With a data file there, or an ID that can't be a
+  file name, it's "", as `patchState.problem` says it already. `romId` is what to fill in, or "". `romIdText`
+  says where it's from, or that the car and the definition disagree, with both.
+- `patchDraft.make { romId }` gives `patchDraftResult { romNumber, problem, missing, file, tables, leftOut, freeRam,
+  freeRom }`, always, whatever goes wrong, so the page never waits for ever. `problem` is "" and `file` the full
+  path if it was written. `missing` has each thing not found. The rest is text to show. Then Web has
+  `OpenRomPatch` look again, so `patchState` has the tables.
+- `patchDraft.checked { toCheck }` sends back the list the user saw. If the file has another by now, it's
+  refused. Then `OpenRomPatch` looks again, also after an error, which is shown as an `error` message.
+
+*The ROM ID.*
+- From the car: `StateMessage` gets `carRomId`, null when not connected or when the cable is a Simulator
+  (`cable.IsSimulator`). `DraftOnPages` keeps the last one from `session.Send`, as `LiveOnPages` does for the log file.
+- From the definition: `DefinitionRomId` gets `EcuId`. RomRaider's and EcuFlash's readers each read `<ecuid>`,
+  just inside `<romid>`. RomTrace's JSON has it as `romId.ecuId`, which the converter tool already writes, so
+  the new property is enough. Only the ROM's own counts, never a base's: that's another car's.
+- Either is used only if it's 10 hex digits after trimming, and capitals don't matter. `make` checks it again.
+
+*Drafting, step by step, all in `OpenRomDraft`:*
+1. Copy the bytes, tables, definition and checksums with `EditOpenRomAsync`, as `patch.make` does.
+2. Check again all that `whyNot` is about, the ID, and that there's no file.
+3. Look through the copy, holding nothing.
+4. In a second `EditOpenRomAsync`, compare the bytes with the copy, and refuse if they differ. It refuses by
+   itself if another ROM is open. Still inside it, write the file with `SafeFile.WriteNewText`, which never writes
+   over one. As now, a file PatchMaker's reader refuses is deleted again.
+
+The file's name is the ID text from the definition, which matched the ROM. `PatchDataReader` gets a public
+`FilePath(folder, internalId)` with the name checks it has now, so there's one set of them.
+
+*Saving "checked"*: read the file with `PatchDataReader`, compare the list, take only `toCheck` out of the JSON
+(`JsonNode`, so what the user changed by hand stays), and replace the file with `SafeFile.WriteAllText`, in one step.
+A file with no `toCheck` any more is already done, not an error.
+
+*Threads.* Each command runs with `Task.Run` and isn't waited for, so the page's next one isn't held up.
+`OpenRomDraft` does one at a time (a `SemaphoreSlim`). Drafting should take up to a few seconds: the
+start-up function runs for at most 5 million steps. That's not measured, so QA times it. The ROM is
+held only for the copy, and for the compare and the small write, as when saving a ROM.
+
+*Saving an unchecked ROM.* Both buttons end in `saveAs()` in `rom.js`. It gets one general way in: a
+function that gives a warning to ask about first, or "". `romPatch.js` sets it, and gives one when the open ROM
+has a patch and `toCheck` isn't empty. The server doesn't refuse the save.
+
+*Build order: back end first.*
+1. `EcuId` in the model and both XML readers; `carRomId` in the session.
+2. `toCheck` in `PatchDataFile`, `PatchData` and `PatchStateMessage`; `FilePath` in `PatchDataReader`.
+3. Move the finder and its tests, add `HandChecks`, `OpenRomDraft` and `DraftOnPages`, and join them in
+   `Program.cs`. Both projects go in the Patching folder of `RomTrace.slnx`.
+4. Delete `Tools/PatchDataFinder` and its line in `build.ps1`. In the README: the project table (the two
+   projects, and Web's list) and "How the page and RomTrace talk". In `LIVE-TUNING.md`: step 1, the hand
+   checks and `toCheck`. AGENTS.md, PracticeRom and the user guide don't mention the tool. Search again at the
+   end: only this file's history may still name it.
+
+*Then the front end:*
+1. A new `romPatchDraft.js` and a part of `patchDialog`: the offer, the ROM ID box, **Draft one from this
+   ROM**, the wait, and the result. Its wait is its own: a `patchState` that comes meanwhile doesn't end it.
+2. Ask for the offer when the window opens, and while it's open when the ROM, the problem or `carRomId`
+   changes, but only if there's a problem. Never replace an ID the user typed for this ROM.
+3. Show a result with a problem also when another ROM is on show by now.
+4. **Draft, not checked**, the list, and **I've done these checks** with its question.
+5. The warning in `saveAs()`. Everything from RomTrace is shown as text, never as HTML.
+6. The guide's steps for the page.
+
+*Tests.* They move to `tests/RomTrace.PatchDataFinder.Tests`, with the made-up ROM beside them (`MadeUpRom.cs`).
+`ProgramTests` becomes `OpenRomDraftTests`: only its helpers change, to open the ROM and run the command. Those
+about arguments, a missing ROM file and a missing definition go. New ones:
+- Each reason not to draft. An edit, and another ROM opened, between the copy and the write: no file.
+- The ID: car only, definition only, both the same, both different, neither, one that isn't 10 hex digits.
+  The Simulator gives none. Each definition format gives its `ecuid`, and a base's isn't used.
+- A file that's there, a folder that can't be made, a broken file, and an ID like `CON`.
+- `toCheck`: there after reading the file again, gone after **checked** with all else the same, refused when
+  the list is another, and none for a file without it.
+- Over the web socket: drafted, then made, then checked, with another command answered meanwhile.
+- The finder uses only the projects above, as PatchMaker has a test for.
+
+*Risks.*
+- The page can't warn in the moment between opening or patching a ROM and its `patchState`.
+- The mark is about the data file. A patched ROM opened where that file isn't there, or can't be read,
+  has no warning.
+- If the user changes the free RAM in the file by hand, its line in `toCheck` keeps the old address. The guide
+  says to change both.
+- A JSON definition with `ecuId` as a number, not text, was read before and now isn't. The converter always
+  writes text.
+- PracticeRom can't be drafted from: its tables aren't on the list. To try the page, QA writes the made-up
+  test ROM and its definition to `.tmp`.
 
 ## Planned
 

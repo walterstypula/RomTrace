@@ -2,18 +2,21 @@
 // RAM, and puts the patch in the ROM, changes it or takes it out. It then shows what was changed.
 //
 // From RomTrace: { type: "patchState", romNumber, problem, hasPatch, ramFree, tables, changes,
-// checksums }, when the page connects, when the ROM changes, and after each command below, also one
-// that failed. problem is why no patch can be made, or "". ramFree is the bytes there are for
+// checksums, toCheck }, when the page connects, when the ROM changes, and after each command below,
+// also one that failed. problem is why no patch can be made, or "". ramFree is the bytes there are for
 // tables. Each table is { name, group, picked, bytes, goesWith, problem }: picked is whether the
 // patch covers it or, without a patch, whether it's suggested. goesWith has every table that's
 // ticked and unticked with it, and problem is why it can't be picked, or "". changes has a sentence
 // for each thing the patch changed, and checksums says what saving does about them.
+// toCheck has a sentence for each thing still to be checked by hand, if the file with what's known
+// about the ECU is an unchecked draft, and is empty otherwise.
 // To RomTrace, each with romNumber: { type: "patch.look" } to read what's known about the ROM's ECU
 // again, { type: "patch.make", tables } and { type: "patch.takeOut" }.
 
 import { $, fillList, makeElement, setText } from "./dom.js";
 import { send } from "./connection.js";
-import { saveAs } from "./rom.js";
+import { saveAs, setWarningBeforeSaving } from "./rom.js";
+import { showDraftFor } from "./romPatchDraft.js";
 
 let patchState = null;     // the last patchState message, or null while out of touch with RomTrace
 let romState = null;       // the romState message the page shows now
@@ -99,6 +102,7 @@ function render() {
   const patch = patchForRomOnShow();
   showRom(romState.rom);
   showProblem(patch);
+  showDraftFor(romState, patch);
   showTables(patch);
   showRam(patch);
   showResult(patch);
@@ -316,10 +320,19 @@ function saveRom() {
   render();
 }
 
+// What to ask before the ROM is saved, or "". Saving isn't refused: the user may only want to look
+// around, or use the Simulator.
+function warningBeforeSaving() {
+  const patch = patchForRomOnShow();
+  if (patch === null || !patch.hasPatch || patch.toCheck.length === 0) return "";
+  return "This ROM's live tuning patch is from a draft that isn't checked. If the draft is wrong, the car may not start, or the engine could be damaged. The checks are listed in the Live tuning patch window. Save it anyway?";
+}
+
 export function setUpPatchWindow() {
   $("patchOpen").onclick = openWindow;
   $("patchMake").onclick = makePatch;
   $("patchTakeOut").onclick = () => ask("takeOut", "patch.takeOut");
   $("patchSaveAs").onclick = saveRom;
   $("patchClose").onclick = () => $("patchDialog").close();
+  setWarningBeforeSaving(warningBeforeSaving);
 }

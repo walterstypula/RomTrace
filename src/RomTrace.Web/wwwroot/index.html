@@ -587,6 +587,43 @@
     <div id="patchBody" tabindex="0" role="group" aria-label="The tables and the patch">
       <p id="patchRom"></p>
       <p id="patchProblem" class="patch-note" hidden></p>
+
+      <!-- For a ROM with no patch data file: drafts one. -->
+      <p id="patchDraftWhyNot" hidden></p>
+      <section id="patchDraftOffer" class="patch-part" aria-label="Draft a patch data file" hidden>
+        <p>RomTrace can draft one from this ROM and its definition. A draft is only a guess: you have to check it by hand before you flash anything.</p>
+        <label for="patchDraftRomId">ROM ID of the car this ROM is from</label>
+        <input id="patchDraftRomId" type="text" aria-describedby="patchDraftRomIdText patchDraftRomIdRule" autocomplete="off" spellcheck="false">
+        <p id="patchDraftRomIdText"></p>
+        <p id="patchDraftRomIdRule" class="muted"></p>
+        <button id="patchDraftMake" type="button" aria-describedby="patchDraftRomIdRule">Draft one from this ROM</button>
+      </section>
+      <p id="patchDraftStatus" role="status" tabindex="-1"></p>
+
+      <section id="patchDraftResult" class="patch-part" aria-labelledby="patchDraftResultTitle" hidden>
+        <h3 id="patchDraftResultTitle" tabindex="-1"></h3>
+        <p id="patchDraftOtherRom" class="patch-note" hidden></p>
+        <p id="patchDraftResultText"></p>
+        <ul id="patchDraftMissing" hidden></ul>
+        <p id="patchDraftRam" hidden></p>
+        <p id="patchDraftRom" hidden></p>
+        <details id="patchDraftTables" hidden>
+          <summary></summary>
+          <ul></ul>
+        </details>
+        <details id="patchDraftLeftOut" open hidden>
+          <summary></summary>
+          <ul></ul>
+        </details>
+      </section>
+
+      <section id="patchToCheck" class="patch-part" aria-labelledby="patchToCheckTitle" hidden>
+        <h3 id="patchToCheckTitle">Draft, not checked</h3>
+        <p class="patch-note">The patch data file for this ROM is a draft, so it's only a guess. If it's wrong, the car may not start, or the engine could be damaged. Check all of this by hand before you flash a ROM patched with it:</p>
+        <ul id="patchToCheckList"></ul>
+        <button id="patchChecked" type="button">I've done these checks</button>
+      </section>
+
       <p id="patchIsThere" hidden>This ROM has a live tuning patch. What it changed is below.</p>
 
       <div id="patchTablesPart" hidden>
