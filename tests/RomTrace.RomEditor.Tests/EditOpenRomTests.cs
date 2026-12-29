@@ -223,6 +223,21 @@ public sealed class EditOpenRomTests : IDisposable
     }
 
     [Fact]
+    public async Task ChecksumsWrongOnOpening_AreStillGivenAsWrongAfterASave_ThoughTheRomPanelSaysGood()
+    {
+        byte[] bytes = TestRom.Bytes();
+        bytes[0x50]++; // in the first checksum's range
+        _testRom.Write("test.bin", bytes);
+        await OpenRomAsync();
+
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: PathOf("saved.bin")));
+
+        Assert.Equal(PathOf("saved.bin"), LastState.Rom!.Path);
+        Assert.Contains("good", LastState.Rom.Checksums);
+        Assert.Equal(ChecksumStatus.Wrong, (await LookAsync()).Checksums.Status);
+    }
+
+    [Fact]
     public async Task WorkThatChangesNothing_SendsNothing()
     {
         await OpenRomAsync();

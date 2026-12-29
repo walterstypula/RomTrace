@@ -111,6 +111,66 @@ public sealed class OpenRomPatchTests : IDisposable
     }
 
     [Fact]
+    public async Task ChecksumsWrongOnOpening_RefuseThePatch_UntilTheSavedFileIsOpened()
+    {
+        await OpenAsync(MakeWithWrongChecksums());
+        Assert.Equal("RomTrace fixes the checksums when the ROM is saved.", patch.State.Checksums);
+        string savedPath = Path.Combine(folder, "saved.bin");
+        await romSession.RunAsync(new RomCommand("rom.saveAs", File: savedPath));
+        await patch.LookAsync(Command("patch.look"));
+
+        Assert.Contains("checksums were wrong when it was opened", patch.State.Problem);
+        Assert.Equal("RomTrace fixes the checksums when the ROM is saved.", patch.State.Checksums);
+        await Assert.ThrowsAsync<PatchRefusedException>(() => patch.MakeAsync(MakeCommand(MadeUpRom.Fuel)));
+
+        await OpenAsync(File.ReadAllBytes(savedPath));
+        Assert.Equal("", patch.State.Problem);
+        await patch.MakeAsync(MakeCommand(MadeUpRom.Fuel));
+    }
+
+    // Gives the definition a checksum table with one entry, which covers the values at 5000 and
+    // has a wrong number.
+    private byte[] MakeWithWrongChecksums()
+    {
+        const string tables = "\"tables\": [";
+        const string checksumTable = """
+            { "type": "Switch", "name": "Checksum Fix", "storageAddress": "5200", "sizeY": 12,
+              "states": [{ "name": "on", "data": "00 00 50 00 00 00 50 10 00 00 00 00" }] },
+            """;
+        int firstTableAt = MadeUpRom.Definition.IndexOf(tables, StringComparison.Ordinal) + tables.Length;
+        File.WriteAllText(Path.Combine(folder, "definition.json"), MadeUpRom.Definition.Insert(firstTableAt, checksumTable));
+
+        byte[] bytes = MadeUpRom.Make();
+        MadeUpRom.Put(bytes, 0x5200, "00005000 00005010 00000000");
+        return bytes;
+    }
+
+    [Fact]
+    public async Task AnEditToTheChecksumTableFoundInTheRom_ChangesWhatIsSaidAboutTheChecksums()
+    {
+        const string memModel = "\"memModel\": \"SH7055\"";
+        File.WriteAllText(Path.Combine(folder, "definition.json"),
+            MadeUpRom.Definition.Replace(memModel, memModel + ", \"checksumModule\": \"subarudbw\""));
+        byte[] bytes = MadeUpRom.Make();
+        // Two checksums, each of 4 bytes of 55: 55555555 + 05505005 is the 5AA5A55A it has to be.
+        MadeUpRom.Put(bytes, 0x5200, "00005300 00005304 05505005 00005304 00005308 05505005");
+        await OpenAsync(bytes);
+        Assert.Equal("RomTrace fixes the checksums when the ROM is saved.", patch.State.Checksums);
+
+        // The end of the first range.
+        var edit = new ByteEdit(0x5204, [0x00, 0x00, 0x53, 0x04], [0x00, 0x00, 0x53, 0x08]);
+        await romSession.EditOpenRomAsync(romSession.OpenRomNumber, null, TimeSpan.FromSeconds(10), open =>
+        {
+            open.Rom.Apply([edit], "a made-up edit");
+            return new RomEdit<bool>(true);
+        });
+        await patch.LookAsync(Command("patch.look"));
+
+        Assert.Contains("An edit changed the checksum table", patch.State.Checksums);
+        Assert.Equal(rom.CheckChecksums().Text, patch.State.Checksums);
+    }
+
+    [Fact]
     public async Task WhenOtherCodeDoesntAllowTheChange_NothingIsChanged()
     {
         await OpenAsync(MadeUpRom.Make());

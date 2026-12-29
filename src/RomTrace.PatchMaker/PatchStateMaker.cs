@@ -8,8 +8,10 @@ namespace RomTrace.PatchMaker;
 /// </summary>
 /// <param name="InternalId">the ID text in the ROM</param>
 /// <param name="Tables">the tables of its definition</param>
-/// <param name="Checksums">what they were like when it was opened or last saved</param>
-internal sealed record RomSnapshot(int Number, string InternalId, byte[] Bytes, IReadOnlyList<TableDefinition> Tables, ChecksumReport Checksums);
+/// <param name="ChecksumsAsOpened">what they were like when it was opened, whatever was saved since</param>
+/// <param name="ChecksumsNow">what they're like with every edit since</param>
+internal sealed record RomSnapshot(
+    int Number, string InternalId, byte[] Bytes, IReadOnlyList<TableDefinition> Tables, ChecksumReport ChecksumsAsOpened, ChecksumReport ChecksumsNow);
 
 /// <summary>
 /// Puts together what the page is told about a ROM's patch.
@@ -29,7 +31,7 @@ internal static class PatchStateMaker
         try
         {
             data = patcher.ReadData(rom.InternalId);
-            problem = patcher.WhyNotMake(rom.Bytes, data, rom.Checksums);
+            problem = patcher.WhyNotMake(rom.Bytes, data, rom.ChecksumsAsOpened);
         }
         catch (PatchRefusedException ex)
         {
@@ -48,7 +50,7 @@ internal static class PatchStateMaker
             data is null ? 0 : RamForTables(data),
             data is null ? [] : DescribeTables(data, rom.Tables, found.Patch),
             found.Patch is null ? [] : Changes(found.Patch, data, rom.Tables),
-            ChecksumText(rom.Checksums),
+            ChecksumText(rom.ChecksumsNow),
             data is null ? [] : data.ToCheck);
     }
 
@@ -115,6 +117,7 @@ internal static class PatchStateMaker
         return "The pointer";
     }
 
+    // Wrong ones are fixed on saving too: an edit to what they cover makes them wrong until then.
     private static string ChecksumText(ChecksumReport checksums) =>
-        checksums.Status == ChecksumStatus.Good ? "RomTrace fixes the checksums when the ROM is saved." : checksums.Text;
+        checksums.Status is ChecksumStatus.Good or ChecksumStatus.Wrong ? "RomTrace fixes the checksums when the ROM is saved." : checksums.Text;
 }

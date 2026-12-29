@@ -163,8 +163,7 @@ public sealed partial class RomSession
     private RomToEdit DescribeOpenRom()
     {
         OpenedRom opened = _opened ?? throw new InvalidOperationException("Open a ROM first.");
-        ChecksumReport checksums = _checksums ?? throw new InvalidOperationException("Open a ROM first.");
-        return new RomToEdit(OpenRom(), OpenRomPath(), _lastWrittenUtc, opened.FileSize, checksums, opened.Found, opened.TablesLeftOut);
+        return new RomToEdit(OpenRom(), OpenRomPath(), _lastWrittenUtc, opened.FileSize, opened.Checksums, opened.Found, opened.TablesLeftOut);
     }
 
     private void ShowEdit(RomImage rom, string? changedTable, string? status)

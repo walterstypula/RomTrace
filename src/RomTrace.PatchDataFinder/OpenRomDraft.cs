@@ -187,7 +187,7 @@ public sealed class OpenRomDraft
         }
         if (rom.Checksums.Status == ChecksumStatus.Wrong)
         {
-            return $"This ROM's checksums were wrong when it was opened, so it may be a bad read, and a draft can't be made from it. {rom.Checksums.Text}";
+            return "This ROM's checksums were wrong when it was opened, so it may be a bad read, and a draft can't be made from it.";
         }
         return "";
     }

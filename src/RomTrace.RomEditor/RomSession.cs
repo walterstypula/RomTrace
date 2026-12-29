@@ -495,8 +495,8 @@ public sealed partial class RomSession
         _romNumber++;
         _romPath = path;
         _lastWrittenUtc = loaded.LastWrittenUtc;
-        _opened = new OpenedRom(found, loaded.FileSize, RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize), resolved.LeftOut);
         ChecksumReport checksums = _rom.CheckChecksums();
+        _opened = new OpenedRom(found, loaded.FileSize, RomFiles.SizeWarning(loaded.FileSize, found.RomId.FileSize), checksums, resolved.LeftOut);
         _checksums = checksums;
         _openTables.Clear();
         UseRecipes(recipes);
@@ -1393,8 +1393,9 @@ public sealed partial class RomSession
     /// What was found out about the open ROM when it was opened.
     /// </summary>
     // SizeWarning: a sentence saying the file isn't the size its definition says, or "".
+    // Checksums: kept as they were, as saving fixes wrong ones, but the ROM may still be a bad read.
     // TablesLeftOut: the definition's tables that couldn't be used, each as "Name: why".
-    private sealed record OpenedRom(FoundDefinition Found, int FileSize, string SizeWarning, IReadOnlyList<string> TablesLeftOut);
+    private sealed record OpenedRom(FoundDefinition Found, int FileSize, string SizeWarning, ChecksumReport Checksums, IReadOnlyList<string> TablesLeftOut);
 
     /// <summary>
     /// A ROM file just read, with what its definition says about it.

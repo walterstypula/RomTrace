@@ -79,7 +79,7 @@ public sealed class OpenRomPatch
 
         RomSnapshot rom = await CopyOpenRomAsync(number, LongestWait);
         PatchData data = _patcher.ReadData(rom.InternalId);
-        byte[] patched = _patcher.Make(rom.Bytes, data, rom.Checksums, rom.Tables, command.Tables);
+        byte[] patched = _patcher.Make(rom.Bytes, data, rom.ChecksumsAsOpened, rom.Tables, command.Tables);
 
         await _romSession.EditOpenRomAsync(number, changedBy: null, LongestWait, open =>
         {
@@ -179,7 +179,7 @@ public sealed class OpenRomPatch
 
     private Task<RomSnapshot> CopyOpenRomAsync(int number, TimeSpan longestWait) =>
         _romSession.EditOpenRomAsync(number, changedBy: null, longestWait, open => new RomEdit<RomSnapshot>(
-            new RomSnapshot(number, InternalIdOf(open), open.Rom.ReadBytes(0, open.Rom.Length), open.Rom.Tables, open.Checksums)));
+            new RomSnapshot(number, InternalIdOf(open), open.Rom.ReadBytes(0, open.Rom.Length), open.Rom.Tables, open.Checksums, open.Rom.CheckChecksums())));
 
     /// <summary>
     /// The ID text in the ROM itself, where its definition says it is. "" if it can't be found.

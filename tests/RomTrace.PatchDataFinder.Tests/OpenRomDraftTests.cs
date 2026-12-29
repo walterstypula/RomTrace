@@ -436,6 +436,20 @@ public sealed class OpenRomDraftTests : IDisposable
         AssertNothingWritten("checksums were wrong");
     }
 
+    [Fact]
+    public async Task ARomWithWrongChecksums_IsStillRefused_AfterItsSaved()
+    {
+        MakeChecksumsWrong();
+        await OpenAsync();
+        string savedPath = Path.Combine(folder, "saved.bin");
+        await session.RunAsync(new RomCommand("rom.saveAs", File: savedPath));
+        Assert.True(File.Exists(savedPath));
+
+        await MakeAsync();
+
+        AssertRefused("checksums were wrong");
+    }
+
     // A checksum table with one entry, which covers the values at 3000 and has a wrong number.
     private void MakeChecksumsWrong()
     {

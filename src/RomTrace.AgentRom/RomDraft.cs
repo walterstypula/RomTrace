@@ -11,7 +11,7 @@ namespace RomTrace.AgentRom;
 /// <param name="LastWrittenUtc">when the file had last been written, as the ROM was opened or last saved; the default if that isn't known</param>
 /// <param name="FileSize">how big the file was, in bytes</param>
 /// <param name="Rom">the ROM, with its changes: the agent's, and the user's own if it's open in RomTrace</param>
-/// <param name="ChecksumsAsOpened">what its checksums were like as opened or last saved, before any change since</param>
+/// <param name="ChecksumsAsOpened">what its checksums were like when it was opened, whatever was changed or saved since</param>
 /// <param name="Found">the definition it was opened with</param>
 /// <param name="TablesLeftOut">the definition's tables that couldn't be used, each as "Name: why"</param>
 public sealed record RomDraft(string Id, string Path, DateTime LastWrittenUtc, int FileSize, RomImage Rom, ChecksumReport ChecksumsAsOpened,

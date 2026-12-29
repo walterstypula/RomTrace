@@ -487,6 +487,23 @@ public sealed class AgentAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task ARomWhoseChecksumsWereWrong_IsntSaved_EvenAfterTheUserSavedIt()
+    {
+        byte[] bytes = TestRom.Bytes();
+        bytes[0x50]++; // in the first checksum's range
+        _testRom.Write("test.bin", bytes);
+        int number = await OpenRomForAgentAsync();
+        await _session.RunAsync(new RomCommand("rom.saveAs", File: PathOf("by user.bin")));
+        Assert.Equal(PathOf("by user.bin"), LastState.Rom!.Path);
+        await AgentSetsAsync(number, x: 1, value: 1);
+
+        var refused = await Assert.ThrowsAsync<ToolException>(() => AgentSavesAsync(number, "saved.bin"));
+
+        Assert.Contains("checksums were wrong when it was opened", refused.Message);
+        Assert.False(File.Exists(PathOf("saved.bin")));
+    }
+
+    [Fact]
     public async Task NothingIsSaved_WhenTheSwitchIsOff_OrNothingWasChanged()
     {
         int number = await OpenRomForAgentAsync();

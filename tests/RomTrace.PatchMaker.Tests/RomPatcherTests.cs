@@ -228,7 +228,7 @@ public sealed class RomPatcherTests : IDisposable
     {
         var wrong = new ChecksumReport(ChecksumStatus.Wrong, "Checksum 3 is wrong.");
         var ex = Assert.Throws<PatchRefusedException>(() => patcher.Make(MadeUpRom.Make(), Data(), wrong, MadeUpTables.Defined(), MadeUpRom.All));
-        Assert.Contains("Checksum 3 is wrong", ex.Message);
+        Assert.Contains("checksums were wrong when it was opened", ex.Message);
     }
 
     [Fact]

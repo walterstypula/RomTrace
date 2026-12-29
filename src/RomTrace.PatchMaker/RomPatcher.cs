@@ -90,7 +90,7 @@ public sealed class RomPatcher
     {
         if (checksums.Status == ChecksumStatus.Wrong)
         {
-            throw new PatchRefusedException($"This ROM's checksums were wrong when it was opened, so it may be a bad read, and the patch can't be made. {checksums.Text}");
+            throw new PatchRefusedException("This ROM's checksums were wrong when it was opened, so it may be a bad read, and the patch can't be made.");
         }
         byte[] clean = PatchRemover.WithoutPatch(rom);
         RomChecks.Check(clean, data, ProcessorFor(data));

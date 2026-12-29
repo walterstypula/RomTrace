@@ -8,7 +8,7 @@ namespace RomTrace.RomEditor;
 /// <param name="Path">the full path it was opened from, or last saved as</param>
 /// <param name="LastWrittenUtc">when that file had last been written, as it was opened or saved; the default if that couldn't be read after a save</param>
 /// <param name="FileSize">how big the file is, in bytes</param>
-/// <param name="Checksums">what its checksums were like when opened or last saved</param>
+/// <param name="Checksums">what its checksums were like when it was opened, whatever was saved since</param>
 /// <param name="Found">the definition it was opened with</param>
 /// <param name="TablesLeftOut">the definition's tables that couldn't be used, each as "Name: why"</param>
 public sealed record RomToEdit(RomImage Rom, string Path, DateTime LastWrittenUtc, int FileSize, ChecksumReport Checksums,
