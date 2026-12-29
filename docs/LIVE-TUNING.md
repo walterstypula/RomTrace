@@ -307,7 +307,7 @@ table compares.
 | Cells weren't sent, as they're past the table's limits | They stay in the ROM only, even with **Ignore the definition's min and max** on. |
 | Nothing of a table is sent, because of its axes | The axes in the car aren't the ROM's. |
 | A table stays **Not checked** while logging | While a log file is being written, only the table on screen and those you change are read. |
-| **Make the patch** is refused | The line says which thing in the data file doesn't match the ROM, or that the ROM's checksums were wrong when it was opened. |
+| **Make the patch** is refused | The line says which thing in the data file doesn't match the ROM, or that the ROM's checksums were wrong when it was opened. Saving doesn't change that. If you're sure it's a good read, open the saved file. |
 
 Sending goes off by itself when the car is disconnected or restarted, another ROM is opened, or **any** RomTrace
 page is closed or reloaded. The line at the top says why.
