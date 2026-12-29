@@ -2,7 +2,7 @@ using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
 using RomTrace.RomEditor;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <param name="LeftOut">each table the definition has that can't go in, and why</param>
 /// <param name="WithoutPartner">each table that's in, but not the one that goes with it. These aren't picked</param>

@@ -12,6 +12,8 @@
     <ProjectReference Include="..\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
     <ProjectReference Include="..\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
     <ProjectReference Include="..\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
+    <!-- Drafting the file with what's known about a ROM, which making that patch needs. -->
+    <ProjectReference Include="..\RomTrace.PatchDataFinder\RomTrace.PatchDataFinder.csproj" />
   </ItemGroup>
 
   <ItemGroup>

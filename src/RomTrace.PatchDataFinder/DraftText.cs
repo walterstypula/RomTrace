@@ -1,9 +1,10 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using RomTrace.PatchMaker;
 using RomTrace.PatchRecord;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// Writes a draft as the text of a patch data file. Addresses, lengths and bytes are hex text.
@@ -21,7 +22,8 @@ public static class DraftText
     };
 
     /// <param name="draft">one with nothing missing</param>
-    public static string Make(Draft draft, string internalId, string romId)
+    /// <param name="toCheck">what has to be checked by hand; the user is reminded of it for as long as it's in the file</param>
+    public static string Make(Draft draft, string internalId, string romId, IReadOnlyList<string> toCheck)
     {
         // The names are what the file's properties are called.
         var file = new
@@ -35,8 +37,21 @@ public static class DraftText
             FreeRam = Range(draft.FreeRam!),
             FreeRom = Range(draft.FreeRom!),
             Tables = draft.Tables.Tables.Select(Table),
+            ToCheck = toCheck,
         };
         return JsonSerializer.Serialize(file, Options);
+    }
+
+    /// <summary>
+    /// The text of a patch data file with nothing left to check. All else in it stays, also what the
+    /// user changed by hand.
+    /// </summary>
+    /// <param name="text">a file that has been read without a problem</param>
+    public static string WithoutToCheck(string text)
+    {
+        JsonObject file = JsonNode.Parse(text)!.AsObject();
+        file.Remove("toCheck");
+        return file.ToJsonString(Options);
     }
 
     private static object Range(MemoryRange range) => new { Start = Hex(range.Start), Length = Hex(range.Length) };

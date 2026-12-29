@@ -102,10 +102,10 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.AgentRom.Tests` | Tests for that switch and link, and for an agent's changes to the open ROM, with the ROM editor's made-up ROM. |
 | `RomTrace.Mcp` | A program an AI agent's app starts, to let the agent read logs, see one on a ROM table, and read and change ROM tables (MCP, over standard input and output). It opens ROMs only from the folders named with `--rom-folder`, and the one open in RomTrace while the user lets it, and saves them only with `--allow-save`. It can't reach the car: it uses no cable project. Uses AgentRom, Settings, Profiles, Replay, RomEditor, Definitions.Json, Definitions.RomRaider and Definitions.EcuFlash. |
 | `RomTrace.Mcp.Tests` | Tests for it, and for AgentRom on the agent's own copies, with made-up logs, ROMs and settings, and no agent. |
-| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, LiveTuning, PatchMaker, PatchMaker.Sh, PatchMaker.ShRunner, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
+| `RomTrace.Web`    | The web server and the page (`wwwroot`: plain HTML, CSS and JavaScript). Uses Session, Settings, RomEditor, AgentRom, LiveTuning, PatchMaker, PatchMaker.Sh, PatchMaker.ShRunner, PatchDataFinder, Cables.J2534, Definitions.Json, Definitions.RomRaider, Definitions.EcuFlash, Replay, Dialogs.Windows and Dialogs.Mac, and Dialogs.Linux in a build for Linux. |
 | `RomTrace.Tests` | xUnit tests for Core, Session, Settings and Cables.J2534. They run without a car or a cable. |
-| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch, live tuning and its patch on the page. 32-bit on Windows, like RomTrace.Web. |
-| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables and definitions saved as JSON use too. |
+| `RomTrace.Web.Tests` | Tests for the web server's WebSocket hub, and for the AI agent's switch, live tuning, its patch and drafting its patch data file on the page. 32-bit on Windows, like RomTrace.Web. |
+| `RomTrace.Profiles` | Saves and loads profiles: lists of ticked parameters. Also saves files so a power cut can't leave one half-written, which the settings, saved ROMs, the combined tables, drafted patch data files and definitions saved as JSON use too. |
 | `RomTrace.Profiles.Tests` | Tests for the profiles.                                       |
 | `RomTrace.PatchRecord` | Reads, writes and checks what a patch for live tuning leaves behind: its record in the ROM, and its marker in the ECU's RAM. Uses nothing else. |
 | `RomTrace.PatchRecord.Tests` | Tests for it, with made-up bytes. |
@@ -117,6 +117,8 @@ The app's projects are in `src`. The test projects, and the pretend plugin they 
 | `RomTrace.PatchMaker.Tests` | Tests for making the patch, with a made-up ROM and data file. |
 | `RomTrace.PatchMaker.Sh.Tests` | Tests for the machine code: against bytes worked out by hand, and by running it on the pretend processor. |
 | `RomTrace.PatchMaker.ShRunner.Tests` | Tests for the pretend processor: each instruction, against results worked out by hand. |
+| `RomTrace.PatchDataFinder` | Looks through the open ROM and drafts its patch data file, with a list of what to check by hand, and takes that list out once the user has done it. It can't reach the car: it uses no cable project. No UI code. Uses PatchMaker, PatchMaker.Sh, PatchMaker.ShRunner, PatchRecord, RomEditor and Profiles. |
+| `RomTrace.PatchDataFinder.Tests` | Tests for it, with a made-up ROM and definition. One makes a patch from the draft. |
 | `RomTrace.PluginApi` | What an external device plugin builds against: `IExternalDataSource`. See [src/RomTrace.PluginApi/README.md](https://github.com/walterstypula/RomTrace/blob/main/src/RomTrace.PluginApi/README.md). |
 | `RomTrace.TestPlugin` | A pretend device plugin for the tests. Not shipped with the app.  |
 | `J2534`           | Talks to J2534 cable drivers. Knows nothing about SSM, so it can be copied into other projects. See [src/J2534/README.md](https://github.com/walterstypula/RomTrace/blob/main/src/J2534/README.md). |
@@ -371,14 +373,18 @@ whatever RomTrace sends back:
 - a **liveState** message saying how the open ROM's tables compare with a patched car's, and whether
   changes go to it (`romLive.js`, with `romLiveWriting.js` for sending changes and `romCarMark.js` for
   the mark on a table that differs),
-- a **patchState** message with the patch the open ROM has, and the tables one can be made for
-  (`romPatch.js`).
+- a **patchState** message with the patch the open ROM has, the tables one can be made for, and what
+  still has to be checked by hand in its patch data file (`romPatch.js`),
+- a **patchDraftOffer** message saying whether that file can be drafted from the open ROM, and with which ROM ID,
+- a **patchDraftResult** message with the draft that was made, or why there's none (`romPatchDraft.js`, for
+  both, and for the list of what to check).
 
 `LoggerSession` handles the commands, one at a time. Commands whose type starts with `rom.`
 go to `RomSession` instead, and those starting with `replay.` go to `ReplaySession`.
 `agent.allow` goes to `AgentAccess`, through `AgentOnPages`, without waiting for any other command.
 Those starting with `live.` go to `LiveTuner` or `StartFromCar`, through `LiveOnPages`.
-Those starting with `patch.` go to `OpenRomPatch`, through `PatchOnPages`.
+Those starting with `patch.` go to `OpenRomPatch`, through `PatchOnPages`, and those starting with
+`patchDraft.` to `OpenRomDraft`, through `DraftOnPages`.
 `ClientHub` passes messages between them and every open page, so two tabs show the same thing.
 `Program.cs` joins the three: live rows and replayed rows both go to `RomSession`.
 

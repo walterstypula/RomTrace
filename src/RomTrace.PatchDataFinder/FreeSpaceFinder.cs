@@ -2,7 +2,7 @@ using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.ShRunner;
 using RomTrace.PatchRecord;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// Looks for ROM and RAM the ECU doesn't seem to use. Nothing in a ROM proves that some RAM is

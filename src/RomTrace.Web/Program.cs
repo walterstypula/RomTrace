@@ -13,6 +13,7 @@ using RomTrace.Definitions.RomRaider;
 using RomTrace.Dialogs.Mac;
 using RomTrace.Dialogs.Windows;
 using RomTrace.LiveTuning;
+using RomTrace.PatchDataFinder;
 using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
 using RomTrace.PatchMaker.ShRunner;
@@ -146,11 +147,13 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseWebSockets();
 app.Map("/ws", (HttpContext context, ClientHub hub) => hub.AcceptAsync(context));
-// All before any page can connect, so before a ROM can be opened: the last two only hear of ROMs from then on.
+// All before any page can connect, so before a ROM can be opened: live tuning and the patch only hear of ROMs from then on.
 _ = new AgentOnPages(agentAccess, app.Services.GetRequiredService<ClientHub>());
 _ = new LiveOnPages(liveTuner, session, romSession, app.Services.GetRequiredService<ClientHub>());
-var patcher = new RomPatcher(Path.Combine(AppSettings.ConfigFolder, "patch-data"), [new Sh2eProcessor()], [new Sh2eRunner()]);
-_ = new PatchOnPages(new OpenRomPatch(romSession, patcher), app.Services.GetRequiredService<ClientHub>());
+string patchDataFolder = Path.Combine(AppSettings.ConfigFolder, "patch-data");
+var openRomPatch = new OpenRomPatch(romSession, new RomPatcher(patchDataFolder, [new Sh2eProcessor()], [new Sh2eRunner()]));
+_ = new PatchOnPages(openRomPatch, app.Services.GetRequiredService<ClientHub>());
+_ = new DraftOnPages(new OpenRomDraft(romSession, patchDataFolder), openRomPatch, session, app.Services.GetRequiredService<ClientHub>());
 
 try
 {

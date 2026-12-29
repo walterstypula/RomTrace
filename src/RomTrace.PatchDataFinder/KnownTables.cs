@@ -1,4 +1,4 @@
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// A table that's safe to tune on a running engine.

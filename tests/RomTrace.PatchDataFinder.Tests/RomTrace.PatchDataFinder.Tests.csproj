@@ -19,12 +19,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\PatchDataFinder\PatchDataFinder.csproj" />
-    <ProjectReference Include="..\..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
-    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
-    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
-    <ProjectReference Include="..\..\..\src\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
-    <ProjectReference Include="..\..\..\src\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.Definitions.Json\RomTrace.Definitions.Json.csproj" />
+    <ProjectReference Include="..\..\src\RomTrace.PatchDataFinder\RomTrace.PatchDataFinder.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Deleting a test's folder while the open ROM may still be being looked at. -->
+    <Compile Include="..\RomTrace.PatchMaker.Tests\TestFolder.cs" Link="Shared\TestFolder.cs" />
   </ItemGroup>
 
 </Project>

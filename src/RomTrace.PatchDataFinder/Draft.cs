@@ -2,7 +2,7 @@ using RomTrace.PatchMaker;
 using RomTrace.PatchRecord;
 using RomTrace.RomEditor;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// What was found in a ROM for its patch data file. What's null wasn't found, and the file can't

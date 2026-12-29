@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Never the web server, the live session or a cable: drafting is work on files, and the
+      car's ROM ID is handed to it.
+    -->
+    <ProjectReference Include="..\RomTrace.PatchMaker\RomTrace.PatchMaker.csproj" />
+    <ProjectReference Include="..\RomTrace.PatchMaker.Sh\RomTrace.PatchMaker.Sh.csproj" />
+    <ProjectReference Include="..\RomTrace.PatchMaker.ShRunner\RomTrace.PatchMaker.ShRunner.csproj" />
+    <ProjectReference Include="..\RomTrace.PatchRecord\RomTrace.PatchRecord.csproj" />
+    <ProjectReference Include="..\RomTrace.Profiles\RomTrace.Profiles.csproj" />
+    <ProjectReference Include="..\RomTrace.RomEditor\RomTrace.RomEditor.csproj" />
+  </ItemGroup>
+
+</Project>

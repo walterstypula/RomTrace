@@ -1,4 +1,4 @@
-namespace PatchDataFinder.Tests;
+namespace RomTrace.PatchDataFinder.Tests;
 
 /// <summary>
 /// The list decides what can be changed on a running engine, so a mistake in it matters.

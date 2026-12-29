@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// The ROM's bytes, and the few ways they're looked through. Numbers have their highest byte first.

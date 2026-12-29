@@ -1,7 +1,7 @@
 using RomTrace.PatchMaker;
 using RomTrace.PatchMaker.Sh;
 
-namespace PatchDataFinder;
+namespace RomTrace.PatchDataFinder;
 
 /// <summary>
 /// Finds the two functions of the ECU's program that a patch changes, by the instructions they

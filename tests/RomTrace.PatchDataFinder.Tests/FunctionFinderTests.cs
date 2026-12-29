@@ -1,4 +1,4 @@
-namespace PatchDataFinder.Tests;
+namespace RomTrace.PatchDataFinder.Tests;
 
 public class FunctionFinderTests
 {

@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace PatchDataFinder.Tests;
+namespace RomTrace.PatchDataFinder.Tests;
 
 /// <summary>
 /// A small made-up ROM with everything the finder looks for, and its definition.

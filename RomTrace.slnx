@@ -39,6 +39,8 @@
     <Project Path="tests/RomTrace.Trace.Tests/RomTrace.Trace.Tests.csproj" />
   </Folder>
   <Folder Name="/Patching/">
+    <Project Path="src/RomTrace.PatchDataFinder/RomTrace.PatchDataFinder.csproj" />
+    <Project Path="tests/RomTrace.PatchDataFinder.Tests/RomTrace.PatchDataFinder.Tests.csproj" />
     <Project Path="src/RomTrace.PatchMaker/RomTrace.PatchMaker.csproj" />
     <Project Path="src/RomTrace.PatchMaker.Sh/RomTrace.PatchMaker.Sh.csproj" />
     <Project Path="tests/RomTrace.PatchMaker.Sh.Tests/RomTrace.PatchMaker.Sh.Tests.csproj" />
