@@ -49,6 +49,7 @@ public sealed class LoggerSession : IDisposable
     private IEcuConnection? _ecu;                   // null until connected
     private readonly Dictionary<string, TimeLimitedEcuConnection> _lastConnections = []; // the last one through each real cable, by its name
     private string? _ecuDescription;
+    private string? _carRomId;                     // null for a simulator too
     private List<Parameter> _ecuParameters = [];    // what the connected ECU can log
     private readonly List<ConnectedDevice> _devices = [];
     private readonly Dictionary<string, Task> _stuckPorts = []; // closing a device that didn't connect or close in time, by its port
@@ -550,6 +551,7 @@ public sealed class LoggerSession : IDisposable
             }
 
             _ecuDescription = $"ROM ID: {ecuInfo.RomId}";
+            _carRomId = cable.IsSimulator ? null : ecuInfo.RomId;
             _logger.LogInformation("Connected to ROM ID {RomId}. {Count} parameters available.", ecuInfo.RomId, _ecuParameters.Count);
             UntickWhatThisEcuDoesNotHave();
             tableNote = TickTableValues();
@@ -794,6 +796,7 @@ public sealed class LoggerSession : IDisposable
 
         _ecu = null;
         _ecuDescription = null;
+        _carRomId = null;
         _ecuParameters = [];
         if (wasConnected)
         {
@@ -1960,6 +1963,7 @@ public sealed class LoggerSession : IDisposable
             Ports: _ports,
             DeviceTypes: _deviceTypes.Select(t => t.Name).ToList(),
             Ecu: _ecuDescription,
+            CarRomId: _carRomId,
             Devices: _devices.Select(d => $"{d.Device.Name} on {d.PortName}").ToList(),
             Parameters: parameters,
             Shown: shown,

@@ -92,6 +92,7 @@ public sealed class LoggerSessionTests : IDisposable
 
         StateMessage state = LastState();
         Assert.Equal("ROM ID: 2F12785206", state.Ecu);
+        Assert.Null(state.CarRomId); // it's no car
         Assert.Contains(state.Parameters, p => p.Name == "Test Speed" && p.Source == "ECU");
         Assert.False(state.Busy);
     }
@@ -133,6 +134,19 @@ public sealed class LoggerSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCarsRomId_IsInTheState_WhileItsConnected()
+    {
+        using var session = new LoggerSession(SettingsPath, cableFinders: [new TestCableFinder()]);
+        session.Send += _messages.Enqueue;
+
+        await session.RunAsync(new Command("connect", Cable: "Test cable"));
+        Assert.Equal("2F12785206", LastState().CarRomId);
+
+        await session.RunAsync(new Command("disconnect"));
+        Assert.Null(LastState().CarRomId);
+    }
+
+    [Fact]
     public async Task EachSimulatedDrive_IsACable_ThatConnectsToThatDrive()
     {
         using LoggerSession session = CreateSession();
@@ -151,6 +165,23 @@ public sealed class LoggerSessionTests : IDisposable
         await session.RunAsync(new Command("connect", Cable: "Simulator: 4th gear pulls with knock"));
 
         Assert.Same(SimulatedDrive.FourthGearPullsWithKnock, opened);
+    }
+
+    [Fact]
+    public async Task NoSimulator_GivesACarsRomId()
+    {
+        using LoggerSession session = CreateSession();
+        await session.RunAsync(new Command("refreshCables"));
+        List<string> simulators = LastState().Cables.Where(name => name.StartsWith("Simulator")).ToList();
+        Assert.NotEmpty(simulators);
+
+        foreach (string cable in simulators)
+        {
+            await session.RunAsync(new Command("connect", Cable: cable));
+            Assert.NotNull(LastState().Ecu);
+            Assert.Null(LastState().CarRomId);
+            await session.RunAsync(new Command("disconnect"));
+        }
     }
 
     [Fact]

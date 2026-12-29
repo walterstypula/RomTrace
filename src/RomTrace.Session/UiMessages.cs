@@ -70,6 +70,7 @@ public sealed record StateMessage(
     IReadOnlyList<string> Ports,            // COM ports, for the device Port list
     IReadOnlyList<string> DeviceTypes,      // from the plugins, for the Device list
     string? Ecu,                            // e.g. "ROM ID: 2F12785206", or null when not connected
+    string? CarRomId,                       // only the ID, e.g. "2F12785206"; null when not connected, and for a simulator, which is no car
     IReadOnlyList<string> Devices,          // the connected devices, e.g. "My Wideband on COM5"
     IReadOnlyList<ParameterInfo> Parameters,// everything that can be ticked
     IReadOnlyList<ParameterInfo> Shown,     // what is (or was last) being read, in the order of RowMessage.Values
