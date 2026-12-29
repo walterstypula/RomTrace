@@ -37,7 +37,8 @@ internal static class PatchDataChecks
             ReadBytes(file.BlockWrite, "the block write function"),
             ReadRange(file.FreeRam, "the free RAM"),
             ReadRange(file.FreeRom, "the free ROM"),
-            ReadTables(file.Tables));
+            ReadTables(file.Tables),
+            ReadToCheck(file.ToCheck));
 
         if (data.FreeRam.Start < RamStart || data.FreeRam.End > RamEnd)
         {
@@ -156,6 +157,20 @@ internal static class PatchDataChecks
             read.Add(ReadTable(table));
         }
         return read;
+    }
+
+    private static List<string> ReadToCheck(List<string>? toCheck)
+    {
+        if (toCheck is null)
+        {
+            return [];
+        }
+        // The user would be told that something is to be checked, but not what.
+        if (toCheck.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new FormatException("one of the things to check in it is empty.");
+        }
+        return toCheck;
     }
 
     private static PatchableTable ReadTable(TableInFile table)

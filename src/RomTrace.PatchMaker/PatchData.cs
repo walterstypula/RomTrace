@@ -13,6 +13,7 @@ namespace RomTrace.PatchMaker;
 /// <param name="FreeRam">RAM the ECU doesn't use</param>
 /// <param name="FreeRom">ROM with nothing in it: every byte is FF</param>
 /// <param name="Tables">the tables that can be read from RAM</param>
+/// <param name="ToCheck">what still has to be checked by hand, in words for the user; empty if nothing is</param>
 public sealed record PatchData(
     string InternalId,
     string RomId,
@@ -21,7 +22,8 @@ public sealed record PatchData(
     ExpectedBytes BlockWrite,
     MemoryRange FreeRam,
     MemoryRange FreeRom,
-    IReadOnlyList<PatchableTable> Tables);
+    IReadOnlyList<PatchableTable> Tables,
+    IReadOnlyList<string> ToCheck);
 
 /// <summary>
 /// A 4-byte pointer in the ROM, and what it must hold before anything is changed.

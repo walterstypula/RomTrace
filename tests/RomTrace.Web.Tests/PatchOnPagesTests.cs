@@ -61,7 +61,7 @@ public sealed class PatchOnPagesTests : IAsyncLifetime
         await OpenRomAsync();
 
         JsonElement state = await ReceiveAsync(socket, "patchState");
-        Assert.Equal(["changes", "checksums", "hasPatch", "problem", "ramFree", "romNumber", "tables", "type"], NamesIn(state));
+        Assert.Equal(["changes", "checksums", "hasPatch", "problem", "ramFree", "romNumber", "tables", "toCheck", "type"], NamesIn(state));
         Assert.Equal(1, state.GetProperty("romNumber").GetInt32());
         JsonElement table = state.GetProperty("tables")[0];
         Assert.Equal(["bytes", "goesWith", "group", "name", "picked", "problem"], NamesIn(table));

@@ -46,22 +46,12 @@ public static class PatchDataReader
     /// <exception cref="PatchRefusedException">there's no file for this ROM, or it can't be used</exception>
     public static PatchData Read(string folder, string internalId)
     {
-        // The ID comes from the ROM and becomes part of a path, so it may not hold "..\" and
-        // the like.
-        if (!IsLettersAndDigits(internalId))
-        {
-            throw new PatchRefusedException("The ID in this ROM isn't only letters and digits, so RomTrace can't look for its patch data file.");
-        }
-        if (DeviceNames.Contains(internalId))
-        {
-            throw new PatchRefusedException($"The ID in this ROM is \"{internalId}\", a name Windows keeps for itself, so it can't have a patch data file.");
-        }
-
-        string fileName = internalId + ".json";
+        string path = FilePath(folder, internalId);
+        string fileName = Path.GetFileName(path);
         PatchDataFile file;
         try
         {
-            file = ReadFile(Path.Combine(folder, fileName));
+            file = ReadFile(path);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -80,6 +70,27 @@ public static class PatchDataReader
         {
             throw new PatchRefusedException($"The patch data file \"{fileName}\" can't be used: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Where a ROM's data file is, or would be if it had one.
+    /// </summary>
+    /// <param name="folder">where the data files are</param>
+    /// <param name="internalId">the ID text in the ROM</param>
+    /// <exception cref="PatchRefusedException">the ID can't be a file's name</exception>
+    public static string FilePath(string folder, string internalId)
+    {
+        // The ID comes from the ROM and becomes part of a path, so it may not hold "..\" and
+        // the like.
+        if (!IsLettersAndDigits(internalId))
+        {
+            throw new PatchRefusedException("The ID in this ROM isn't only letters and digits, so RomTrace can't look for its patch data file.");
+        }
+        if (DeviceNames.Contains(internalId))
+        {
+            throw new PatchRefusedException($"The ID in this ROM is \"{internalId}\", a name Windows keeps for itself, so it can't have a patch data file.");
+        }
+        return Path.Combine(folder, internalId + ".json");
     }
 
     private static bool IsLettersAndDigits(string text) => text.Length > 0 && text.All(char.IsAsciiLetterOrDigit);

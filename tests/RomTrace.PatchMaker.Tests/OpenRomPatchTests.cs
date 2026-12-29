@@ -169,6 +169,19 @@ public sealed class OpenRomPatchTests : IDisposable
         Assert.Equal("", patch.State.Problem);
     }
 
+    [Fact]
+    public async Task WhatStillHasToBeChecked_IsInTheState_ForAsLongAsTheFileSaysIt()
+    {
+        WriteDataFile(PatchDataText.Good.Replace("\"formatVersion\": 1,", "\"formatVersion\": 1, \"toCheck\": [\"The free RAM.\"],"));
+        await OpenAsync(MadeUpRom.Make());
+        Assert.Equal(["The free RAM."], patch.State.ToCheck);
+        Assert.Equal("", patch.State.Problem); // the patch can be made all the same
+
+        WriteDataFile(PatchDataText.Good);
+        await patch.LookAsync(Command("patch.look"));
+        Assert.Empty(patch.State.ToCheck);
+    }
+
     // Looking asks for the open ROM, which says that it may have changed, which is a reason to look.
     [Fact]
     public async Task LookingAtTheRom_IsntAReasonToLookAgain()

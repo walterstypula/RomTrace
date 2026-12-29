@@ -16,7 +16,7 @@ internal sealed record RomSnapshot(int Number, string InternalId, byte[] Bytes, 
 /// </summary>
 internal static class PatchStateMaker
 {
-    public static PatchStateMessage NoRom { get; } = new(0, "", false, 0, [], [], "");
+    public static PatchStateMessage NoRom { get; } = new(0, "", false, 0, [], [], "", []);
 
     /// <summary>
     /// Looks at a ROM and its data file.
@@ -48,7 +48,8 @@ internal static class PatchStateMaker
             data is null ? 0 : RamForTables(data),
             data is null ? [] : DescribeTables(data, rom.Tables, found.Patch),
             found.Patch is null ? [] : Changes(found.Patch, data, rom.Tables),
-            ChecksumText(rom.Checksums));
+            ChecksumText(rom.Checksums),
+            data is null ? [] : data.ToCheck);
     }
 
     private static long RamForTables(PatchData data) =>

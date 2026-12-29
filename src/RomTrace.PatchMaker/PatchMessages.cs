@@ -31,6 +31,7 @@ public sealed record PatchCommand(string Type, int? RomNumber = null, IReadOnlyL
 /// <param name="Tables">the tables of the ROM's data file, in its order. Empty if that can't be read</param>
 /// <param name="Changes">what the patch in the ROM changed, a sentence for each thing; empty without a patch</param>
 /// <param name="Checksums">what happens to the checksums when the ROM is saved, in sentences; "" before a ROM is opened</param>
+/// <param name="ToCheck">what still has to be checked by hand, as the ROM's data file says; empty if nothing is, or if the file can't be read</param>
 public sealed record PatchStateMessage(
     int RomNumber,
     string Problem,
@@ -38,7 +39,8 @@ public sealed record PatchStateMessage(
     long RamFree,
     IReadOnlyList<PatchTableInfo> Tables,
     IReadOnlyList<string> Changes,
-    string Checksums) : RomMessage("patchState");
+    string Checksums,
+    IReadOnlyList<string> ToCheck) : RomMessage("patchState");
 
 /// <summary>
 /// A table that can be read from RAM, or why it can't.

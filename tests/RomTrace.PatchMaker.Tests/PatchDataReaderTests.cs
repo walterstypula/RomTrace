@@ -33,7 +33,29 @@ public sealed class PatchDataReaderTests : IDisposable
         Assert.Equal(TablePointerKind.OneAxis, data.Tables[2].Pointers[0].Kind);
         Assert.Equal([new TablePointer(0x110C, 0x5030, TablePointerKind.Value), new TablePointer(0x1110, 0x5030, TablePointerKind.Value)],
             data.Tables[3].Pointers);
+        Assert.Empty(data.ToCheck);
     }
+
+    [Theory]
+    [InlineData("[\"The RAM: log it.\", \"The tables.\"]", new[] { "The RAM: log it.", "The tables." })]
+    [InlineData("[]", new string[0])]
+    [InlineData("null", new string[0])]
+    public void Read_GivesWhatStillHasToBeChecked(string inFile, string[] toCheck)
+    {
+        Assert.Equal(toCheck, Read(WithToCheck(inFile)).ToCheck);
+    }
+
+    [Theory]
+    [InlineData("[\"The RAM.\", \"\"]")]
+    [InlineData("[\" \"]")]
+    [InlineData("[null]")]
+    public void Read_RefusesAnEmptyThingToCheck(string inFile)
+    {
+        Assert.Contains("one of the things to check in it is empty", WhyRefusedWith(WithToCheck(inFile)));
+    }
+
+    private static string WithToCheck(string toCheck) =>
+        PatchDataText.Good.Replace("\"formatVersion\": 1,", $"\"formatVersion\": 1, \"toCheck\": {toCheck},");
 
     [Fact]
     public void Read_SaysTheEcuIsntKnown_AndWhereTheFileGoes_WhenThereIsNoFile()

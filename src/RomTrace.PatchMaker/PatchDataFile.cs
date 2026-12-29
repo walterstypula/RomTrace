@@ -17,7 +17,8 @@ internal sealed record PatchDataFile(
     PointerInFile BlockWrite,
     RangeInFile FreeRam,
     RangeInFile FreeRom,
-    List<TableInFile> Tables);
+    List<TableInFile> Tables,
+    List<string>? ToCheck = null);
 
 internal sealed record PointerInFile(string Address, string Holds);
 
